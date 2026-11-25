@@ -1,0 +1,10 @@
+macOS 15.7.3 (24G419), Release build, arm64 executable
+fixture_pid=97209 main_x=1046.5 bottom=1152.0
+A id=29300 rect=808.0,958.0,360.0,166.0
+B id=29301 rect=1220.0,857.0,275.0,270.0
+screen_capture_allowed=false foreign_windows=31
+window_id=29300 rect=Rect { left: 808.0, top: 958.0, right: 1168.0, bottom: 1124.0 }
+window_id=29301 rect=Rect { left: 1220.0, top: 857.0, right: 1495.0, bottom: 1127.0 }
+finished frames=0 pointer_polls=390 hidden=false window_polls=290 fast_polls=270
+t=3.167 state=land feet=1046.50,958.00 support=29300:Top
+t=9.239 state=land feet=1254.00,857.00 support=29301:Top

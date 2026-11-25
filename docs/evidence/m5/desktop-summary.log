@@ -1,0 +1,13 @@
+samples=5384 start=0.000 end=599.937 outside=0 max_gap=0.203
+x=110.00..1983.00 y=173.00..1152.00
+entries={'idle': 123, 'walk': 104, 'sit': 19, 'climb': 11, 'fall': 11, 'land': 11}
+longest={'idle': 2.569, 'walk': 2.802, 'sit': 8.3, 'climb': 7.206, 'fall': 1.201, 'land': 0.601}
+finished frames=0 pointer_polls=18000 hidden=false window_polls=0 fast_polls=0
+
+Initial release run and display sleep
+seed=42 visible=Rect { left: 45.0, top: 25.0, right: 2048.0, bottom: 1152.0 } feet_bounds=Rect { left: 110.0, top: 173.0, right: 1983.0, bottom: 1152.0 }
+t=194.165 state=walk feet=296.78,1152.00 support=screen:Top
+t=368.708 state=walk feet=307.38,1152.00 support=screen:Top
+frames=5895 pointer_polls=17931 hidden=false
+2026-11-25 05:09:14 -0800 Notification Display is turned off
+2026-11-25 05:12:09 -0800 Notification Display is turned on

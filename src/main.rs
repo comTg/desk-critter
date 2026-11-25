@@ -1,8 +1,10 @@
 mod animation;
+mod behavior;
 mod model;
 mod motion;
 mod platform;
 mod render;
+mod world;
 
 fn main() -> std::process::ExitCode {
     match platform::run() {

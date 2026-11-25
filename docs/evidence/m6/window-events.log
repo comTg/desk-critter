@@ -1,0 +1,23 @@
+Independent AppKit process and WindowServer readback. Window actions were driven by AppKit.
+move: t=3.166 state=land feet=1046.50,958.00 support=29274:Top
+move: native delta=55.0,25.0 followed t=3.267 state=land feet=1101.50,983.00 support=29274:Top
+minimize: t=3.166 state=land feet=1046.50,958.00 support=29279:Top
+minimize: t=3.349 state=fall feet=882.50,960.15 support=- -> t=4.017 state=land feet=882.50,1152.00 support=screen:Top
+minimize: native A is onscreen = False
+cover: t=3.159 state=land feet=1046.50,958.00 support=29284:Top
+cover: t=3.177 state=fall feet=1046.50,958.17 support=- -> t=3.743 state=land feet=1046.50,1152.00 support=screen:Top
+cover: native A is onscreen = True
+close: t=3.161 state=land feet=1046.50,958.00 support=29289:Top
+close: t=3.212 state=fall feet=1046.50,958.16 support=- -> t=3.778 state=land feet=1046.50,1152.00 support=screen:Top
+close: native A is onscreen = False
+natural: t=3.169 state=land feet=1046.50,958.00 support=29294:Top
+natural: t=8.423 state=jump feet=1136.73,958.00 support=- -> t=9.258 state=land feet=1254.00,857.00 support=29295:Top
+
+Hide stops frame, pointer and window counters.
+hidden frames=0 pointer_polls=60 hidden=true window_polls=10 fast_polls=0
+finished frames=0 pointer_polls=60 hidden=true window_polls=10 fast_polls=0
+
+Natural side climb, using the native B rectangle.
+B id=29310 rect=1220.0,857.0,275.0,270.0
+t=4.161 state=climb feet=1220.00,1127.00 support=29310:Left
+t=6.162 state=idle feet=1220.00,857.00 support=29310:Top

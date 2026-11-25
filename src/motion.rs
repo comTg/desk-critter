@@ -42,6 +42,8 @@ impl Sub for Point {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mode {
+    Pet,
+    Desktop,
     Walk(u16),
     Idle,
     Still,
@@ -52,7 +54,7 @@ impl Mode {
     pub fn frame_period(self, refresh_hz: u32, dragging: bool) -> Duration {
         let limit = match (self, dragging) {
             (Self::Walk(_) | Self::Demo, _) | (_, true) => 60,
-            (Self::Idle, false) => 30,
+            (Self::Pet | Self::Desktop | Self::Idle, false) => 30,
             (Self::Still, false) => 10,
         };
         Duration::from_secs(1) / refresh_hz.min(limit).max(1)

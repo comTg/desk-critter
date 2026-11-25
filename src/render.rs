@@ -21,6 +21,13 @@ struct Scene {
     origin_and_scale: [f32; 4],
 }
 
+pub struct Viewport {
+    pub pixels: [u32; 2],
+    pub points: Point,
+    pub center: Point,
+    pub clip: Option<[u32; 4]>,
+}
+
 pub struct Renderer<'window> {
     surface: Surface<'window>,
     device: Device,
@@ -166,13 +173,17 @@ impl<'window> Renderer<'window> {
 
     pub fn draw(
         &mut self,
-        size: [u32; 2],
-        points: Point,
-        center: Point,
+        viewport: Viewport,
         yaw: f32,
         pet: &Pet,
         matrices: &[Mat4; MAX_JOINTS],
     ) -> Result<bool, &'static str> {
+        let Viewport {
+            pixels: size,
+            points,
+            center,
+            clip,
+        } = viewport;
         if size != [self.config.width, self.config.height] {
             self.config.width = size[0];
             self.config.height = size[1];
@@ -234,6 +245,9 @@ impl<'window> Renderer<'window> {
                 }),
                 ..Default::default()
             });
+            if let Some([x, y, width, height]) = clip {
+                pass.set_scissor_rect(x, y, width, height);
+            }
             pass.set_pipeline(&self.shadow_pipeline);
             pass.set_bind_group(0, &self.shadow_bindings, &[]);
             pass.draw(0..4, 0..1);

@@ -24,7 +24,7 @@ cargo build --release
 ./target/release/desk-critter --mode 200 --hide-after 3 --duration 10
 ```
 
-`--mode` 接受 `60`、`200`、`800`、`idle` 和 `still`，默认 200 点/秒。拖动松手后保持在落点。`--duration` 到期后退出并打印提交帧数和光标轮询次数，常驻测试时可以在启动终端按 Ctrl+C 退出。
+`--mode` 接受 `60`、`200`、`800`、`idle` 和 `still`，M1 版本默认 200 点/秒。拖动松手后保持在落点。`--duration` 到期后退出并打印提交帧数和光标轮询次数，常驻测试时可以在启动终端按 Ctrl+C 退出。
 
 ### Release 指标
 
@@ -108,3 +108,58 @@ python3 tools/generate-placeholder.py --check
 两档的内存增量都满足 M4 的 10 MB 上限。二进制增量包括 GLB 加载、动画渲染和内嵌的占位资产。M1 与 M4 在静止测试中均只提交 1 帧。[原始内存采样](evidence/m4/footprint.csv)
 
 本次 M4 release 的 SHA-256 为 `f385b5c4cb01eb663509758fb1504b8b244011acfbf58ea1f2b5572c1b6e021f`。
+
+## M5 桌面行为和 M6 窗口感知
+
+默认启动为 `pet`，会在主屏可用区域内活动，并把应用窗口的可见顶边和侧边作为平台和墙。`desktop` 只使用屏幕边界，可单独验证 M5。`--seed` 固定行为随机序列，`--trace` 输出坐标、状态和附着面。`60`、`200`、`800`、`idle`、`still`、`demo` 保留为诊断入口。按住占位模型可以拎起，松手时使用最近约 115 毫秒的指针轨迹估算抛掷速度。
+
+```sh
+cargo build --release --locked
+./target/release/desk-critter
+./target/release/desk-critter --mode desktop --seed 42 --trace --duration 600
+./target/release/desk-critter --seed 42 --trace --probe-windows --duration 15
+```
+
+### M5 桌面行为
+
+固定种子单测以 60 Hz 推进 36,000 步，验证脚点始终在可用范围内，常驻状态都会退出。单测另外覆盖原地松手、带速度抛掷、边缘转向和接入屏幕侧边攀爬。渲染在 Metal 绘制阶段按可用屏幕区域裁剪模型及阴影。
+
+首轮实机启动后提交了 5,895 帧。约第 194 秒时系统熄屏，轨迹中断。用 `caffeinate -di` 保持显示器唤醒后，在锁屏状态下用最终 release 完整运行 600 秒。5,384 条脚点采样全部在主屏可用范围内，采样最大间隔 0.203 秒，可见待机、行走、坐、攀爬、下落和落地反复切换。锁屏复跑的 Metal 提交帧数为 0。[采样轨迹](evidence/m5/desktop.csv) · [汇总和电源日志](evidence/m5/desktop-summary.log)
+
+### M6 窗口感知
+
+macOS 使用 Core Graphics 返回的前后顺序，根据靠前窗口裁剪遮挡和头顶净空。只取普通层级、可见且至少 100×60 逻辑点的外部窗口，按窗口 ID 保持附着。平时轮询 5 Hz，附着窗口时提高到 30 Hz。每次快照间平移超过 92 逻辑点或原附着点失效时转为下落。应用只读取窗口 ID、矩形、层级、所属进程和透明度。[Apple 窗口列表文档](https://developer.apple.com/documentation/coregraphics/cgwindowlistoption/optiononscreenonly)
+
+无录屏权限验证使用从当前 release 复制的独立本地应用，通过 LaunchServices 启动，使用此前未授权的应用标识。进程内 `CGPreflightScreenCaptureAccess` 返回 `false`，同一次枚举仍然取得独立 AppKit 测试进程的两个窗口矩形。测试应用未请求录屏授权。[权限和窗口矩形读回](evidence/m6/no-capture-permission.log)
+
+独立 AppKit 进程创建普通层级窗口 A、B 和遮挡窗。应用在 A 落地后操作实际的 AppKit 窗口，并用 WindowServer 列表与宠物轨迹交叉核对。
+
+| 场景 | 实机观察 |
+| --- | --- |
+| 平移 | 原生窗口水平移动 55 点、垂直移动 25 点，宠物保持附着，脚点同步移了 55×25 点 |
+| 关闭 | WindowServer 可见列表移除 A，宠物转为下落并落到屏幕地面 |
+| 最小化 | 宠物在最小化动画初段短暂随 A 位移，然后脱离并落地。动画结束后 A 从可见列表消失 |
+| 遮挡 | A 仍在可见列表，另一个窗口移到它前面并盖住附着点，宠物脱离并落到屏幕地面 |
+| 跨窗跳跃 | 固定种子下先自然落到 A，从 A 起跳并落在较高的 B |
+| 窗侧攀爬 | 从地面跃到 B 的左边，沿该边攀爬 270 点，最后附着到顶边 |
+
+[原生窗口事件与宠物轨迹](evidence/m6/window-events.log)
+
+用同一 release 按关、开、开、关顺序测量 `--mode still --duration 100`，开启组额外加 `--probe-windows`。预热 4 秒后运行 `top -l 61 -s 1 -pid <pid> -stats pid,command,cpu`，每轮丢弃首条，取余下 60 个单核百分比的均值。两组均在同一锁屏条件下测得，Metal 提交均为 0。开启组每轮 100 秒完成 500 次轮询。
+
+| 轮询设置 | 第一轮 CPU | 第二轮 CPU | 平均 |
+| --- | ---: | ---: | ---: |
+| 关闭 | 0.180% | 0.190% | 0.185% |
+| 5 Hz | 0.458% | 0.428% | 0.443% |
+
+5 Hz 轮询增量为 0.258 个百分点，低于方案设定的 0.5 个百分点。[原始 CPU 采样](evidence/m6/poll-cpu.csv)
+
+### 待解锁复核
+
+首轮显示器熄屏后，Mac 一直停留在锁屏界面。M6 的窗口操作使用测试进程中的 AppKit 原生操作。解锁后仍需复核 M5 连续可见运行时的动作观感和抛掷手感，以及 M6 用鼠标拖动标题栏时的画面跟随。
+
+### 构建检查
+
+在 Apple M2 Mac mini（arm64）、macOS 15.7.3（24G419）、Rust 1.95.0 上通过 `cargo fmt --check`、`cargo clippy --locked --all-targets -- -D warnings`、`cargo test --locked` 和 `cargo build --release --locked`。17 项单测涵盖构造窗口遮挡、净空、窗口附着失效、窗侧攀爬和跨窗落点。相同 release 配置下，M5 为 3,735,568 字节，加入窗口跟踪及 Core Graphics/Core Foundation 直接绑定后为 3,736,752 字节，增加 1,184 字节。M6 二进制 SHA-256 为 `ceccfaa738ed3d97d64fd9cee6dcab6edb083d686d4a85a9c133b9f2bc67a67b`。
+
+M5、M6 使用占位模型，活动范围为主屏。按方案顺延 Windows M2 实机验证，奶娃正式模型仍处于独立的 M3 美术流程。
