@@ -1,0 +1,21 @@
+[package]
+name = "desk-critter"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+winit = { version = "0.30.13", default-features = false, features = ["rwh_06"] }
+wgpu = { version = "30.0.2", default-features = false, features = ["std", "metal", "wgsl"] }
+pollster = "0.4"
+
+[profile.release]
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6.5"
+objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSColor", "NSEvent", "NSGraphics", "NSPanel", "NSResponder", "NSScreen", "NSView", "NSWindow", "objc2-core-foundation", "objc2-quartz-core"] }
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSArray", "NSGeometry", "NSString"] }
+objc2-quartz-core = { version = "0.3.2", default-features = false, features = ["std", "CABase", "CADisplayLink", "CAFrameRateRange", "CALayer", "CAMetalLayer", "CATransaction"] }
