@@ -3,10 +3,7 @@ use std::ops::{Add, Sub};
 use std::time::Duration;
 
 pub const WINDOW_SIZE: f64 = 320.0;
-pub const EGG_HALF_HEIGHT: f64 = 70.0;
-pub const EGG_HALF_WIDTH: f64 = 51.0;
-pub const EGG_HALF_DEPTH: f64 = 43.0;
-pub const EGG_TAPER: f64 = 0.2;
+pub const PET_HEIGHT: f32 = 140.0;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Point {
@@ -43,24 +40,18 @@ impl Sub for Point {
     }
 }
 
-pub fn hits_egg(cursor: Point, center: Point) -> bool {
-    let offset = cursor - center;
-    let y = -offset.y / EGG_HALF_HEIGHT;
-    let x = offset.x / (EGG_HALF_WIDTH * (1.0 - EGG_TAPER * y));
-    y.abs() <= 1.0 && x * x + y * y <= 1.0
-}
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mode {
     Walk(u16),
     Idle,
     Still,
+    Demo,
 }
 
 impl Mode {
     pub fn frame_period(self, refresh_hz: u32, dragging: bool) -> Duration {
         let limit = match (self, dragging) {
-            (Self::Walk(_), _) | (_, true) => 60,
+            (Self::Walk(_) | Self::Demo, _) | (_, true) => 60,
             (Self::Idle, false) => 30,
             (Self::Still, false) => 10,
         };
@@ -114,16 +105,6 @@ mod tests {
             let d = track.position(f64::from(step + 1)) - track.position(f64::from(step));
             assert!((d.x.hypot(d.y) - 1.0).abs() < 0.00001);
         }
-    }
-
-    #[test]
-    fn hit_test_respects_the_taper_and_transparency() {
-        let center = Point::new(300.0, 400.0);
-        assert!(hits_egg(center, center));
-        assert!(hits_egg(center + Point::new(43.0, 35.0), center));
-        assert!(!hits_egg(center + Point::new(43.0, -35.0), center));
-        assert!(!hits_egg(center + Point::new(0.0, 71.0), center));
-        assert!(!hits_egg(center + Point::new(150.0, 0.0), center));
     }
 
     #[test]

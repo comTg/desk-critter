@@ -1,5 +1,8 @@
-use crate::motion::{EGG_HALF_HEIGHT, EGG_HALF_WIDTH, Mode, Point, Track, WINDOW_SIZE, hits_egg};
+use crate::animation::{Action, Animator, MAX_JOINTS};
+use crate::model::{Asset, PLACEHOLDER, Pet};
+use crate::motion::{Mode, PET_HEIGHT, Point, Track, WINDOW_SIZE};
 use crate::render::Renderer;
+use glam::Mat4;
 use objc2::{
     DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, rc::Retained, sel,
 };
@@ -15,6 +18,7 @@ use objc2_quartz_core::{
 use std::{
     cell::RefCell,
     error::Error,
+    path::PathBuf,
     rc::{Rc, Weak},
     time::{Duration, Instant},
 };
@@ -26,9 +30,11 @@ use winit::{
     window::WindowId,
 };
 
-const USAGE: &str = "Usage: desk-critter [--mode 60|200|800|idle|still] [--hide-after SECONDS] [--duration SECONDS]";
+const USAGE: &str = "Usage: desk-critter [--mode 60|200|800|idle|still|demo] [--model PATH.glb] [--hide-after SECONDS] [--duration SECONDS]";
 const POINTER_PERIOD: Duration = Duration::from_nanos(1_000_000_000 / 30);
-const EDGE_MARGIN: Point = Point::new(EGG_HALF_WIDTH * 1.1 + 18.0, EGG_HALF_HEIGHT + 18.0);
+const EDGE_MARGIN: Point = Point::new(74.1, PET_HEIGHT as f64 * 0.5 + 18.0);
+const DEMO_CLIP_SECONDS: f64 = 2.0;
+const PREVIEW_YAW: f32 = 0.25;
 
 type AppResult<T> = Result<T, Box<dyn Error>>;
 type SharedOverlay = RefCell<Option<Overlay>>;
@@ -55,6 +61,7 @@ pub fn run() -> AppResult<()> {
 
 struct Options {
     mode: Mode,
+    model: Option<PathBuf>,
     hide_after: Option<Duration>,
     duration: Option<Duration>,
 }
@@ -63,28 +70,35 @@ impl Options {
     fn parse() -> AppResult<Option<Self>> {
         let mut options = Self {
             mode: Mode::Walk(200),
+            model: None,
             hide_after: None,
             duration: None,
         };
-        let mut args = std::env::args().skip(1);
+        let mut args = std::env::args_os().skip(1);
         while let Some(flag) = args.next() {
             if flag == "--help" || flag == "-h" {
                 return Ok(None);
             }
             let value = args.next().ok_or(USAGE)?;
-            match flag.as_str() {
-                "--mode" => {
-                    options.mode = match value.as_str() {
+            match flag.to_str() {
+                Some("--mode") => {
+                    options.mode = match value.to_str().ok_or(USAGE)? {
                         "60" => Mode::Walk(60),
                         "200" => Mode::Walk(200),
                         "800" => Mode::Walk(800),
                         "idle" => Mode::Idle,
                         "still" => Mode::Still,
+                        "demo" => Mode::Demo,
                         _ => return Err(USAGE.into()),
                     }
                 }
-                "--duration" | "--hide-after" => {
-                    let seconds = value.parse::<u32>().map_err(|_| USAGE)?;
+                Some("--model") => options.model = Some(value.into()),
+                Some("--duration" | "--hide-after") => {
+                    let seconds = value
+                        .to_str()
+                        .ok_or(USAGE)?
+                        .parse::<u32>()
+                        .map_err(|_| USAGE)?;
                     let time = Some(Duration::from_secs(u64::from(seconds)));
                     if flag == "--duration" {
                         options.duration = time;
@@ -177,7 +191,7 @@ impl ApplicationHandler<OverlayEvent> for App {
                 events: self.proxy.clone(),
                 overlay: Rc::downgrade(&self.overlay),
             };
-            match Overlay::new(self.options.mode, view_state) {
+            match Overlay::new(&self.options, view_state) {
                 Ok(overlay) => *self.overlay.borrow_mut() = Some(overlay),
                 Err(error) => {
                     self.error = Some(error);
@@ -256,6 +270,12 @@ impl ApplicationHandler<OverlayEvent> for App {
 struct Overlay {
     // The surface is dropped before the retained Core Animation layer and its panel.
     renderer: Renderer<'static>,
+    pet: Pet,
+    animator: Animator,
+    presented_pose: [Mat4; MAX_JOINTS],
+    pose_time: f64,
+    still_pose_time: Option<f64>,
+    last_demo_clip: Option<usize>,
     layer: Retained<CAMetalLayer>,
     panel: Retained<NSPanel>,
     display_link: Option<Retained<CADisplayLink>>,
@@ -277,7 +297,10 @@ struct Overlay {
 }
 
 impl Overlay {
-    fn new(mode: Mode, view_state: ViewState) -> AppResult<Self> {
+    fn new(options: &Options, view_state: ViewState) -> AppResult<Self> {
+        let mode = options.mode;
+        let external = options.model.as_ref().map(std::fs::read).transpose()?;
+        let asset = Asset::from_glb(external.as_deref().unwrap_or(PLACEHOLDER))?;
         let mtm = MainThreadMarker::new().ok_or("AppKit requires the main thread")?;
         let screen = NSScreen::screens(mtm)
             .firstObject()
@@ -364,7 +387,16 @@ impl Overlay {
             surface,
             pixels(viewport, scale),
             wgpu::CompositeAlphaMode::PostMultiplied,
+            &asset,
         )?;
+        let pet = asset.pet;
+        let action = match mode {
+            Mode::Demo => demo_action(&pet, 0.0),
+            Mode::Walk(_) => pet.action("walk", true),
+            _ => pet.action("idle", true),
+        };
+        let mut animator = Animator::new(&pet.rig, action);
+        let presented_pose = *animator.sample(&pet.rig, 0.0);
         panel.orderFrontRegardless();
         let refresh_hz = screen.maximumFramesPerSecond().max(1) as u32;
         let display_link = if objc2::available!(macos = 14.0) {
@@ -381,6 +413,12 @@ impl Overlay {
         let now = Instant::now();
         Ok(Self {
             renderer,
+            pet,
+            animator,
+            presented_pose,
+            pose_time: 0.0,
+            still_pose_time: (mode == Mode::Still).then_some(0.0),
+            last_demo_clip: None,
             layer,
             panel,
             display_link,
@@ -419,7 +457,7 @@ impl Overlay {
 
     fn pointer_down(&mut self, location: NSPoint) {
         let cursor = self.desktop_point(location);
-        if hits_egg(cursor, self.center) {
+        if self.hits(cursor) {
             self.drag_offset = Some(cursor - self.center);
             self.mode = Mode::Still;
             self.next_frame = Instant::now();
@@ -447,12 +485,28 @@ impl Overlay {
         } else if let Mode::Walk(speed) = self.mode {
             self.center = self.track.position(elapsed * f64::from(speed));
         }
-        let yaw = if self.mode == Mode::Idle {
-            (elapsed as f32 * 2.0).sin() * 0.16
-        } else {
-            0.0
+        let elapsed = elapsed.max(self.pose_time);
+        let action = match (self.mode, self.drag_offset) {
+            (_, Some(_)) => self.pet.action("dangle", true),
+            (Mode::Walk(_), _) => self.pet.action("walk", true),
+            (Mode::Demo, _) => {
+                let action = demo_action(&self.pet, elapsed);
+                if self.last_demo_clip != Some(action.clip) {
+                    println!(
+                        "animation={} elapsed={elapsed:.3}",
+                        self.pet.rig.clips[action.clip].name,
+                    );
+                    self.last_demo_clip = Some(action.clip);
+                }
+                action
+            }
+            _ => self.pet.action("idle", true),
         };
-        if self.draw(yaw)? {
+        let held_at = self.drag_offset.and_then(|_| self.still_pose_time.take());
+        self.animator
+            .select(&self.pet.rig, action, elapsed, held_at);
+        self.pose_time = elapsed;
+        if self.draw(elapsed)? {
             self.frames += 1;
         }
         Ok(())
@@ -461,14 +515,13 @@ impl Overlay {
     fn tick(&mut self, now: Instant) -> AppResult<()> {
         if !self.uses_display_link() && now >= self.next_frame {
             self.present((now - self.started).as_secs_f64())?;
-            let period = self
-                .mode
-                .frame_period(self.refresh_hz, self.drag_offset.is_some());
+            let active = self.drag_offset.is_some() || self.animator.is_fading();
+            let period = self.mode.frame_period(self.refresh_hz, active);
             self.next_frame = advance(self.next_frame, period, now);
         }
         if now >= self.next_pointer {
             let captures = self.drag_offset.is_some()
-                || hits_egg(self.desktop_point(NSEvent::mouseLocation()), self.center);
+                || self.hits(self.desktop_point(NSEvent::mouseLocation()));
             if self.panel.ignoresMouseEvents() == captures {
                 self.panel.setIgnoresMouseEvents(!captures);
             }
@@ -478,12 +531,13 @@ impl Overlay {
         Ok(())
     }
 
-    fn draw(&mut self, yaw: f32) -> Result<bool, &'static str> {
+    fn draw(&mut self, elapsed: f64) -> Result<bool, &'static str> {
         let mut origin = self.panel_origin();
         let local = self.center - origin;
         let mut scale = self.panel.backingScaleFactor();
-        let still = self.mode == Mode::Still && self.drag_offset.is_none();
-        if still {
+        let can_freeze = self.mode == Mode::Still && self.drag_offset.is_none();
+        let frozen = can_freeze && self.still_pose_time.is_some();
+        if frozen {
             if !self
                 .panel
                 .occlusionState()
@@ -526,15 +580,34 @@ impl Overlay {
             self.layer.setContentsScale(scale);
         }
         let local = self.center - origin;
-        let result = self
-            .renderer
-            .draw(pixels(self.viewport, scale), self.viewport, local, yaw);
-        self.last_still_frame = (still && matches!(result, Ok(true))).then_some((local, scale));
+        let sample_time = self.still_pose_time.unwrap_or(elapsed);
+        let palette = self.animator.sample(&self.pet.rig, sample_time);
+        let result = self.renderer.draw(
+            pixels(self.viewport, scale),
+            self.viewport,
+            local,
+            PREVIEW_YAW,
+            &self.pet,
+            palette,
+        );
+        if matches!(result, Ok(true)) {
+            self.presented_pose = *palette;
+            if can_freeze && !self.animator.is_fading() {
+                self.still_pose_time = Some(sample_time);
+            }
+        }
+        self.last_still_frame = (self.still_pose_time.is_some() && matches!(result, Ok(true)))
+            .then_some((local, scale));
         if reposition {
             CATransaction::commit();
             self.layer.setPresentsWithTransaction(false);
         }
         result
+    }
+
+    fn hits(&self, cursor: Point) -> bool {
+        self.pet
+            .hits(cursor - self.center, PREVIEW_YAW, &self.presented_pose)
     }
 
     fn panel_origin(&self) -> Point {
@@ -544,6 +617,14 @@ impl Overlay {
 
     fn desktop_point(&self, point: NSPoint) -> Point {
         Point::new(point.x, self.main_top - point.y)
+    }
+}
+
+fn demo_action(pet: &Pet, elapsed: f64) -> Action {
+    let clip = (elapsed / DEMO_CLIP_SECONDS) as usize % pet.rig.clips.len();
+    Action {
+        clip,
+        repeat: pet.rig.clips[clip].name != "land",
     }
 }
 

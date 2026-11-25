@@ -1,3 +1,5 @@
+mod animation;
+mod model;
 mod motion;
 mod platform;
 mod render;

@@ -5,5 +5,5 @@ pub use macos::run;
 
 #[cfg(not(target_os = "macos"))]
 pub fn run() -> Result<(), Box<dyn std::error::Error>> {
-    Err("the M1 prototype requires macOS".into())
+    Err("the desktop overlay currently requires macOS".into())
 }

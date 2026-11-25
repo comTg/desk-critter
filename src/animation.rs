@@ -1,0 +1,400 @@
+use glam::{Mat4, Quat, Vec3, Vec4};
+
+pub const MAX_JOINTS: usize = 40;
+const FADE: f64 = 0.2;
+
+#[derive(Clone, Copy, Debug)]
+pub struct Transform {
+    pub translation: Vec3,
+    pub rotation: Quat,
+    pub scale: Vec3,
+}
+
+impl Transform {
+    fn blend(self, to: Self, weight: f32) -> Self {
+        Self {
+            translation: self.translation.lerp(to.translation, weight),
+            rotation: self.rotation.slerp(to.rotation, weight),
+            scale: self.scale.lerp(to.scale, weight),
+        }
+    }
+
+    fn matrix(self) -> Mat4 {
+        Mat4::from_scale_rotation_translation(self.scale, self.rotation, self.translation)
+    }
+}
+
+pub struct Node {
+    pub parent: Option<usize>,
+    pub bind: Transform,
+}
+
+pub struct Joint {
+    pub node: usize,
+    pub inverse_bind: Mat4,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Property {
+    Translation,
+    Rotation,
+    Scale,
+}
+
+#[derive(Clone, Copy)]
+pub enum Interpolation {
+    Step,
+    Linear,
+    Cubic,
+}
+
+impl Interpolation {
+    pub fn values_per_key(self) -> usize {
+        match self {
+            Self::Cubic => 3,
+            Self::Linear | Self::Step => 1,
+        }
+    }
+}
+
+pub struct Track {
+    pub node: usize,
+    pub property: Property,
+    pub interpolation: Interpolation,
+    pub times: Vec<f32>,
+    pub values: Vec<Vec4>,
+}
+
+impl Track {
+    fn value(&self, key: usize) -> Vec4 {
+        match self.interpolation {
+            Interpolation::Cubic => self.values[key * 3 + 1],
+            Interpolation::Linear | Interpolation::Step => self.values[key],
+        }
+    }
+
+    fn sample(&self, time: f32) -> Vec4 {
+        let next = self.times.partition_point(|&key| key <= time);
+        if next == 0 || next == self.times.len() {
+            return self.value(next.saturating_sub(1));
+        }
+        let previous = next - 1;
+        let from = self.value(previous);
+        let to = self.value(next);
+        let span = self.times[next] - self.times[previous];
+        let weight = (time - self.times[previous]) / span;
+        match self.interpolation {
+            Interpolation::Step => from,
+            Interpolation::Linear if self.property == Property::Rotation => Quat::from_vec4(from)
+                .slerp(Quat::from_vec4(to), weight)
+                .into(),
+            Interpolation::Linear => from.lerp(to, weight),
+            Interpolation::Cubic => {
+                // glTF stores derivatives per second and expects Hermite interpolation.
+                let out_tangent = self.values[previous * 3 + 2] * span;
+                let in_tangent = self.values[next * 3] * span;
+                let square = weight * weight;
+                let cube = square * weight;
+                from * (2.0 * cube - 3.0 * square + 1.0)
+                    + out_tangent * (cube - 2.0 * square + weight)
+                    + to * (3.0 * square - 2.0 * cube)
+                    + in_tangent * (cube - square)
+            }
+        }
+    }
+
+    fn apply(&self, time: f32, pose: &mut [Transform]) {
+        let value = self.sample(time);
+        let node = &mut pose[self.node];
+        match self.property {
+            Property::Translation => node.translation = value.truncate(),
+            Property::Rotation => {
+                node.rotation = Quat::from_vec4(value.try_normalize().unwrap_or(Vec4::W));
+            }
+            Property::Scale => node.scale = value.truncate(),
+        }
+    }
+}
+
+pub struct Clip {
+    pub name: String,
+    pub tracks: Vec<Track>,
+    pub duration: f32,
+}
+
+impl Clip {
+    fn sample(&self, nodes: &[Node], seconds: f64, repeat: bool, pose: &mut [Transform]) {
+        for (local, node) in pose.iter_mut().zip(nodes) {
+            *local = node.bind;
+        }
+        let duration = f64::from(self.duration);
+        let time = if duration > 0.0 && repeat {
+            seconds.rem_euclid(duration)
+        } else {
+            seconds.clamp(0.0, duration)
+        } as f32;
+        for track in &self.tracks {
+            track.apply(time, pose);
+        }
+    }
+}
+
+pub struct Rig {
+    pub nodes: Vec<Node>,
+    pub joints: Vec<Joint>,
+    pub clips: Vec<Clip>,
+}
+
+impl Rig {
+    fn skin(&self, pose: &[Transform], globals: &mut [Mat4], palette: &mut [Mat4]) {
+        // Nodes are in parent-first order, including any non-joint ancestors.
+        for (i, (node, local)) in self.nodes.iter().zip(pose).enumerate() {
+            let parent = node.parent.map_or(Mat4::IDENTITY, |parent| globals[parent]);
+            globals[i] = parent * local.matrix();
+        }
+        for (matrix, joint) in palette.iter_mut().zip(&self.joints) {
+            *matrix = globals[joint.node] * joint.inverse_bind;
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct Action {
+    pub clip: usize,
+    pub repeat: bool,
+}
+
+#[derive(Clone, Copy)]
+struct Playback {
+    action: Action,
+    start: f64,
+}
+
+impl Playback {
+    fn sample(self, rig: &Rig, now: f64, pose: &mut [Transform]) {
+        rig.clips[self.action.clip].sample(
+            &rig.nodes,
+            (now - self.start).max(0.0),
+            self.action.repeat,
+            pose,
+        );
+    }
+}
+
+enum Source {
+    Playing(Playback),
+    Frozen,
+}
+
+pub struct Animator {
+    current: Playback,
+    source: Option<Source>,
+    pose: Vec<Transform>,
+    from: Vec<Transform>,
+    globals: Vec<Mat4>,
+    palette: [Mat4; MAX_JOINTS],
+}
+
+impl Animator {
+    pub fn new(rig: &Rig, action: Action) -> Self {
+        let bind: Vec<_> = rig.nodes.iter().map(|node| node.bind).collect();
+        Self {
+            current: Playback { action, start: 0.0 },
+            source: None,
+            pose: bind.clone(),
+            from: bind,
+            globals: vec![Mat4::IDENTITY; rig.nodes.len()],
+            palette: [Mat4::IDENTITY; MAX_JOINTS],
+        }
+    }
+
+    pub fn select(&mut self, rig: &Rig, action: Action, now: f64, held_at: Option<f64>) {
+        if self.current.action == action {
+            if let Some(held_at) = held_at {
+                self.current.start += now - held_at;
+            }
+            return;
+        }
+        self.source = Some(
+            if held_at.is_some() || (self.source.is_some() && now - self.current.start < FADE) {
+                // Keep the visible pose when leaving a hold or interrupting a fade.
+                self.sample_pose(rig, held_at.unwrap_or(now));
+                self.from.copy_from_slice(&self.pose);
+                Source::Frozen
+            } else {
+                Source::Playing(self.current)
+            },
+        );
+        self.current = Playback { action, start: now };
+    }
+
+    fn sample_pose(&mut self, rig: &Rig, now: f64) {
+        self.current.sample(rig, now, &mut self.pose);
+        let progress = ((now - self.current.start) / FADE).clamp(0.0, 1.0) as f32;
+        if progress >= 1.0 {
+            self.source = None;
+        }
+        if let Some(source) = &self.source {
+            if let Source::Playing(playback) = source {
+                playback.sample(rig, now, &mut self.from);
+            }
+            let weight = progress * progress * (3.0 - 2.0 * progress);
+            for (target, &from) in self.pose.iter_mut().zip(&self.from) {
+                *target = from.blend(*target, weight);
+            }
+        }
+    }
+
+    pub fn sample(&mut self, rig: &Rig, now: f64) -> &[Mat4; MAX_JOINTS] {
+        self.sample_pose(rig, now);
+        rig.skin(&self.pose, &mut self.globals, &mut self.palette);
+        &self.palette
+    }
+
+    pub fn is_fading(&self) -> bool {
+        self.source.is_some()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::f32::consts::{FRAC_1_SQRT_2, FRAC_PI_2, PI};
+
+    fn translation_track(interpolation: Interpolation, values: &[f32]) -> Track {
+        Track {
+            node: 0,
+            property: Property::Translation,
+            interpolation,
+            times: vec![1.0, 3.0],
+            values: values
+                .iter()
+                .map(|&x| Vec4::new(x, 0.0, 0.0, 0.0))
+                .collect(),
+        }
+    }
+
+    #[test]
+    fn samples_step_linear_and_time_scaled_cubic_against_hand_calculation() {
+        let step = translation_track(Interpolation::Step, &[2.0, 6.0]);
+        let linear = translation_track(Interpolation::Linear, &[2.0, 6.0]);
+        let cubic = translation_track(Interpolation::Cubic, &[0.0, 2.0, 4.0, 0.0, 6.0, 0.0]);
+        assert_eq!(step.sample(0.0).x, 2.0);
+        assert_eq!(step.sample(2.0).x, 2.0);
+        assert_eq!(step.sample(3.0).x, 6.0);
+        assert_eq!(linear.sample(1.5).x, 3.0);
+        assert_eq!(linear.sample(4.0).x, 6.0);
+        // Halfway: the average plus 1/8 times the scaled outgoing tangent (4 × 2).
+        assert_eq!(cubic.sample(2.0).x, 5.0);
+    }
+
+    #[test]
+    fn interpolates_quaternions_by_the_short_arc_and_normalizes_cubic_keys() {
+        let end = -Quat::from_rotation_z(FRAC_PI_2);
+        let mut track = Track {
+            property: Property::Rotation,
+            values: vec![Quat::IDENTITY.into(), end.into()],
+            ..translation_track(Interpolation::Linear, &[])
+        };
+        let turned = Quat::from_vec4(track.sample(2.0)) * Vec3::X;
+        assert!(turned.abs_diff_eq(Vec3::new(FRAC_1_SQRT_2, FRAC_1_SQRT_2, 0.0), 1e-6));
+
+        track.interpolation = Interpolation::Cubic;
+        track.values = vec![
+            Vec4::ZERO,
+            Vec4::W,
+            Vec4::ZERO,
+            Vec4::ZERO,
+            Vec4::Z,
+            Vec4::ZERO,
+        ];
+        let mut pose = [bind(Vec3::ZERO, 0.0)];
+        track.apply(2.0, &mut pose);
+        assert!((pose[0].rotation * Vec3::X).abs_diff_eq(Vec3::Y, 1e-6));
+    }
+
+    fn bind(translation: Vec3, angle: f32) -> Transform {
+        Transform {
+            translation,
+            rotation: Quat::from_rotation_z(angle),
+            scale: Vec3::ONE,
+        }
+    }
+
+    #[test]
+    fn hierarchy_composes_parent_local_then_inverse_bind() {
+        let root = bind(Vec3::new(3.0, 4.0, 0.0), FRAC_PI_2);
+        let middle = bind(Vec3::new(2.0, 0.0, 0.0), FRAC_PI_2);
+        let end = bind(Vec3::new(1.0, 0.0, 0.0), 0.0);
+        let rig = Rig {
+            nodes: vec![
+                Node {
+                    parent: None,
+                    bind: root,
+                },
+                Node {
+                    parent: Some(0),
+                    bind: middle,
+                },
+                Node {
+                    parent: Some(1),
+                    bind: end,
+                },
+            ],
+            joints: vec![Joint {
+                node: 2,
+                inverse_bind: Mat4::from_translation(-Vec3::X),
+            }],
+            clips: vec![],
+        };
+        let mut globals = [Mat4::IDENTITY; 3];
+        let mut palette = [Mat4::IDENTITY];
+        rig.skin(&[root, middle, end], &mut globals, &mut palette);
+        // Root rotates middle's offset into +Y, then the combined half turn
+        // rotates the end's offset into −X. Inverse bind cancels input (1, 0, 0).
+        assert!(
+            palette[0]
+                .transform_point3(Vec3::X)
+                .abs_diff_eq(Vec3::new(2.0, 6.0, 0.0), 1e-6)
+        );
+        assert!((palette[0].transform_vector3(Vec3::X) + Vec3::X).length() < 1e-6);
+    }
+
+    #[test]
+    fn fade_advances_both_clips_and_can_be_interrupted_without_a_jump() {
+        let clip = |from, to| Clip {
+            name: String::new(),
+            tracks: vec![Track {
+                times: vec![0.0, 1.0],
+                ..translation_track(Interpolation::Linear, &[from, to])
+            }],
+            duration: 1.0,
+        };
+        let rig = Rig {
+            nodes: vec![Node {
+                parent: None,
+                bind: bind(Vec3::ZERO, PI),
+            }],
+            joints: vec![Joint {
+                node: 0,
+                inverse_bind: Mat4::IDENTITY,
+            }],
+            clips: vec![clip(0.0, 10.0), clip(20.0, 30.0), clip(40.0, 50.0)],
+        };
+        let action = |clip, repeat| Action { clip, repeat };
+        let mut animator = Animator::new(&rig, action(0, true));
+        animator.select(&rig, action(1, true), 0.3, None);
+        let sample = |animator: &mut Animator, time| animator.sample(&rig, time)[0].w_axis.x;
+        assert!((sample(&mut animator, 0.3) - 3.0).abs() < 1e-5);
+        assert!((sample(&mut animator, 0.4) - 12.5).abs() < 1e-5);
+        animator.select(&rig, action(2, false), 0.4, None);
+        assert!((sample(&mut animator, 0.4) - 12.5).abs() < 1e-5);
+        assert!((sample(&mut animator, 0.6) - 42.0).abs() < 1e-5);
+        assert!((sample(&mut animator, 2.0) - 50.0).abs() < 1e-5);
+
+        animator.select(&rig, action(0, true), 2.5, None);
+        let frozen = sample(&mut animator, 2.8);
+        animator.select(&rig, action(1, true), 3.0, Some(2.8));
+        assert!((sample(&mut animator, 3.0) - frozen).abs() < 1e-5);
+    }
+}

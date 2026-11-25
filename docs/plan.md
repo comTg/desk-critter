@@ -25,7 +25,7 @@
 | 语言 | Rust stable | 本机已有 1.95，交叉编译 Windows 要用的 `x86_64-pc-windows-gnu` 目标、cargo-zigbuild、zig、mingw-w64 也都在 |
 | 窗口与事件循环 | `winit`，macOS 宠物窗用 AppKit `NSPanel` | winit 负责事件循环。macOS 用 `NonactivatingPanel` 在拖动时保持下方应用的焦点 |
 | 渲染 | `wgpu`（macOS 走 Metal，Windows 走 DX12） | M0 引入 Metal 清屏与异步初始化后增加 2.29 MB，保留 wgpu 以共用绘制管线与 WGSL 着色器。Windows 透明要用 `Dx12SwapchainKind::DxgiFromVisual` |
-| 模型加载 | `gltf` | 只在启动时用一次 |
+| 模型加载 | `gltf` | 启动时读取 GLB 的几何、关节和动画。仅启用 `names`、`utils`，材质颜色走顶点色 |
 | 数学 | `glam` | |
 | 托盘菜单 | `tray-icon` + `muda` | |
 | 平台接口 | `objc2-app-kit`、`objc2-core-graphics`、`windows` | 窗口层级、窗口枚举、全屏检测 |
@@ -134,7 +134,7 @@ macOS 用轮询，宠物跟随窗口会滞后一两帧，拖窗口时能看出�
 
 | 步骤 | 做什么 | 产出 |
 | --- | --- | --- |
-| 1 | 用图像生成把参考图补成手臂张开的正、侧、背三视图 | 三张图 |
+| 1 | 用图像生成把参考图补成手臂张开的正、侧、背三视图 | [三张图](reference/naiwa-turnaround/README.md) |
 | 2 | 三视图生成 3D（Orange 的 Hunyuan / Tripo） | 高模 |
 | 3 | 重拓扑，颜色烘成顶点色，眼球做成独立的球 | ≤ 12k 三角面的低模 |
 | 4 | 自动绑定起步，在 Blender 里修权重 | ≤ 40 根骨骼 |

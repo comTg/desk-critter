@@ -69,3 +69,42 @@ cargo build --release
 
 - 用 `--mode still` 启动，在宠物轮廓外点击下方应用，再按住蛋形拖动，观察落点和前台焦点。
 - 播放三档原始录屏，或以对应 `--mode` 启动，观察直道和转弯时的轮廓稳定性。
+
+## M4 骨骼动画渲染
+
+按方案启用三节骨骼胶囊体。M2 的 Windows 实机验证顺延到 M6 后。奶娃完成了 M3 的三视图阶段，后续还有三维重建、绑定和动作验收。[奶娃正、侧、背三视图](reference/naiwa-turnaround/README.md)
+
+```sh
+cargo build --release
+./target/release/desk-critter --mode demo --duration 16
+./target/release/desk-critter --mode still
+./target/release/desk-critter --mode 200
+./target/release/desk-critter --model assets/pets/placeholder/model.glb --mode demo
+python3 tools/generate-placeholder.py --check
+```
+
+`demo` 每两秒轮换一个片段，顺序是 idle、walk、climb、fall、land、dangle、sit。land 播完保持末帧，其他片段循环，切换时交叉淡化 0.2 秒。GLB 可用 `--model` 从本地加载，预览格式为一个带蒙皮的三角网格、最多 40 根蒙皮关节、每顶点最多 4 个权重。用顶点色和材质底色系数着色。拖动时预览 dangle，松手后在落点淡入 idle 并保持画面。
+
+生成的占位资产含 1,968 个三角面、3 根关节、7 段动画，大小为 83,192 字节。Khronos glTF Validator 2.0.0-dev.3.10 返回 0 个错误和 0 个警告。`cargo fmt --check`、`cargo clippy --all-targets -- -D warnings`、`cargo test` 和 `cargo build --release` 均通过。9 项单测包含手算对照的插值与分层关节矩阵、淡化中断和占位 GLB 片段播放。
+
+### 实机录像与交互
+
+用 ScreenCaptureKit 录下主屏合成结果。录像长 15.3 秒，包含全部 7 个片段和从 sit 切回 idle。902 个画面均可提取到胶囊体，894 对相邻画面的时间间隔在 13–20 毫秒内，轮廓质心的最大相邻位移为 3.66 逻辑点。录制起始阶段有一次约 183 毫秒的采样间隔，两端质心相差 0.17 点。对照日志、录像和逐帧采样，未看到切换时姿态跳变。[录屏](evidence/m4/animation.mp4) · [动作日志](evidence/m4/animation.log) · [逐帧数据](evidence/m4/animation.csv)
+
+透明区坐标 `(1150, 570)` 的点击由下方应用收到。按住胶囊体从 `(1046, 575)` 拖到 `(1216, 662)` 后，胶囊体留在落点，前台应用 PID 保持一致。[拖动松手截图](evidence/m4/drag.png)
+
+用 `--model assets/pets/placeholder/model.glb --mode demo --hide-after 3 --duration 6` 验证本地文件入口，隐藏后的帧数和指针轮询次数保持在 176 和 90。
+
+### Release 体积和内存
+
+在同一台 Apple M2 Mac mini、macOS 15.7.3（24G419）和 Rust 1.95.0 下测量。用 `stat -f '%z'` 读二进制体积，每档依次运行 M1 存档构建和 M4 构建，以 `footprint -f bytes <pid>` 在启动后约 5、10、15 秒读取 `phys_footprint`，再按同一采样时点比较。测量时应用可见，未运行录屏。
+
+| 项目 | M1（`0239370`） | M4 | 增量 |
+| --- | ---: | ---: | ---: |
+| release 二进制 | 3,222,880 字节 | 3,718,976 字节 | +496,096 字节 |
+| 静止内存 | 16.25–16.35 MB | 15.47–15.57 MB | −0.79 MB |
+| 200 点/秒移动内存 | 30.54–30.62 MB | 30.98–31.08 MB | 最大 +0.49 MB |
+
+两档的内存增量都满足 M4 的 10 MB 上限。二进制增量包括 GLB 加载、动画渲染和内嵌的占位资产。M1 与 M4 在静止测试中均只提交 1 帧。[原始内存采样](evidence/m4/footprint.csv)
+
+本次 M4 release 的 SHA-256 为 `f385b5c4cb01eb663509758fb1504b8b244011acfbf58ea1f2b5572c1b6e021f`。

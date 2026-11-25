@@ -1,0 +1,11 @@
+animation=idle elapsed=0.007
+animation=walk elapsed=2.007
+animation=climb elapsed=4.007
+animation=fall elapsed=6.008
+animation=land elapsed=8.007
+animation=dangle elapsed=10.008
+animation=sit elapsed=12.007
+animation=idle elapsed=14.008
+animation=walk elapsed=16.010
+animation=climb elapsed=18.014
+frames=1184 pointer_polls=598 hidden=false

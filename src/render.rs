@@ -1,25 +1,42 @@
-use crate::motion::{EGG_HALF_DEPTH, EGG_HALF_HEIGHT, EGG_HALF_WIDTH, EGG_TAPER, Point};
-use std::{
-    error::Error,
-    f64::consts::{FRAC_PI_2, TAU},
-};
+use crate::animation::MAX_JOINTS;
+use crate::model::{Asset, Pet, Vertex};
+use crate::motion::{PET_HEIGHT, Point};
+use bytemuck::{Pod, Zeroable};
+use glam::Mat4;
+use std::error::Error;
 use wgpu::{util::DeviceExt, *};
 
 const SAMPLES: u32 = 4;
 const MATCAP_SIZE: u32 = 256;
 const FORMAT: TextureFormat = TextureFormat::Bgra8Unorm;
+const DEPTH: TextureFormat = TextureFormat::Depth32Float;
+
+#[repr(C)]
+#[derive(Clone, Copy, Pod, Zeroable)]
+struct Scene {
+    center_clip: [f32; 2],
+    points_to_clip: [f32; 2],
+    yaw: [f32; 2],
+    shadow_extent_and_foot_offset: [f32; 2],
+    origin_and_scale: [f32; 4],
+}
 
 pub struct Renderer<'window> {
     surface: Surface<'window>,
     device: Device,
     queue: Queue,
     config: SurfaceConfiguration,
-    pipeline: RenderPipeline,
-    uniform: Buffer,
-    scene: BindGroup,
+    pet_pipeline: RenderPipeline,
+    shadow_pipeline: RenderPipeline,
+    scene_uniform: Buffer,
+    joint_uniform: Buffer,
+    pet_bindings: BindGroup,
+    shadow_bindings: BindGroup,
     vertices: Buffer,
-    vertex_count: u32,
-    msaa_view: TextureView,
+    indices: Buffer,
+    index_count: u32,
+    color: TextureView,
+    depth: TextureView,
 }
 
 impl<'window> Renderer<'window> {
@@ -28,18 +45,23 @@ impl<'window> Renderer<'window> {
         surface: Surface<'window>,
         size: [u32; 2],
         alpha_mode: CompositeAlphaMode,
+        asset: &Asset,
     ) -> Result<Self, Box<dyn Error>> {
         let adapter = pollster::block_on(instance.request_adapter(&RequestAdapterOptions {
             compatible_surface: Some(&surface),
             ..Default::default()
         }))?;
-        if !surface.get_capabilities(&adapter).formats.contains(&FORMAT)
-            || !adapter
-                .get_texture_format_features(FORMAT)
+        let supports_msaa = |format| {
+            adapter
+                .get_texture_format_features(format)
                 .flags
                 .sample_count_supported(SAMPLES)
+        };
+        if !surface.get_capabilities(&adapter).formats.contains(&FORMAT)
+            || !supports_msaa(FORMAT)
+            || !supports_msaa(DEPTH)
         {
-            return Err("surface does not support 4× MSAA with BGRA8".into());
+            return Err("surface does not support 4× MSAA with BGRA8 and depth".into());
         }
         let (device, queue) =
             pollster::block_on(adapter.request_device(&DeviceDescriptor::default()))?;
@@ -57,61 +79,43 @@ impl<'window> Renderer<'window> {
         surface.configure(&device, &config);
 
         let shader = device.create_shader_module(ShaderModuleDescriptor {
-            label: Some("egg matcap"),
-            source: ShaderSource::Wgsl(include_str!("egg.wgsl").into()),
+            label: Some("skinned matcap and shadow"),
+            source: ShaderSource::Wgsl(include_str!("pet.wgsl").into()),
         });
-        let pipeline = device.create_render_pipeline(&RenderPipelineDescriptor {
-            label: Some("egg MSAA pipeline"),
-            layout: None,
-            vertex: VertexState {
-                module: &shader,
-                entry_point: Some("vertex_main"),
-                compilation_options: Default::default(),
-                buffers: &[Some(VertexBufferLayout {
-                    array_stride: 20,
-                    step_mode: VertexStepMode::Vertex,
-                    attributes: &vertex_attr_array![0 => Float32x2, 1 => Float32x3],
-                })],
-            },
-            primitive: PrimitiveState::default(),
-            depth_stencil: None,
-            multisample: MultisampleState {
-                count: SAMPLES,
-                ..Default::default()
-            },
-            fragment: Some(FragmentState {
-                module: &shader,
-                entry_point: Some("fragment_main"),
-                compilation_options: Default::default(),
-                targets: &[Some(ColorTargetState {
-                    format: FORMAT,
-                    blend: None,
-                    write_mask: ColorWrites::ALL,
-                })],
-            }),
-            multiview_mask: None,
-            cache: None,
-        });
-        let uniform = device.create_buffer(&BufferDescriptor {
-            label: Some("egg scene uniform"),
-            size: 24,
-            usage: BufferUsages::UNIFORM | BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
+        let pet_layout = [Some(VertexBufferLayout {
+            array_stride: size_of::<Vertex>() as u64,
+            step_mode: VertexStepMode::Vertex,
+            attributes: &vertex_attr_array![
+                0 => Float32x3, 1 => Float32x3, 2 => Float32x3, 3 => Uint16x4, 4 => Float32x4
+            ],
+        })];
+        let pet_pipeline = make_pipeline(&device, &shader, &pet_layout, true);
+        let shadow_pipeline = make_pipeline(&device, &shader, &[], false);
+        let uniform = |label, size| {
+            device.create_buffer(&BufferDescriptor {
+                label: Some(label),
+                size: size as u64,
+                usage: BufferUsages::UNIFORM | BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            })
+        };
+        let scene_uniform = uniform("view and model", size_of::<Scene>());
+        let joint_uniform = uniform("skin matrices", size_of::<[[f32; 16]; MAX_JOINTS]>());
         let matcap = make_matcap(&device, &queue);
         let sampler = device.create_sampler(&SamplerDescriptor {
             mag_filter: FilterMode::Linear,
             min_filter: FilterMode::Linear,
             ..Default::default()
         });
-        let scene = device.create_bind_group(&BindGroupDescriptor {
-            label: Some("egg scene"),
-            layout: &pipeline.get_bind_group_layout(0),
+        let scene_binding = BindGroupEntry {
+            binding: 0,
+            resource: scene_uniform.as_entire_binding(),
+        };
+        let pet_bindings = device.create_bind_group(&BindGroupDescriptor {
+            label: Some("view, matcap and joints"),
+            layout: &pet_pipeline.get_bind_group_layout(0),
             entries: &[
-                BindGroupEntry {
-                    binding: 0,
-                    resource: uniform.as_entire_binding(),
-                },
+                scene_binding.clone(),
                 BindGroupEntry {
                     binding: 1,
                     resource: BindingResource::Sampler(&sampler),
@@ -120,26 +124,43 @@ impl<'window> Renderer<'window> {
                     binding: 2,
                     resource: BindingResource::TextureView(&matcap),
                 },
+                BindGroupEntry {
+                    binding: 3,
+                    resource: joint_uniform.as_entire_binding(),
+                },
             ],
         });
-        let mesh = egg_mesh();
+        let shadow_bindings = device.create_bind_group(&BindGroupDescriptor {
+            label: Some("shadow view"),
+            layout: &shadow_pipeline.get_bind_group_layout(0),
+            entries: &[scene_binding],
+        });
         let vertices = device.create_buffer_init(&util::BufferInitDescriptor {
-            label: Some("egg mesh"),
-            contents: &mesh,
+            label: Some("pet vertices"),
+            contents: bytemuck::cast_slice(&asset.vertices),
             usage: BufferUsages::VERTEX,
         });
-        let msaa_view = multisampled_view(&device, size);
+        let indices = device.create_buffer_init(&util::BufferInitDescriptor {
+            label: Some("pet indices"),
+            contents: bytemuck::cast_slice(&asset.indices),
+            usage: BufferUsages::INDEX,
+        });
         Ok(Self {
             surface,
+            color: multisampled_view(&device, size, FORMAT),
+            depth: multisampled_view(&device, size, DEPTH),
             device,
             queue,
             config,
-            pipeline,
-            uniform,
-            scene,
+            pet_pipeline,
+            shadow_pipeline,
+            scene_uniform,
+            joint_uniform,
+            pet_bindings,
+            shadow_bindings,
             vertices,
-            vertex_count: (mesh.len() / 20) as u32,
-            msaa_view,
+            indices,
+            index_count: asset.indices.len().try_into()?,
         })
     }
 
@@ -149,12 +170,15 @@ impl<'window> Renderer<'window> {
         points: Point,
         center: Point,
         yaw: f32,
+        pet: &Pet,
+        matrices: &[Mat4; MAX_JOINTS],
     ) -> Result<bool, &'static str> {
         if size != [self.config.width, self.config.height] {
             self.config.width = size[0];
             self.config.height = size[1];
             self.surface.configure(&self.device, &self.config);
-            self.msaa_view = multisampled_view(&self.device, size);
+            self.color = multisampled_view(&self.device, size, FORMAT);
+            self.depth = multisampled_view(&self.device, size, DEPTH);
         }
         let frame = match self.surface.get_current_texture() {
             CurrentSurfaceTexture::Success(frame) | CurrentSurfaceTexture::Suboptimal(frame) => {
@@ -165,24 +189,26 @@ impl<'window> Renderer<'window> {
                 return Ok(false);
             }
             CurrentSurfaceTexture::Timeout | CurrentSurfaceTexture::Occluded => return Ok(false),
-            CurrentSurfaceTexture::Lost => return Err("Metal surface was lost"),
-            CurrentSurfaceTexture::Validation => return Err("Metal surface validation failed"),
+            CurrentSurfaceTexture::Lost => return Err("render surface was lost"),
+            CurrentSurfaceTexture::Validation => return Err("render surface validation failed"),
         };
         let sx = 2.0 / points.x as f32;
         let sy = 2.0 / points.y as f32;
-        let uniform = [
-            center.x as f32 * sx - 1.0,
-            1.0 - center.y as f32 * sy,
-            sx,
-            sy,
-            yaw.cos(),
-            yaw.sin(),
-        ];
-        let mut uniform_bytes = [0; 24];
-        for (bytes, value) in uniform_bytes.chunks_exact_mut(4).zip(uniform) {
-            bytes.copy_from_slice(&value.to_ne_bytes());
+        let scene = Scene {
+            center_clip: [center.x as f32 * sx - 1.0, 1.0 - center.y as f32 * sy],
+            points_to_clip: [sx, sy],
+            yaw: [yaw.cos(), yaw.sin()],
+            shadow_extent_and_foot_offset: [pet.shadow_half_width, PET_HEIGHT * 0.5],
+            origin_and_scale: pet.origin.extend(pet.points_per_unit).to_array(),
+        };
+        let mut palette = [[0.0; 16]; MAX_JOINTS];
+        for (dst, matrix) in palette.iter_mut().zip(matrices) {
+            *dst = matrix.to_cols_array();
         }
-        self.queue.write_buffer(&self.uniform, 0, &uniform_bytes);
+        self.queue
+            .write_buffer(&self.scene_uniform, 0, bytemuck::bytes_of(&scene));
+        self.queue
+            .write_buffer(&self.joint_uniform, 0, bytemuck::cast_slice(&palette));
         let view = frame.texture.create_view(&TextureViewDescriptor::default());
         let mut encoder = self
             .device
@@ -190,7 +216,7 @@ impl<'window> Renderer<'window> {
         {
             let mut pass = encoder.begin_render_pass(&RenderPassDescriptor {
                 color_attachments: &[Some(RenderPassColorAttachment {
-                    view: &self.msaa_view,
+                    view: &self.color,
                     depth_slice: None,
                     resolve_target: Some(&view),
                     ops: Operations {
@@ -198,12 +224,24 @@ impl<'window> Renderer<'window> {
                         store: StoreOp::Discard,
                     },
                 })],
+                depth_stencil_attachment: Some(RenderPassDepthStencilAttachment {
+                    view: &self.depth,
+                    depth_ops: Some(Operations {
+                        load: LoadOp::Clear(1.0),
+                        store: StoreOp::Discard,
+                    }),
+                    stencil_ops: None,
+                }),
                 ..Default::default()
             });
-            pass.set_pipeline(&self.pipeline);
-            pass.set_bind_group(0, &self.scene, &[]);
+            pass.set_pipeline(&self.shadow_pipeline);
+            pass.set_bind_group(0, &self.shadow_bindings, &[]);
+            pass.draw(0..4, 0..1);
+            pass.set_pipeline(&self.pet_pipeline);
+            pass.set_bind_group(0, &self.pet_bindings, &[]);
             pass.set_vertex_buffer(0, self.vertices.slice(..));
-            pass.draw(0..self.vertex_count, 0..1);
+            pass.set_index_buffer(self.indices.slice(..), IndexFormat::Uint32);
+            pass.draw_indexed(0..self.index_count, 0, 0..1);
         }
         self.queue.submit([encoder.finish()]);
         self.queue.present(frame);
@@ -211,10 +249,74 @@ impl<'window> Renderer<'window> {
     }
 }
 
-fn multisampled_view(device: &Device, size: [u32; 2]) -> TextureView {
+fn make_pipeline(
+    device: &Device,
+    shader: &ShaderModule,
+    buffers: &[Option<VertexBufferLayout<'_>>],
+    pet: bool,
+) -> RenderPipeline {
+    let (label, vertex, fragment, topology) = if pet {
+        (
+            "pet",
+            "pet_vertex",
+            "pet_fragment",
+            PrimitiveTopology::TriangleList,
+        )
+    } else {
+        (
+            "shadow",
+            "shadow_vertex",
+            "shadow_fragment",
+            PrimitiveTopology::TriangleStrip,
+        )
+    };
+    device.create_render_pipeline(&RenderPipelineDescriptor {
+        label: Some(label),
+        layout: None,
+        vertex: VertexState {
+            module: shader,
+            entry_point: Some(vertex),
+            compilation_options: Default::default(),
+            buffers,
+        },
+        primitive: PrimitiveState {
+            topology,
+            ..Default::default()
+        },
+        depth_stencil: Some(DepthStencilState {
+            format: DEPTH,
+            depth_write_enabled: Some(pet),
+            depth_compare: Some(if pet {
+                CompareFunction::Less
+            } else {
+                CompareFunction::Always
+            }),
+            stencil: StencilState::default(),
+            bias: DepthBiasState::default(),
+        }),
+        multisample: MultisampleState {
+            count: SAMPLES,
+            ..Default::default()
+        },
+        fragment: Some(FragmentState {
+            module: shader,
+            entry_point: Some(fragment),
+            compilation_options: Default::default(),
+            targets: &[Some(ColorTargetState {
+                format: FORMAT,
+                blend: (!pet).then_some(BlendState::PREMULTIPLIED_ALPHA_BLENDING),
+                write_mask: ColorWrites::ALL,
+            })],
+        }),
+        multiview_mask: None,
+        cache: None,
+    })
+}
+
+fn multisampled_view(device: &Device, size: [u32; 2], format: TextureFormat) -> TextureView {
     device
         .create_texture(&TextureDescriptor {
-            label: Some("4× MSAA color"),
+            label: Some("transient 4× MSAA attachment"),
             size: Extent3d {
                 width: size[0],
                 height: size[1],
@@ -223,44 +325,11 @@ fn multisampled_view(device: &Device, size: [u32; 2]) -> TextureView {
             mip_level_count: 1,
             sample_count: SAMPLES,
             dimension: TextureDimension::D2,
-            format: FORMAT,
+            format,
             usage: TextureUsages::RENDER_ATTACHMENT | TextureUsages::TRANSIENT_ATTACHMENT,
             view_formats: &[],
         })
         .create_view(&TextureViewDescriptor::default())
-}
-
-fn egg_mesh() -> Vec<u8> {
-    const RINGS: u32 = 16;
-    const SEGMENTS: u32 = 64;
-    let mut bytes = Vec::with_capacity((RINGS * SEGMENTS * 6 * 20) as usize);
-    for ring in 0..RINGS {
-        for segment in 0..SEGMENTS {
-            for (r, s) in [(0, 0), (1, 0), (1, 1), (0, 0), (1, 1), (0, 1)] {
-                let polar = f64::from(ring + r) * FRAC_PI_2 / f64::from(RINGS);
-                let angle = f64::from(segment + s) * TAU / f64::from(SEGMENTS);
-                let x = polar.sin() * angle.cos();
-                let y = polar.sin() * angle.sin();
-                let z = polar.cos();
-                let taper = 1.0 - EGG_TAPER * y;
-                // Inverse transpose of the tapered ellipsoid's deformation.
-                let nx = x / (EGG_HALF_WIDTH * taper);
-                let ny = (y + EGG_TAPER * (x * x + z * z) / taper) / EGG_HALF_HEIGHT;
-                let nz = z / (EGG_HALF_DEPTH * taper);
-                let len = nx.hypot(ny).hypot(nz);
-                for value in [
-                    x * EGG_HALF_WIDTH * taper,
-                    y * EGG_HALF_HEIGHT,
-                    nx / len,
-                    ny / len,
-                    nz / len,
-                ] {
-                    bytes.extend_from_slice(&(value as f32).to_ne_bytes());
-                }
-            }
-        }
-    }
-    bytes
 }
 
 fn make_matcap(device: &Device, queue: &Queue) -> TextureView {
@@ -275,11 +344,11 @@ fn make_matcap(device: &Device, queue: &Queue) -> TextureView {
         mip_level_count: 1,
         sample_count: 1,
         dimension: TextureDimension::D2,
-        format: TextureFormat::Rgba8Unorm,
+        format: TextureFormat::R8Unorm,
         usage: TextureUsages::TEXTURE_BINDING | TextureUsages::COPY_DST,
         view_formats: &[],
     });
-    let mut texels = Vec::with_capacity((MATCAP_SIZE * MATCAP_SIZE * 4) as usize);
+    let mut texels = Vec::with_capacity((MATCAP_SIZE * MATCAP_SIZE) as usize);
     for row in 0..MATCAP_SIZE {
         for col in 0..MATCAP_SIZE {
             let mut x = ((col as f32 + 0.5) / MATCAP_SIZE as f32 - 0.5) / 0.48;
@@ -291,12 +360,7 @@ fn make_matcap(device: &Device, queue: &Queue) -> TextureView {
             let light = (-0.45 * x + 0.60 * y + 0.66 * z).max(0.0);
             let sheen = (-0.25 * x + 0.32 * y + 0.91 * z).max(0.0).powi(22);
             let bounce = (0.55 * x - 0.80 * y + 0.22 * z).max(0.0);
-            texels.extend([
-                (36.0 + 77.0 * light + 53.0 * sheen + 22.0 * bounce) as u8,
-                (103.0 + 101.0 * light + 35.0 * sheen + 21.0 * bounce) as u8,
-                (107.0 + 93.0 * light + 27.0 * sheen + 34.0 * bounce) as u8,
-                255,
-            ]);
+            texels.push((48.0 + 130.0 * light + 44.0 * sheen + 23.0 * bounce) as u8);
         }
     }
     queue.write_texture(
@@ -304,7 +368,7 @@ fn make_matcap(device: &Device, queue: &Queue) -> TextureView {
         &texels,
         TexelCopyBufferLayout {
             offset: 0,
-            bytes_per_row: Some(MATCAP_SIZE * 4),
+            bytes_per_row: Some(MATCAP_SIZE),
             rows_per_image: Some(MATCAP_SIZE),
         },
         size,
