@@ -1,11 +1,19 @@
+mod lifecycle;
 mod windows;
 
-use crate::animation::{Action, Animator, MAX_JOINTS};
-use crate::behavior::{self, Critter, Input, State};
+use super::common::{
+    AppResult, Drag, EDGE_MARGIN, LIFECYCLE_PERIOD, Options, POINTER_PERIOD, PREVIEW_YAW,
+    Simulation, USAGE, advance, apply_command, centered_origin, demo_action, load_settings,
+    make_track, neighbor, pixels, render_center, screen_at, screen_clip, viewport_size,
+};
+use super::tray::{Command, Tray};
+use crate::animation::{Animator, MAX_JOINTS};
+use crate::behavior::{Input, State};
 use crate::model::{Asset, PLACEHOLDER, Pet};
-use crate::motion::{Mode, PET_HEIGHT, Point, Track, WINDOW_SIZE};
+use crate::motion::{Mode, Point, Track};
 use crate::render::{Renderer, Viewport};
-use crate::world::{Rect, SurfaceId, World};
+use crate::settings::{Activity, Settings};
+use crate::world::{GROUND, Rect};
 use glam::Mat4;
 use objc2::{
     DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, rc::Retained, sel,
@@ -15,7 +23,9 @@ use objc2_app_kit::{
     NSWindowAnimationBehavior, NSWindowCollectionBehavior, NSWindowOcclusionState,
     NSWindowStyleMask,
 };
-use objc2_foundation::{NSPoint, NSRect, NSRunLoop, NSRunLoopCommonModes, NSSize, ns_string};
+use objc2_foundation::{
+    NSNotification, NSPoint, NSRect, NSRunLoop, NSRunLoopCommonModes, NSSize, ns_string,
+};
 use objc2_quartz_core::{
     CACurrentMediaTime, CADisplayLink, CAFrameRateRange, CAMetalLayer, CATransaction,
 };
@@ -25,8 +35,9 @@ use std::{
     error::Error,
     path::PathBuf,
     rc::{Rc, Weak},
-    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
+    time::{Duration, Instant},
 };
+use tray_icon::menu::ContextMenu;
 use windows::WindowTracker;
 use winit::{
     application::ApplicationHandler,
@@ -36,14 +47,6 @@ use winit::{
     window::WindowId,
 };
 
-const USAGE: &str = "Usage: desk-critter [--mode pet|desktop|60|200|800|idle|still|demo] [--seed INTEGER] [--trace] [--probe-windows] [--model PATH.glb] [--hide-after SECONDS] [--duration SECONDS]";
-const POINTER_PERIOD: Duration = Duration::from_nanos(1_000_000_000 / 30);
-const EDGE_MARGIN: Point = Point::new(74.1, PET_HEIGHT as f64 * 0.5 + 18.0);
-const DEMO_CLIP_SECONDS: f64 = 2.0;
-const PREVIEW_YAW: f32 = 0.25;
-const THROW_SAMPLE_TIME: Duration = Duration::from_millis(115);
-
-type AppResult<T> = Result<T, Box<dyn Error>>;
 type SharedOverlay = RefCell<Option<Overlay>>;
 
 pub fn run() -> AppResult<()> {
@@ -51,6 +54,11 @@ pub fn run() -> AppResult<()> {
         println!("{USAGE}");
         return Ok(());
     };
+    let settings_path = match &options.config {
+        Some(path) => path.clone(),
+        None => lifecycle::config_path()?,
+    };
+    let settings = load_settings(&settings_path);
     let event_loop = EventLoop::<OverlayEvent>::with_user_event()
         .with_activation_policy(ActivationPolicy::Accessory)
         .with_activate_ignoring_other_apps(false)
@@ -58,6 +66,9 @@ pub fn run() -> AppResult<()> {
         .build()?;
     let mut app = App {
         options,
+        settings_path,
+        settings,
+        tray: None,
         proxy: event_loop.create_proxy(),
         overlay: Rc::new(SharedOverlay::default()),
         error: None,
@@ -66,83 +77,15 @@ pub fn run() -> AppResult<()> {
     app.error.map_or(Ok(()), Err)
 }
 
-struct Options {
-    mode: Mode,
-    model: Option<PathBuf>,
-    seed: Option<u64>,
-    trace: bool,
-    probe_windows: bool,
-    hide_after: Option<Duration>,
-    duration: Option<Duration>,
-}
-
-impl Options {
-    fn parse() -> AppResult<Option<Self>> {
-        let mut options = Self {
-            mode: Mode::Pet,
-            model: None,
-            seed: None,
-            trace: false,
-            probe_windows: false,
-            hide_after: None,
-            duration: None,
-        };
-        let mut args = std::env::args_os().skip(1);
-        while let Some(flag) = args.next() {
-            if flag == "--help" || flag == "-h" {
-                return Ok(None);
-            }
-            if flag == "--trace" {
-                options.trace = true;
-                continue;
-            }
-            if flag == "--probe-windows" {
-                options.probe_windows = true;
-                continue;
-            }
-            let value = args.next().ok_or(USAGE)?;
-            match flag.to_str() {
-                Some("--mode") => {
-                    options.mode = match value.to_str().ok_or(USAGE)? {
-                        "pet" => Mode::Pet,
-                        "desktop" => Mode::Desktop,
-                        "60" => Mode::Walk(60),
-                        "200" => Mode::Walk(200),
-                        "800" => Mode::Walk(800),
-                        "idle" => Mode::Idle,
-                        "still" => Mode::Still,
-                        "demo" => Mode::Demo,
-                        _ => return Err(USAGE.into()),
-                    }
-                }
-                Some("--model") => options.model = Some(value.into()),
-                Some("--seed") => {
-                    options.seed = Some(value.to_str().ok_or(USAGE)?.parse().map_err(|_| USAGE)?);
-                }
-                Some("--duration" | "--hide-after") => {
-                    let seconds = value
-                        .to_str()
-                        .ok_or(USAGE)?
-                        .parse::<u32>()
-                        .map_err(|_| USAGE)?;
-                    let time = Some(Duration::from_secs(u64::from(seconds)));
-                    if flag == "--duration" {
-                        options.duration = time;
-                    } else {
-                        options.hide_after = time;
-                    }
-                }
-                _ => return Err(USAGE.into()),
-            }
-        }
-        Ok(Some(options))
-    }
-}
-
 #[derive(Clone, Copy)]
 enum OverlayEvent {
     Down(NSPoint),
     Up(NSPoint),
+    Context(NSPoint),
+    Menu(Command),
+    Power(bool),
+    Displays,
+    SpaceChanged,
     RenderFailed(&'static str),
 }
 
@@ -169,7 +112,7 @@ define_class!(
             // AppKit can call back during a window update. Let that update complete.
             let Ok(mut shared) = shared.try_borrow_mut() else { return };
             let Some(overlay) = shared.as_mut().filter(|overlay| overlay.uses_display_link()) else { return };
-            let elapsed = (link.targetTimestamp() - overlay.media_start).max(0.0);
+            let elapsed = overlay.elapsed(Instant::now()) + (link.targetTimestamp() - CACurrentMediaTime()).max(0.0);
             if let Err(error) = overlay.present(elapsed) {
                 link.setPaused(true);
                 let _ = self.ivars().events.send_event(OverlayEvent::RenderFailed(error));
@@ -179,6 +122,31 @@ define_class!(
         #[unsafe(method(mouseDown:))]
         fn mouse_down(&self, event: &NSEvent) {
             self.send(event, OverlayEvent::Down);
+        }
+
+        #[unsafe(method(rightMouseDown:))]
+        fn right_mouse_down(&self, event: &NSEvent) {
+            self.send(event, OverlayEvent::Context);
+        }
+
+        #[unsafe(method(critterSleep:))]
+        fn critter_sleep(&self, _: &NSNotification) {
+            lifecycle::power_event(self, true);
+        }
+
+        #[unsafe(method(critterWake:))]
+        fn critter_wake(&self, _: &NSNotification) {
+            lifecycle::power_event(self, false);
+        }
+
+        #[unsafe(method(critterSpace:))]
+        fn critter_space(&self, _: &NSNotification) {
+            let _ = self.ivars().events.send_event(OverlayEvent::SpaceChanged);
+        }
+
+        #[unsafe(method(critterDisplays:))]
+        fn critter_displays(&self, _: &NSNotification) {
+            let _ = self.ivars().events.send_event(OverlayEvent::Displays);
         }
 
         #[unsafe(method(mouseUp:))]
@@ -205,6 +173,9 @@ impl PointerView {
 
 struct App {
     options: Options,
+    settings_path: PathBuf,
+    settings: Settings,
+    tray: Option<Tray>,
     proxy: EventLoopProxy<OverlayEvent>,
     overlay: Rc<SharedOverlay>,
     error: Option<Box<dyn Error>>,
@@ -217,8 +188,19 @@ impl ApplicationHandler<OverlayEvent> for App {
                 events: self.proxy.clone(),
                 overlay: Rc::downgrade(&self.overlay),
             };
-            match Overlay::new(&self.options, view_state) {
-                Ok(overlay) => *self.overlay.borrow_mut() = Some(overlay),
+            let initialized =
+                Overlay::new(&self.options, view_state, self.settings).and_then(|overlay| {
+                    let proxy = self.proxy.clone();
+                    let tray = Tray::new(self.settings, move |command| {
+                        let _ = proxy.send_event(OverlayEvent::Menu(command));
+                    })?;
+                    Ok((overlay, tray))
+                });
+            match initialized {
+                Ok((overlay, tray)) => {
+                    self.tray = Some(tray);
+                    *self.overlay.borrow_mut() = Some(overlay);
+                }
                 Err(error) => {
                     self.error = Some(error);
                     event_loop.exit();
@@ -233,14 +215,82 @@ impl ApplicationHandler<OverlayEvent> for App {
             event_loop.exit();
             return;
         }
-        let mut overlay = self.overlay.borrow_mut();
-        let Some(overlay) = overlay.as_mut().filter(|overlay| !overlay.hidden) else {
+        if matches!(event, OverlayEvent::Menu(Command::Quit)) {
+            if let Some(overlay) = self.overlay.borrow().as_ref() {
+                overlay.report_activity("quit");
+            }
+            event_loop.exit();
+            return;
+        }
+        let now = Instant::now();
+        let mut shared = self.overlay.borrow_mut();
+        let Some(overlay) = shared.as_mut() else {
             return;
         };
         match event {
-            OverlayEvent::Down(location) => overlay.pointer_down(location),
-            OverlayEvent::Up(location) => overlay.pointer_up(location),
-            OverlayEvent::RenderFailed(_) => unreachable!(),
+            OverlayEvent::Menu(command) => {
+                match apply_command(
+                    self.settings,
+                    command,
+                    &self.settings_path,
+                    lifecycle::set_login,
+                ) {
+                    Ok(settings) => {
+                        self.settings = settings;
+                        overlay.set_settings(settings, now);
+                        if self.options.trace {
+                            println!("settings={settings:?}");
+                        }
+                    }
+                    Err(error) => eprintln!("desk-critter: setting could not be saved: {error}"),
+                }
+                if let Some(tray) = &self.tray {
+                    tray.update(self.settings);
+                }
+            }
+            OverlayEvent::Power(sleeping) => {
+                overlay.asleep = sleeping;
+                if !sleeping {
+                    overlay.update_displays();
+                    overlay.probe_fullscreen_at = Some(now);
+                }
+                overlay.update_visibility(now);
+                if self.options.trace {
+                    overlay.report_activity(if sleeping { "sleep" } else { "wake" });
+                }
+            }
+            OverlayEvent::Displays => {
+                overlay.update_displays();
+                overlay.probe_fullscreen_at = Some(now);
+            }
+            OverlayEvent::SpaceChanged => {
+                // WindowServer bounds settle after the Space activation notification.
+                overlay.probe_fullscreen_at = Some(now + Duration::from_millis(250));
+            }
+            OverlayEvent::Down(location) if overlay.active() => overlay.pointer_down(location),
+            OverlayEvent::Up(location) if overlay.active() => overlay.pointer_up(location),
+            OverlayEvent::Context(location)
+                if overlay.active() && overlay.hits(overlay.desktop_point(location)) =>
+            {
+                let point = overlay.panel.convertPointFromScreen(location);
+                let view = overlay.view.clone();
+                let menu = self.tray.as_ref().map(|tray| tray.menu.clone());
+                drop(shared);
+                if let Some(menu) = menu {
+                    let position = tray_icon::menu::dpi::LogicalPosition::new(
+                        point.x,
+                        view.frame().size.height - point.y,
+                    );
+                    // SAFETY: the retained NSView belongs to the overlay and is used on the main thread.
+                    unsafe {
+                        menu.show_context_menu_for_nsview(
+                            Retained::as_ptr(&view).cast(),
+                            Some(position.into()),
+                        )
+                    };
+                }
+            }
+            _ => {}
         }
     }
 
@@ -262,12 +312,39 @@ impl ApplicationHandler<OverlayEvent> for App {
             event_loop.exit();
             return;
         }
-        if !overlay.hidden && self.options.hide_after.is_some_and(|time| elapsed >= time) {
-            overlay.hide();
+        if !overlay.script_hidden && self.options.hide_after.is_some_and(|time| elapsed >= time) {
+            overlay.script_hidden = true;
+            overlay.update_visibility(now);
             overlay.report_activity("hidden");
         }
-        let mut deadline = self.options.duration.map(|time| overlay.started + time);
-        if !overlay.hidden {
+        if overlay.fullscreen_checks() {
+            let probe_due = overlay
+                .probe_fullscreen_at
+                .is_some_and(|deadline| now >= deadline);
+            if probe_due {
+                overlay.read_fullscreen_geometry();
+            }
+            if probe_due || now >= overlay.next_lifecycle {
+                overlay.update_visibility(now);
+            }
+        }
+        let mut deadline = [
+            self.options.duration.map(|time| overlay.started + time),
+            self.options
+                .hide_after
+                .filter(|_| !overlay.script_hidden)
+                .map(|time| overlay.started + time),
+            overlay
+                .fullscreen_checks()
+                .then_some(overlay.next_lifecycle),
+            overlay
+                .probe_fullscreen_at
+                .filter(|_| overlay.fullscreen_checks()),
+        ]
+        .into_iter()
+        .flatten()
+        .min();
+        if overlay.active() {
             if let Err(error) = overlay.tick(now) {
                 self.error = Some(error);
                 event_loop.exit();
@@ -275,7 +352,6 @@ impl ApplicationHandler<OverlayEvent> for App {
             }
             deadline = [
                 deadline,
-                self.options.hide_after.map(|time| overlay.started + time),
                 (!overlay.uses_display_link()).then_some(overlay.next_frame),
                 Some(overlay.next_pointer),
                 overlay.tracking.as_ref().map(|tracking| tracking.next),
@@ -283,121 +359,21 @@ impl ApplicationHandler<OverlayEvent> for App {
             .into_iter()
             .flatten()
             .min();
+        } else if !overlay.hidden && overlay.redraw_paused {
+            match overlay.draw(overlay.pose_time, false) {
+                Ok(drawn) => {
+                    overlay.redraw_paused = false;
+                    overlay.frames += u64::from(drawn);
+                }
+                Err(error) => {
+                    self.error = Some(error.into());
+                    event_loop.exit();
+                    return;
+                }
+            }
         }
         event_loop.set_control_flow(deadline.map_or(ControlFlow::Wait, ControlFlow::WaitUntil));
     }
-}
-
-struct Simulation {
-    screen: Rect,
-    world: World,
-    critter: Critter,
-    elapsed: f64,
-    state_since: f64,
-    next_trace: f64,
-    trace: bool,
-}
-
-impl Simulation {
-    fn new(screen: Rect, options: &Options) -> Self {
-        let seed = options.seed.unwrap_or_else(|| {
-            SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .unwrap_or_default()
-                .as_nanos() as u64
-        });
-        let world = World::new(screen, &[]);
-        let critter = Critter::new(&world, seed);
-        if options.trace {
-            println!(
-                "seed={seed} visible={screen:?} feet_bounds={:?}",
-                world.bounds
-            );
-            trace_state(0.0, critter);
-        }
-        Self {
-            screen,
-            world,
-            critter,
-            elapsed: 0.0,
-            state_since: 0.0,
-            next_trace: 0.1,
-            trace: options.trace,
-        }
-    }
-
-    fn advance(&mut self, elapsed: f64, input: Input) {
-        let previous = self.critter;
-        let elapsed = elapsed.max(self.elapsed);
-        self.critter = behavior::step(&self.world, previous, elapsed - self.elapsed, input);
-        self.elapsed = elapsed;
-        let changed = self.critter.state.name() != previous.state.name();
-        if changed {
-            self.state_since = elapsed;
-        }
-        if self.trace
-            && (changed
-                || self.critter.support() != previous.support()
-                || elapsed >= self.next_trace)
-        {
-            trace_state(elapsed, self.critter);
-            self.next_trace = elapsed + 0.1;
-        }
-    }
-}
-
-fn trace_state(elapsed: f64, critter: Critter) {
-    let support = match critter.support() {
-        Some(SurfaceId {
-            window: Some(id),
-            edge,
-        }) => format!("{id}:{edge:?}"),
-        Some(SurfaceId { window: None, edge }) => format!("screen:{edge:?}"),
-        None => "-".to_owned(),
-    };
-    println!(
-        "t={elapsed:.3} state={} feet={:.2},{:.2} support={support}",
-        critter.state.name(),
-        critter.feet.x,
-        critter.feet.y,
-    );
-}
-
-struct Drag {
-    offset: Point,
-    samples: VecDeque<(Instant, Point)>,
-}
-
-impl Drag {
-    fn sample(&mut self, now: Instant, cursor: Point) {
-        self.samples.push_back((now, cursor));
-        while self
-            .samples
-            .front()
-            .is_some_and(|&(time, _)| now - time > THROW_SAMPLE_TIME)
-        {
-            self.samples.pop_front();
-        }
-    }
-
-    fn velocity(&self, now: Instant, cursor: Point) -> Point {
-        let Some(&(time, start)) = self.samples.front() else {
-            return Point::default();
-        };
-        let dt = (now - time).as_secs_f64();
-        if dt < 0.025 {
-            return Point::default();
-        }
-        let delta = cursor - start;
-        Point::new(
-            (delta.x / dt).clamp(-850.0, 850.0),
-            (delta.y / dt).clamp(-800.0, 800.0),
-        )
-    }
-}
-
-fn render_center(feet: Point) -> Point {
-    feet - Point::new(0.0, PET_HEIGHT as f64 * 0.5)
 }
 
 struct Overlay {
@@ -412,7 +388,19 @@ struct Overlay {
     layer: Retained<CAMetalLayer>,
     panel: Retained<NSPanel>,
     display_link: Option<Retained<CADisplayLink>>,
-    media_start: f64,
+    view: Retained<PointerView>,
+    settings: Settings,
+    screens: Vec<Rect>,
+    screen: usize,
+    next_lifecycle: Instant,
+    probe_fullscreen_at: Option<Instant>,
+    geometry_fullscreen: bool,
+    stopped_at: Option<Instant>,
+    stopped_time: Duration,
+    redraw_paused: bool,
+    script_hidden: bool,
+    asleep: bool,
+    fullscreen: bool,
     main_top: f64,
     refresh_hz: u32,
     track: Track,
@@ -434,7 +422,7 @@ struct Overlay {
 }
 
 impl Overlay {
-    fn new(options: &Options, view_state: ViewState) -> AppResult<Self> {
+    fn new(options: &Options, view_state: ViewState, settings: Settings) -> AppResult<Self> {
         let mode = options.mode;
         let external = options.model.as_ref().map(std::fs::read).transpose()?;
         let asset = Asset::from_glb(external.as_deref().unwrap_or(PLACEHOLDER))?;
@@ -442,41 +430,34 @@ impl Overlay {
         let screen = NSScreen::screens(mtm)
             .firstObject()
             .ok_or("no display available")?;
-        let main_top = screen.frame().max().y;
-        let visible = screen.visibleFrame();
-        let visible_rect = Rect::from_origin_size(
-            Point::new(visible.origin.x, main_top - visible.max().y),
-            Point::new(visible.size.width, visible.size.height),
-        );
-        let simulation = matches!(mode, Mode::Pet | Mode::Desktop)
-            .then(|| Simulation::new(visible_rect, options));
-        let track = Track {
-            center: Point::new(visible.mid().x, main_top - visible.mid().y),
-            straight: (visible.size.width - WINDOW_SIZE - 160.0).clamp(1.0, 640.0),
-            radius: ((visible.size.height - WINDOW_SIZE) / 2.0).clamp(1.0, 76.0),
+        let (main_top, screens) = lifecycle::displays(mtm).ok_or("no display available")?;
+        let mouse = NSEvent::mouseLocation();
+        let cursor = Point::new(mouse.x, main_top - mouse.y);
+        let active_screen = if settings.current_screen_only {
+            screen_at(&screens, cursor).unwrap_or_default()
+        } else {
+            0
         };
+        let visible_rect = screens[active_screen];
+        let mut simulation = matches!(mode, Mode::Pet | Mode::Desktop)
+            .then(|| Simulation::new(visible_rect, options));
+        let size = settings.size.scale();
+        if let Some(sim) = &mut simulation {
+            sim.update_world(visible_rect, &[], size);
+            sim.critter.relocate(&sim.world, sim.critter.feet, true);
+        }
+        let track = make_track(visible_rect);
         let center = if matches!(mode, Mode::Walk(_)) {
             track.position(0.0)
-        } else if let Some(simulation) = &simulation {
-            render_center(simulation.critter.feet)
+        } else if let Some(sim) = &simulation {
+            render_center(sim.critter.feet, size)
         } else {
             track.center
         };
-        // Cover the scripted route with a local viewport, so animation is presented
-        // as one update. A drag can still reposition it when approaching the edge.
-        let viewport = if matches!(mode, Mode::Walk(_)) {
-            Point::new(
-                (track.straight + 2.0 * (track.radius + EDGE_MARGIN.x + 6.0))
-                    .ceil()
-                    .max(WINDOW_SIZE),
-                (2.0 * (track.radius + EDGE_MARGIN.y + 6.0))
-                    .ceil()
-                    .max(WINDOW_SIZE),
-            )
-        } else {
-            Point::new(WINDOW_SIZE, WINDOW_SIZE)
-        };
-        let scale = screen.backingScaleFactor();
+        let viewport = viewport_size(mode, &track, size);
+        let scale = NSScreen::screens(mtm)
+            .objectAtIndex(active_screen)
+            .backingScaleFactor();
         let origin = centered_origin(
             if matches!(mode, Mode::Walk(_)) {
                 track.center
@@ -541,6 +522,7 @@ impl Overlay {
             pixels(viewport, scale),
             wgpu::CompositeAlphaMode::PostMultiplied,
             &asset,
+            options.trace,
         )?;
         let pet = asset.pet;
         let action = match mode {
@@ -555,13 +537,12 @@ impl Overlay {
         } else {
             PREVIEW_YAW
         };
-        panel.orderFrontRegardless();
         let refresh_hz = screen.maximumFramesPerSecond().max(1) as u32;
         let display_link = if objc2::available!(macos = 14.0) {
             // SAFETY: this selector is declared above on PointerView and accepts a CADisplayLink.
             let link = unsafe { panel.displayLinkWithTarget_selector(&view, sel!(displayFrame:)) };
             set_link_rate(&link, refresh_hz);
-            link.setPaused(!matches!(mode, Mode::Walk(_)));
+            link.setPaused(true);
             // SAFETY: attach the link to the main run loop with the AppKit common modes constant.
             unsafe { link.addToRunLoop_forMode(&NSRunLoop::mainRunLoop(), NSRunLoopCommonModes) };
             Some(link)
@@ -569,7 +550,8 @@ impl Overlay {
             None
         };
         let now = Instant::now();
-        Ok(Self {
+        lifecycle::observe(&view);
+        let mut overlay = Self {
             renderer,
             pet,
             animator,
@@ -580,7 +562,19 @@ impl Overlay {
             layer,
             panel,
             display_link,
-            media_start: CACurrentMediaTime(),
+            view,
+            settings,
+            screens,
+            screen: active_screen,
+            next_lifecycle: now,
+            probe_fullscreen_at: Some(now),
+            geometry_fullscreen: false,
+            stopped_at: None,
+            stopped_time: Duration::ZERO,
+            redraw_paused: true,
+            script_hidden: false,
+            asleep: false,
+            fullscreen: false,
             main_top,
             refresh_hz,
             track,
@@ -597,10 +591,13 @@ impl Overlay {
             started: now,
             next_frame: now,
             next_pointer: now,
-            hidden: false,
+            hidden: true,
             frames: 0,
             polls: 0,
-        })
+        };
+        overlay.read_fullscreen_geometry();
+        overlay.update_visibility(now);
+        Ok(overlay)
     }
 
     fn refresh_rate_motion(&self) -> bool {
@@ -613,12 +610,12 @@ impl Overlay {
     }
 
     fn uses_display_link(&self) -> bool {
-        self.display_link.is_some() && self.refresh_rate_motion()
+        self.active() && self.display_link.is_some() && self.refresh_rate_motion()
     }
 
     fn sync_display_link(&mut self) {
         if let Some(link) = &self.display_link {
-            let should_pause = !self.refresh_rate_motion();
+            let should_pause = !self.active() || !self.refresh_rate_motion();
             if link.isPaused() != should_pause {
                 link.setPaused(should_pause);
                 self.next_frame = Instant::now();
@@ -637,14 +634,178 @@ impl Overlay {
         );
     }
 
-    fn hide(&mut self) {
-        self.hidden = true;
-        self.drag = None;
-        if let Some(link) = self.display_link.take() {
-            link.invalidate();
+    fn active(&self) -> bool {
+        !self.hidden && !self.settings.paused
+    }
+
+    fn elapsed(&self, now: Instant) -> f64 {
+        (self
+            .stopped_at
+            .unwrap_or(now)
+            .saturating_duration_since(self.started)
+            - self.stopped_time)
+            .as_secs_f64()
+    }
+
+    fn fullscreen_checks(&self) -> bool {
+        self.settings.hide_fullscreen
+            && !self.settings.hidden
+            && !self.script_hidden
+            && !self.asleep
+    }
+
+    fn read_fullscreen_geometry(&mut self) {
+        self.probe_fullscreen_at = None;
+        self.geometry_fullscreen = self.fullscreen_checks()
+            && lifecycle::fullscreen_geometry(MainThreadMarker::new().expect("AppKit main thread"));
+    }
+
+    fn update_visibility(&mut self, now: Instant) {
+        self.next_lifecycle = now + LIFECYCLE_PERIOD;
+        let fullscreen = self.fullscreen_checks()
+            && (self.geometry_fullscreen
+                || lifecycle::fullscreen(MainThreadMarker::new().expect("AppKit main thread")));
+        let hidden = self.settings.hidden || self.script_hidden || self.asleep || fullscreen;
+        if hidden != self.hidden {
+            self.hidden = hidden;
+            if hidden {
+                self.panel.orderOut(None);
+            } else {
+                self.panel.orderFrontRegardless();
+                self.last_still_frame = None;
+                self.redraw_paused = true;
+            }
         }
-        self.panel.setIgnoresMouseEvents(true);
-        self.panel.orderOut(None);
+        if self.active() {
+            if let Some(stopped_at) = self.stopped_at.take() {
+                self.stopped_time += now - stopped_at;
+                self.next_frame = now;
+                self.next_pointer = now;
+                if let Some(tracking) = &mut self.tracking {
+                    tracking.next = now;
+                }
+            }
+        } else {
+            if self.drag.take().is_some()
+                && let Some(sim) = &mut self.simulation
+            {
+                sim.critter.relocate(&sim.world, sim.critter.feet, false);
+            }
+            if self.stopped_at.is_none() {
+                self.stopped_at = Some(now);
+                self.panel.setIgnoresMouseEvents(true);
+            }
+        }
+        self.sync_display_link();
+        if fullscreen != self.fullscreen {
+            self.fullscreen = fullscreen;
+            if self
+                .simulation
+                .as_ref()
+                .is_some_and(Simulation::trace_enabled)
+            {
+                self.report_activity(if fullscreen {
+                    "fullscreen-enter"
+                } else {
+                    "fullscreen-exit"
+                });
+            }
+        }
+    }
+
+    fn set_settings(&mut self, settings: Settings, now: Instant) {
+        let old_size = self.settings.size.scale();
+        let new_visibility = self.settings.hide_fullscreen != settings.hide_fullscreen
+            || self.settings.hidden != settings.hidden;
+        self.settings = settings;
+        if new_visibility {
+            self.read_fullscreen_geometry();
+        }
+        let size = settings.size.scale();
+        if size != old_size {
+            self.select_screen(self.screen, None, false);
+            self.reposition(self.panel.backingScaleFactor());
+            self.last_still_frame = None;
+            self.redraw_paused = true;
+        }
+        self.next_frame = now;
+        self.update_visibility(now);
+    }
+
+    fn update_displays(&mut self) {
+        let Some((top, screens)) =
+            lifecycle::displays(MainThreadMarker::new().expect("AppKit main thread"))
+        else {
+            return;
+        };
+        if self.main_top == top && self.screens == screens {
+            self.last_still_frame = None;
+            self.redraw_paused = true;
+            self.next_frame = Instant::now();
+            return;
+        }
+        // Rebase the old desktop point using the panel's actual AppKit origin.
+        let reference = self.center + Point::new(0.0, top - self.main_top);
+        let old_screen = self.screens[self.screen];
+        let same = screens.iter().position(|screen| *screen == old_screen);
+        let index = same
+            .or_else(|| screen_at(&screens, reference))
+            .unwrap_or_default();
+        self.screens = screens;
+        self.main_top = top;
+        let feet = self
+            .simulation
+            .as_ref()
+            .map(|sim| sim.critter.feet + Point::new(0.0, reference.y - self.center.y));
+        self.drag = None;
+        self.center = reference;
+        self.select_screen(index, feet, same.is_none());
+        self.last_still_frame = None;
+        self.redraw_paused = true;
+        self.next_frame = Instant::now();
+    }
+
+    fn select_screen(&mut self, index: usize, feet: Option<Point>, recover: bool) {
+        self.screen = index;
+        let rect = self.screens[index];
+        let size = self.settings.size.scale();
+        self.track = make_track(rect);
+        self.viewport = viewport_size(self.mode, &self.track, size);
+        if let Some(sim) = &mut self.simulation {
+            let grounded = sim.critter.support() == Some(GROUND);
+            let windows = self
+                .tracking
+                .as_ref()
+                .filter(|_| self.mode == Mode::Pet)
+                .map_or(&[][..], |tracker| tracker.snapshot.as_slice());
+            sim.update_world(rect, windows, size);
+            if recover
+                || feet.is_some()
+                || sim.world.bounds.clamp(sim.critter.feet) != sim.critter.feet
+            {
+                sim.critter
+                    .relocate(&sim.world, feet.unwrap_or(sim.critter.feet), grounded);
+            }
+            self.center = render_center(sim.critter.feet, size);
+            if sim.trace_enabled() {
+                println!(
+                    "display={index} visible={rect:?} feet_bounds={:?}",
+                    sim.world.bounds
+                );
+            }
+        } else {
+            let inset = EDGE_MARGIN.x * size;
+            let inset_y = EDGE_MARGIN.y * size;
+            let dx = inset.min((rect.right - rect.left) * 0.5);
+            let dy = inset_y.min((rect.bottom - rect.top) * 0.5);
+            self.center = Rect {
+                left: rect.left + dx,
+                right: rect.right - dx,
+                top: rect.top + dy,
+                bottom: rect.bottom - dy,
+            }
+            .clamp(self.center);
+        }
     }
 
     fn pointer_down(&mut self, location: NSPoint) {
@@ -655,12 +816,15 @@ impl Overlay {
                 offset: cursor - self.center,
                 samples: VecDeque::new(),
             };
+            let elapsed = self.elapsed(now);
             if let Some(sim) = &mut self.simulation {
                 drag.offset = cursor - sim.critter.feet;
                 drag.sample(now, cursor);
                 sim.advance(
-                    (now - self.started).as_secs_f64(),
+                    elapsed,
                     Input::Hold(sim.critter.feet),
+                    self.settings.activity,
+                    cursor,
                 );
             } else {
                 self.mode = Mode::Still;
@@ -675,14 +839,17 @@ impl Overlay {
         if let Some(mut drag) = self.drag.take() {
             let cursor = self.desktop_point(location);
             let now = Instant::now();
+            let elapsed = self.elapsed(now);
             if let Some(sim) = &mut self.simulation {
                 drag.sample(now, cursor);
                 sim.advance(
-                    (now - self.started).as_secs_f64(),
+                    elapsed,
                     Input::Release {
                         feet: cursor - drag.offset,
                         velocity: drag.velocity(now, cursor),
                     },
+                    self.settings.activity,
+                    cursor,
                 );
             } else {
                 self.center = cursor - drag.offset;
@@ -695,10 +862,13 @@ impl Overlay {
 
     fn present(&mut self, elapsed: f64) -> Result<(), &'static str> {
         let elapsed = elapsed.max(self.pose_time);
-        let cursor = self
-            .drag
-            .as_ref()
-            .map(|_| self.desktop_point(NSEvent::mouseLocation()));
+        let activity = self.settings.activity;
+        let size = self.settings.size.scale();
+        let cursor = (self.drag.is_some() || activity == Activity::Follow)
+            .then(|| self.desktop_point(NSEvent::mouseLocation()));
+        if !self.settings.current_screen_only && self.simulation.is_some() {
+            self.cross_displays(cursor);
+        }
         let action = if let Some(sim) = &mut self.simulation {
             let input = if let (Some(drag), Some(cursor)) = (&mut self.drag, cursor) {
                 drag.sample(Instant::now(), cursor);
@@ -706,8 +876,8 @@ impl Overlay {
             } else {
                 Input::Free
             };
-            sim.advance(elapsed, input);
-            self.center = render_center(sim.critter.feet);
+            sim.advance(elapsed, input, activity, cursor.unwrap_or_default());
+            self.center = render_center(sim.critter.feet, size);
             let target = sim.critter.facing * 0.68;
             let max_turn = (elapsed - self.pose_time).min(0.1) as f32 * 10.0;
             self.yaw += (target - self.yaw).clamp(-max_turn, max_turn);
@@ -769,11 +939,11 @@ impl Overlay {
             && self.mode == Mode::Pet
             && let Some(sim) = &mut self.simulation
         {
-            sim.world = World::new(sim.screen, &tracking.snapshot);
+            sim.update_world(sim.screen, &tracking.snapshot, self.settings.size.scale());
             self.next_frame = now;
         }
         if !self.uses_display_link() && now >= self.next_frame {
-            self.present((now - self.started).as_secs_f64())?;
+            self.present(self.elapsed(now))?;
             let active = self.refresh_rate_motion() || self.animator.is_fading();
             let period = if !active
                 && self
@@ -817,20 +987,18 @@ impl Overlay {
                 return Ok(false);
             }
         }
-        let far_edge = self.viewport - EDGE_MARGIN;
-        let reposition = local.x < EDGE_MARGIN.x
+        let size = self.settings.size.scale();
+        let margin = Point::new(EDGE_MARGIN.x * size, EDGE_MARGIN.y * size);
+        let far_edge = self.viewport - margin;
+        let reposition = local.x < margin.x
             || local.x > far_edge.x
-            || local.y < EDGE_MARGIN.y
+            || local.y < margin.y
             || local.y > far_edge.y;
         if reposition {
             CATransaction::begin();
             CATransaction::setDisableActions(true);
             self.layer.setPresentsWithTransaction(true);
-            let desired = centered_origin(self.center, self.viewport, scale);
-            self.panel.setFrameOrigin(NSPoint::new(
-                desired.x,
-                self.main_top - desired.y - self.viewport.y,
-            ));
+            self.reposition(scale);
             origin = self.panel_origin();
             scale = self.panel.backingScaleFactor();
             if let Some(screen) = self.panel.screen() {
@@ -854,6 +1022,7 @@ impl Overlay {
                 pixels: pixels(self.viewport, scale),
                 points: self.viewport,
                 center: local,
+                pet_scale: size as f32,
                 clip: self
                     .simulation
                     .as_ref()
@@ -880,11 +1049,59 @@ impl Overlay {
     }
 
     fn hits(&self, cursor: Point) -> bool {
+        let delta = cursor - self.center;
+        let size = self.settings.size.scale();
         self.pet.hits(
-            cursor - self.center,
+            Point::new(delta.x / size, delta.y / size),
             self.presented_yaw,
             &self.presented_pose,
         )
+    }
+
+    fn reposition(&self, scale: f64) {
+        let desired = centered_origin(self.center, self.viewport, scale);
+        self.panel.setFrame_display(
+            NSRect::new(
+                NSPoint::new(desired.x, self.main_top - desired.y - self.viewport.y),
+                NSSize::new(self.viewport.x, self.viewport.y),
+            ),
+            false,
+        );
+    }
+
+    fn cross_displays(&mut self, cursor: Option<Point>) {
+        let Some(sim) = &self.simulation else { return };
+        if let (Some(drag), Some(cursor)) = (&self.drag, cursor) {
+            let feet = cursor - drag.offset;
+            if let Some(index) = screen_at(&self.screens, cursor)
+                && index != self.screen
+            {
+                self.select_screen(index, Some(feet), false);
+            }
+        } else if sim.critter.support() == Some(GROUND) && self.settings.activity != Activity::Stay
+        {
+            let direction = f64::from(sim.critter.facing);
+            let edge = if direction > 0.0 {
+                sim.world.bounds.right
+            } else {
+                sim.world.bounds.left
+            };
+            if (sim.critter.feet.x - edge).abs() < 0.01
+                && let Some(index) = neighbor(&self.screens, self.screen, direction)
+                && cursor.is_none_or(|point| screen_at(&self.screens, point) == Some(index))
+            {
+                let next = self.screens[index];
+                let feet = Point::new(
+                    if direction > 0.0 {
+                        next.left
+                    } else {
+                        next.right
+                    },
+                    sim.critter.feet.y,
+                );
+                self.select_screen(index, Some(feet), false);
+            }
+        }
     }
 
     fn panel_origin(&self) -> Point {
@@ -897,21 +1114,9 @@ impl Overlay {
     }
 }
 
-fn demo_action(pet: &Pet, elapsed: f64) -> Action {
-    let clip = (elapsed / DEMO_CLIP_SECONDS) as usize % pet.rig.clips.len();
-    Action {
-        clip,
-        repeat: pet.rig.clips[clip].name != "land",
-    }
-}
-
-fn advance(deadline: Instant, period: Duration, now: Instant) -> Instant {
-    let next = deadline + period;
-    if next <= now { now + period } else { next }
-}
-
 impl Drop for Overlay {
     fn drop(&mut self) {
+        lifecycle::unobserve(&self.view);
         if let Some(link) = self.display_link.take() {
             link.invalidate();
         }
@@ -925,29 +1130,4 @@ fn set_link_rate(link: &CADisplayLink, refresh_hz: u32) {
         maximum: hz,
         preferred: hz,
     });
-}
-
-fn centered_origin(center: Point, size: Point, scale: f64) -> Point {
-    (center - Point::new(size.x / 2.0, size.y / 2.0)).pixel_aligned(scale)
-}
-
-fn pixels(viewport: Point, scale: f64) -> [u32; 2] {
-    [
-        (viewport.x * scale).round() as u32,
-        (viewport.y * scale).round() as u32,
-    ]
-}
-
-fn screen_clip(screen: Rect, origin: Point, viewport: Point, scale: f64) -> [u32; 4] {
-    let [width, height] = pixels(viewport, scale);
-    let pixel = |point: f64, origin: f64, limit: u32| {
-        ((point - origin) * scale)
-            .round()
-            .clamp(0.0, f64::from(limit)) as u32
-    };
-    let left = pixel(screen.left, origin.x, width);
-    let top = pixel(screen.top, origin.y, height);
-    let right = pixel(screen.right, origin.x, width);
-    let bottom = pixel(screen.bottom, origin.y, height);
-    [left, top, right - left, bottom - top]
 }

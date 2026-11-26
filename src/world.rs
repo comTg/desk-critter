@@ -32,6 +32,13 @@ impl Rect {
             point.y.clamp(self.top, self.bottom),
         )
     }
+
+    pub fn center(self) -> Point {
+        Point::new(
+            (self.left + self.right) * 0.5,
+            (self.top + self.bottom) * 0.5,
+        )
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -100,10 +107,15 @@ pub struct World {
 
 impl World {
     pub fn new(screen: Rect, windows: &[Window]) -> Self {
-        let inset = SIDE_CLEARANCE.min((screen.right - screen.left) * 0.5);
+        Self::with_size(screen, windows, 1.0)
+    }
+
+    pub fn with_size(screen: Rect, windows: &[Window], size: f64) -> Self {
+        let inset = (SIDE_CLEARANCE * size).min((screen.right - screen.left) * 0.5);
+        let head_clearance = HEAD_CLEARANCE * size;
         let bounds = Rect {
             left: screen.left + inset,
-            top: (screen.top + HEAD_CLEARANCE).min(screen.bottom),
+            top: (screen.top + head_clearance).min(screen.bottom),
             right: screen.right - inset,
             bottom: screen.bottom,
         };
@@ -126,7 +138,7 @@ impl World {
                 spans.push((rect.left.max(bounds.left), rect.right.min(bounds.right)));
                 for front in &windows[..index] {
                     let front = front.rect;
-                    if front.top <= rect.top && front.bottom > rect.top - HEAD_CLEARANCE {
+                    if front.top <= rect.top && front.bottom > rect.top - head_clearance {
                         subtract(&mut spans, front.left, front.right);
                     }
                 }

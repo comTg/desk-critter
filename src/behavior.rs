@@ -1,4 +1,5 @@
 use crate::motion::Point;
+use crate::settings::Activity;
 use crate::world::{Edge, GROUND, Surface, SurfaceId, World};
 
 const GRAVITY: f64 = 1_180.0;
@@ -123,9 +124,32 @@ impl Critter {
             self.facing = direction.signum() as f32;
         }
     }
+
+    pub fn relocate(&mut self, world: &World, feet: Point, ground: bool) {
+        self.feet = world.bounds.clamp(feet);
+        self.attachment = None;
+        if ground || self.feet.y == world.bounds.bottom {
+            self.feet.y = world.bounds.bottom;
+            self.attach(world.at(GROUND, self.feet).expect("screen ground"));
+            self.idle();
+        } else {
+            self.state = State::Fall(Point::default());
+        }
+    }
 }
 
-pub fn step(world: &World, mut pet: Critter, seconds: f64, input: Input) -> Critter {
+pub fn step(world: &World, pet: Critter, seconds: f64, input: Input) -> Critter {
+    step_with_activity(world, pet, seconds, input, Activity::Free, Point::default())
+}
+
+pub fn step_with_activity(
+    world: &World,
+    mut pet: Critter,
+    seconds: f64,
+    input: Input,
+    activity: Activity,
+    cursor: Point,
+) -> Critter {
     let dt = seconds.clamp(0.0, 0.1);
     pet.special_cooldown = (pet.special_cooldown - dt).max(0.0);
     match input {
@@ -146,6 +170,26 @@ pub fn step(world: &World, mut pet: Critter, seconds: f64, input: Input) -> Crit
     }
 
     let surface = follow_support(world, &mut pet);
+    if let Some(surface) = surface
+        && activity != Activity::Free
+    {
+        if !surface.horizontal() {
+            pet.attachment = None;
+            pet.state = State::Fall(Point::default());
+        } else if activity == Activity::Stay {
+            pet.state = State::Sit(0.0);
+        } else {
+            let target = cursor.x.clamp(surface.start, surface.end);
+            if (target - pet.feet.x).abs() > 14.0 || (target != cursor.x && target != pet.feet.x) {
+                pet.state = State::Walk { target, wall: None };
+            } else {
+                pet.state = State::Idle(0.0);
+            }
+        }
+        if !matches!(pet.state, State::Walk { .. }) {
+            return pet;
+        }
+    }
     match pet.state {
         State::Idle(time) | State::Sit(time) | State::Land(time) => {
             if time > dt {
@@ -464,6 +508,54 @@ mod tests {
         right: 1_440.0,
         bottom: 900.0,
     };
+
+    #[test]
+    fn following_a_cursor_on_the_next_display_reaches_the_edge() {
+        let world = World::new(SCREEN, &[]);
+        let mut pet = Critter::new(&world, 42);
+        let cursor = Point::new(SCREEN.right + 100.0, SCREEN.bottom);
+        for _ in 0..600 {
+            pet = step_with_activity(
+                &world,
+                pet,
+                1.0 / 60.0,
+                Input::Free,
+                Activity::Follow,
+                cursor,
+            );
+        }
+        assert_eq!(pet.feet.x, world.bounds.right);
+        assert_eq!(pet.support(), Some(GROUND));
+    }
+
+    #[test]
+    fn stay_put_keeps_the_ground_position_and_allows_a_released_pet_to_land() {
+        let world = World::new(SCREEN, &[]);
+        let mut pet = Critter::new(&world, 42);
+        let start = pet.feet;
+        let cursor = Point::default();
+        for _ in 0..600 {
+            pet = step_with_activity(&world, pet, 1.0 / 60.0, Input::Free, Activity::Stay, cursor);
+        }
+        assert_eq!(pet.feet, start);
+        assert!(matches!(pet.state, State::Sit(_)));
+        pet = step_with_activity(
+            &world,
+            pet,
+            0.0,
+            Input::Release {
+                feet: start - Point::new(0.0, 100.0),
+                velocity: Point::default(),
+            },
+            Activity::Stay,
+            cursor,
+        );
+        for _ in 0..180 {
+            pet = step_with_activity(&world, pet, 1.0 / 60.0, Input::Free, Activity::Stay, cursor);
+        }
+        assert_eq!(pet.feet, start);
+        assert_eq!(pet.support(), Some(GROUND));
+    }
     const FRAME: f64 = 1.0 / 60.0;
 
     #[test]

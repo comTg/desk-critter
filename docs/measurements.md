@@ -171,3 +171,66 @@ M6 拖动原生窗口 A 的标题栏，窗口移动 51×18 点，宠物脚点移
 在 Apple M2 Mac mini（arm64）、macOS 15.7.3（24G419）、Rust 1.95.0 上通过 `cargo fmt --check`、`cargo clippy --locked --all-targets -- -D warnings`、`cargo test --locked` 和 `cargo build --release --locked`。17 项单测涵盖构造窗口遮挡、净空、窗口附着失效、窗侧攀爬和跨窗落点。相同 release 配置下，M5 为 3,735,568 字节，加入窗口跟踪及 Core Graphics/Core Foundation 直接绑定后为 3,736,752 字节，增加 1,184 字节。M6 二进制 SHA-256 为 `ceccfaa738ed3d97d64fd9cee6dcab6edb083d686d4a85a9c133b9f2bc67a67b`。
 
 M5、M6 使用占位模型，活动范围为主屏。按方案顺延 Windows M2 实机验证，奶娃正式模型仍处于独立的 M3 美术流程。
+
+## M7 托盘、设置与生命周期
+
+托盘和宠物右键提供同一套菜单。两个行为模式沿表面运动。跟随鼠标会沿支撑面向指针横向移动。原地待着会在当前支撑面坐下，拖起和释放仍使用下落物理。限制当前屏幕后，宠物留在启用限制时所在的屏幕。用相邻的屏幕测试时，宠物可从一个屏幕走到另一个屏幕。
+
+设置文件在 macOS 的 `~/Library/Application Support/desk-critter/settings.toml` 和 Windows 的 `%APPDATA%\desk-critter\settings.toml`。诊断时可通过 `--config PATH.toml` 使用独立文件。开机启动指向当前可执行文件的绝对路径，安装到长久使用的位置后可以在菜单里开启。
+
+| 验证项目 | macOS 15.7.3 | Windows 10 22H2 |
+| --- | --- | --- |
+| 菜单和持久化 | 在原生菜单切换三档大小、暂停、隐藏、行为和屏幕限制。通过菜单退出后重开，从 TOML 恢复原地待着及屏幕限制 | 在宠物右键菜单选择原地待着，在原生托盘切换三档大小、暂停和隐藏。退出重开后恢复原地待着 |
+| 全屏与暂停 | 独立 AppKit 应用进入原生全屏空间，期间帧、指针轮询、窗口快照计数保持 126、91、19，退出全屏后恢复 | 前台 WinForms 无边框窗口覆盖整个显示器，宠物隐藏，帧、指针轮询、窗口快照计数保持 71、53、4，退回工作区后恢复 |
+| 屏幕与电源 | 两台实体屏上跟随指针跨屏，启用限制后返回另一屏的指针未带走宠物。把副屏从 2048×1152 逻辑点改为 1920×1080 后恢复，宠物脚点随可用区域更新。实际显示休眠后，提交计数从 43 恢复增长 | 窗口接受原生暂停和恢复电源消息，宠物窗隐藏然后恢复。系统整体睡眠唤醒留待独立验证 |
+| 登录启动 | 菜单生成当前用户 LaunchAgent，通过 `launchctl bootstrap` 从该项目启动测试进程，再关闭菜单选项并确认 plist 已移除 | 菜单写入并删除当前交互用户的 Run 值，读取到正确的带引号应用路径 |
+
+macOS 的显示睡眠测试使用 `pmset displaysleepnow`，随后用 `caffeinate -u` 唤醒。开机启动验证使用系统注册项和启动入口。Windows 登录时实际执行、两端整机睡眠唤醒的实测仍待补充。[macOS 原生操作记录](evidence/m7/macos-lifecycle.log) · [Windows 原生操作记录](evidence/m7/windows-lifecycle.log)
+
+## M8 打包与瘦身
+
+在仓库根目录执行以下命令。产物和 SHA-256 在 `dist/`，本次发布范围为 macOS arm64 和 Windows x86_64 本地测试包。macOS 用 `hdiutil verify` 检查后挂载镜像，复制应用并通过 LaunchServices 启动。Windows ZIP 里只有一个 GUI 子系统 exe。PE 资源含应用图标和 Per-Monitor V2 清单，实机窗口的 DPI 感知与清单一致。
+
+```sh
+tools/package-macos.sh
+tools/package-windows.sh
+(cd dist && shasum -a 256 -c desk-critter-0.1.0-macos-arm64.dmg.sha256)
+(cd dist && shasum -a 256 -c desk-critter-0.1.0-windows-x86_64.zip.sha256)
+```
+
+Mac 构建的最低部署版本为 12.0。Windows 脚本在 macOS 使用既有的 cargo-zigbuild、Zig 和 MinGW windres。GNU dlltool 传给汇编器的临时文件路径无法带空格，脚本默认用临时构建目录，也可指定无空格的 `CARGO_TARGET_DIR`。包内使用内嵌的占位 GLB、WGSL 和托盘图标。两端构建均为本地测试，未配置公开发布的开发者签名和公证。[打包清单和哈希](evidence/m8/packages.log)
+
+### 体积与 DX12 资源
+
+在 Apple M2、Rust 1.95.0 上用链接映射按符号统计。最主要的应用依赖是 Naga（约 17.7%）和 wgpu 系列（约 18%）。TOML 主 crate 和解析器合计约 1.8%。符号归属受 LTO 内联和匿名数据影响，百分比用于定位体积来源。全局使用 `opt-level=s` 的试验构建为 3,078,832 字节。对比全局速度优化时的 4,069,344 字节，诊断路径的初测 CPU 从约 4.83% 升到约 5.11%，两轮有效 CPU 样本分别为 54 和 52。最终仅对启动期的 Naga 使用 `opt-level=s`，帧循环保留速度优化。最终 macOS 二进制为 3,888,240 字节。[macOS LTO 链接符号归属](evidence/m8/macos-link-map.csv)
+
+Windows 端在实体 GTX 1050 Ti 上确认了 DX12 和 `DxgiFromVisual`。首轮拖动后专用工作集约 124 MB。把着色器可见资源视图上限从默认的 1,000,000 降到 128，并启用小块分配策略，最终包用同一场景测得 53.3 MB。DirectComposition 保持预乘透明，layered window 让透明区原生点击到达下层应用。深色、浅色和拖动截图来自交互会话 1，拖动前后前台窗口句柄一致。[Windows 实机合成和输入日志](evidence/m8/windows-overlay.log) · [深色截图](evidence/m8/windows-dark.png) · [浅色截图](evidence/m8/windows-light.png) · [拖动截图](evidence/m8/windows-drag.png) · [Win32 layered window 说明](https://learn.microsoft.com/en-us/windows/win32/winmsg/window-features#layered-windows)
+
+Windows 测试屏为 2560×1440，DPI 为 144。以约 60 Hz 从桌面合成画面采样 `--mode 200`，4 秒内均能识别到宠物。第一段直线的 78 个样本中，向前步长中位数为 4.97 个物理像素，理论值为 5.00。相邻采样没有测到反向位移，个别采样有重复或非均匀步长。此机测试时只有一个启用的显示器，Windows 混合 DPI 双屏和虚拟桌面切换尚未实测。[Windows 合成画面逐帧坐标](evidence/m8/windows-motion.csv)
+
+### 最终包常驻采样
+
+测试机为 Apple M2 Mac mini、macOS 15.7.3（24G419）和 Windows 10 22H2（19045）、GTX 1050 Ti 实机。两端在可见交互桌面运行最终打包版本，使用默认行为和固定种子 42。macOS 读 `footprint -f bytes <pid>` 的 `phys_footprint`，Windows 读 `Win32_PerfRawData_PerfProc_Process.WorkingSetPrivate`。下表用十进制 MB。
+
+| 指标 | 目标 | macOS arm64 | Windows x86_64 |
+| --- | ---: | ---: | ---: |
+| 安装包 | ≤ 8 MB | 2.22 MB | 2.05 MB |
+| 启动后约 5 秒 | ≤ 60 MB | 26.43 MB | 52.80 MB |
+| 启动后约 1 分钟 | ≤ 60 MB | 30.10 MB | 52.86 MB |
+| 启动后约 15 分钟 | ≤ 60 MB | 31.67 MB | 35.41 MB |
+| 应用进程 | 1 | 1 | 1 |
+
+应用户要求缩短常驻测试。macOS 取得 985.9 秒行为轨迹，通过菜单退出前提交 45,298 帧，期间记录到 18 次屏幕切换。Windows 取得 1,041.1 秒行为轨迹，包含附着在原生窗口上的样本。两端各次采样均未观察到应用子进程。本轮验证覆盖约 16–17 分钟，原方案的 1 小时内存验收未执行。[macOS 采样](evidence/m8/macos-resident.csv) · [Windows 采样](evidence/m8/windows-resident.csv) · [行为与帧计数](evidence/m8/resident-summary.log)
+
+### CPU 终测
+
+在两台机器上分别单独启动最终包。静止组用 `--mode still --probe-windows`，移动组用 `--mode 200` 连续走脚本路径。两组均保持可见。macOS 预热 5 秒后用 `top -l 61 -s 1 -pid <pid> -stats pid,command,cpu`，丢弃首条记录。移动组的 61 次报告横跨 77 秒，末条时应用已经按定时参数退出，有 59 条可用的移动样本。Windows 预热 5 秒后按秒读取 `Process.TotalProcessorTime`，用进程 CPU 时间差除以实际墙钟时间，保留 60 条单核百分比。
+
+| 单核 CPU | 目标 / 上限 | macOS arm64 | Windows x86_64 |
+| --- | ---: | ---: | ---: |
+| 静止 | 1% / 3% | 0.64% | 0.03% |
+| 200 点/秒走动 | 5% / 10% | 6.15% | 0.52% |
+
+macOS 持续走动高于 5% 目标 1.15 个百分点，在 10% 上限内。移动组提交了 4,912 帧，采样时的物理内存为 32.57–33.10 MB。Windows 移动组提交了 4,247 帧，专用工作集峰值为 53.03 MB。[macOS CPU 样本](evidence/m8/macos-cpu.csv) · [macOS 测 CPU 时的内存](evidence/m8/macos-cpu-footprint.csv) · [Windows CPU 和内存样本](evidence/m8/windows-cpu.csv) · [CPU 测试日志](evidence/m8/cpu-summary.log)
+
+macOS 通过 `cargo fmt --check`、`cargo clippy --locked --all-targets -- -D warnings`、`cargo test --locked`（20 项）和 `cargo build --release --locked`。Windows 通过同锁文件的 x86_64 GNU release 交叉构建和 `cargo clippy --locked --target x86_64-pc-windows-gnu --all-targets -- -D warnings`。鼠标手感和动作观感仍留给使用者体验。本轮合成和点击结果见上述实机证据。

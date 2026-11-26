@@ -1,0 +1,92 @@
+macOS native tray and display actions (final package)
+de3ea8a4d79d57178babc0aa6296bf41149ba3da3e7a9439a96e21f1e191fad2  Desk Critter.app/Contents/MacOS/desk-critter
+press Stay put status=0
+stay medium
+press Large status=0
+large
+press Small status=0
+small
+press Medium status=0
+press Pause status=0
+paused trace count 27 -> 27
+press Pause status=0
+press Hide status=0
+hidden
+press Hide status=0
+shown
+press Follow cursor status=0
+display=1 visible=Rect { left: 2048.0, top: 25.0, right: 4096.0, bottom: 1152.0 } feet_bounds=Rect { left: 2113.0, top: 173.0, right: 4031.0, bottom: 1152.0 }
+followed onto second display
+press Stay on current display status=0
+restricted to second display
+press Stay put status=0
+id=1 primary=true bounds=(0.0, 0.0, 2048.0, 1152.0)
+id=2 primary=false bounds=(2048.0, 0.0, 2048.0, 1152.0)
+temporary 1920x1080 bounds=(2048.0, 0.0, 1920.0, 1080.0)
+restored 2048x1152 bounds=(2048.0, 0.0, 2048.0, 1152.0)
+after restoring the second display mode
+press Start at login status=0
+~/Library/LaunchAgents/com.desktops.desk-critter.plist: OK
+<staged-package>/Desk Critter.app/Contents/MacOS/desk-critter
+	state = running
+	pid = 85049
+	job state = running
+press Start at login status=0
+launch agent removed again
+paused = false
+hidden = false
+size = "medium"
+activity = "stay"
+current-screen-only = true
+hide-fullscreen = true
+start-at-login = false
+press Quit Desk Critter status=0
+       AXMenuItem Stay put ["AXCancel", "AXPress", "AXPick"]
+     AXMenuItem Stay on current display ["AXCancel", "AXPress", "AXPick"]
+     AXMenuItem Quit Desk Critter ["AXCancel", "AXPress", "AXPick"]
+t=3.574 state=sit feet=1046.00,1152.00 support=screen:Top
+t=3.772 state=sit feet=1046.00,1152.00 support=screen:Top
+t=3.872 state=sit feet=1046.00,1152.00 support=screen:Top
+t=3.973 state=sit feet=1046.00,1152.00 support=screen:Top
+finished frames=36 pointer_polls=110 hidden=false window_polls=0 fast_polls=0
+
+Overlay lifecycle and bounds
+backend=Metal adapter=Apple M2 type=IntegratedGpu
+display=0 visible=Rect { left: 45.0, top: 25.0, right: 2048.0, bottom: 1152.0 } feet_bounds=Rect { left: 110.0, top: 173.0, right: 1983.0, bottom: 1152.0 }
+finished frames=36 pointer_polls=110 hidden=false window_polls=0 fast_polls=0
+backend=Metal adapter=Apple M2 type=IntegratedGpu
+settings=Settings { paused: false, hidden: false, size: Medium, activity: Stay, current_screen_only: false, hide_fullscreen: true, start_at_login: false }
+display=0 visible=Rect { left: 44.0, top: 25.0, right: 2048.0, bottom: 1152.0 } feet_bounds=Rect { left: 125.25, top: 210.0, right: 1966.75, bottom: 1152.0 }
+settings=Settings { paused: false, hidden: false, size: Large, activity: Stay, current_screen_only: false, hide_fullscreen: true, start_at_login: false }
+display=0 visible=Rect { left: 44.0, top: 25.0, right: 2048.0, bottom: 1152.0 } feet_bounds=Rect { left: 92.75, top: 136.0, right: 1999.25, bottom: 1152.0 }
+settings=Settings { paused: false, hidden: false, size: Small, activity: Stay, current_screen_only: false, hide_fullscreen: true, start_at_login: false }
+display=0 visible=Rect { left: 44.0, top: 25.0, right: 2048.0, bottom: 1152.0 } feet_bounds=Rect { left: 109.0, top: 173.0, right: 1983.0, bottom: 1152.0 }
+settings=Settings { paused: false, hidden: false, size: Medium, activity: Stay, current_screen_only: false, hide_fullscreen: true, start_at_login: false }
+settings=Settings { paused: true, hidden: false, size: Medium, activity: Stay, current_screen_only: false, hide_fullscreen: true, start_at_login: false }
+settings=Settings { paused: false, hidden: false, size: Medium, activity: Stay, current_screen_only: false, hide_fullscreen: true, start_at_login: false }
+settings=Settings { paused: false, hidden: true, size: Medium, activity: Stay, current_screen_only: false, hide_fullscreen: true, start_at_login: false }
+settings=Settings { paused: false, hidden: false, size: Medium, activity: Stay, current_screen_only: false, hide_fullscreen: true, start_at_login: false }
+settings=Settings { paused: false, hidden: false, size: Medium, activity: Follow, current_screen_only: false, hide_fullscreen: true, start_at_login: false }
+display=1 visible=Rect { left: 2048.0, top: 25.0, right: 4096.0, bottom: 1152.0 } feet_bounds=Rect { left: 2113.0, top: 173.0, right: 4031.0, bottom: 1152.0 }
+settings=Settings { paused: false, hidden: false, size: Medium, activity: Follow, current_screen_only: true, hide_fullscreen: true, start_at_login: false }
+settings=Settings { paused: false, hidden: false, size: Medium, activity: Stay, current_screen_only: true, hide_fullscreen: true, start_at_login: false }
+display=1 visible=Rect { left: 2048.0, top: 25.0, right: 3968.0, bottom: 1080.0 } feet_bounds=Rect { left: 2113.0, top: 173.0, right: 3903.0, bottom: 1080.0 }
+display=1 visible=Rect { left: 2048.0, top: 25.0, right: 4096.0, bottom: 1152.0 } feet_bounds=Rect { left: 2113.0, top: 173.0, right: 4031.0, bottom: 1152.0 }
+settings=Settings { paused: false, hidden: false, size: Medium, activity: Stay, current_screen_only: true, hide_fullscreen: true, start_at_login: true }
+settings=Settings { paused: false, hidden: false, size: Medium, activity: Stay, current_screen_only: true, hide_fullscreen: true, start_at_login: false }
+quit frames=790 pointer_polls=764 hidden=false window_polls=0 fast_polls=0
+
+Full screen
+Desk Critter pid=80131 layer=25 id=30404 bounds={     Height = 320;     Width = 321;     X = 886;     Y = 922; } Desk Critter pid=80131 layer=25 id=30406 bounds={     Height = 24;     Width = 34;     X = 2630;     Y = 0; } Desk Critter pid=80131 layer=25 id=30405 bounds={     Height = 24;     Width = 34;     X = 582;     Y = 0; } frontmost=M1 Backdrop pid=80132
+Desk Critter pid=80131 layer=25 id=30406 bounds={     Height = 24;     Width = 34;     X = 2630;     Y = 0; } frontmost=M1 Backdrop pid=80132
+Desk Critter pid=80131 layer=25 id=30404 bounds={     Height = 320;     Width = 320;     X = 712;     Y = 922; } Desk Critter pid=80131 layer=25 id=30405 bounds={     Height = 24;     Width = 34;     X = 582;     Y = 0; } Desk Critter pid=80131 layer=25 id=30406 bounds={     Height = 24;     Width = 34;     X = 2630;     Y = 0; } fullscreen-enter frames=126 pointer_polls=91 hidden=true window_polls=19 fast_polls=0
+fullscreen-exit frames=126 pointer_polls=91 hidden=false window_polls=19 fast_polls=0
+finished frames=466 pointer_polls=296 hidden=false window_polls=54 fast_polls=0
+
+Display sleep and wake
+sleep frames=43 pointer_polls=44 hidden=true window_polls=0 fast_polls=0
+wake frames=43 pointer_polls=44 hidden=false window_polls=0 fast_polls=0
+finished frames=264 pointer_polls=393 hidden=false window_polls=0 fast_polls=0
+
+Mac pet context menu
+Desk Critter pid=85835 layer=101 id=30548 bounds={     Height = 208;     Width = 209;     X = 1046;     Y = 583; } Desk Critter pid=85835 layer=25 id=30545 bounds={     Height = 321;     Width = 321;     X = 886;     Y = 428; } Desk Critter pid=85835 layer=25 id=30547 bounds={     Height = 24;     Width = 34;     X = 646;     Y = 0; } Desk Critter pid=85835 layer=25 id=30546 bounds={     Height = 24;     Width = 34;     X = 2618;     Y = 0; }

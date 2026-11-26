@@ -1,0 +1,26 @@
+Final package resident-memory runs ended early at the user-requested shortened scope.
+A full hour of elapsed time was not tested. Working-set and footprint samples were collected in the active desktop sessions.
+
+macOS
+backend=Metal adapter=Apple M2 type=IntegratedGpu
+pose_samples=9149 last_simulation_second=985.889
+states=climb,fall,idle,jump,land,sit,walk
+display_transfers=18
+window_attached_samples=512
+last traces:
+t=985.654 state=idle feet=175.09,1152.00 support=screen:Top
+t=985.787 state=idle feet=175.09,1152.00 support=screen:Top
+t=985.889 state=idle feet=175.09,1152.00 support=screen:Top
+quit frames=45298 pointer_polls=28919 hidden=false window_polls=6082 fast_polls=1501
+
+Windows
+backend=Dx12 adapter=NVIDIA GeForce GTX 1050 Ti type=DiscreteGpu
+pose_samples=9638 last_simulation_second=1041.051
+states=climb,fall,idle,jump,land,sit,walk
+display_transfers=0
+window_attached_samples=2089
+last traces:
+t=1040.745 state=climb feet=1641.67,695.89 support=screen:Right
+t=1040.846 state=climb feet=1641.67,682.25 support=screen:Right
+t=1040.949 state=climb feet=1641.67,668.41 support=screen:Right
+t=1041.051 state=climb feet=1641.67,654.69 support=screen:Right

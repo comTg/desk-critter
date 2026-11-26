@@ -25,6 +25,7 @@ pub struct Viewport {
     pub pixels: [u32; 2],
     pub points: Point,
     pub center: Point,
+    pub pet_scale: f32,
     pub clip: Option<[u32; 4]>,
 }
 
@@ -53,11 +54,19 @@ impl<'window> Renderer<'window> {
         size: [u32; 2],
         alpha_mode: CompositeAlphaMode,
         asset: &Asset,
+        trace: bool,
     ) -> Result<Self, Box<dyn Error>> {
         let adapter = pollster::block_on(instance.request_adapter(&RequestAdapterOptions {
             compatible_surface: Some(&surface),
             ..Default::default()
         }))?;
+        if trace {
+            let info = adapter.get_info();
+            println!(
+                "backend={:?} adapter={} type={:?}",
+                info.backend, info.name, info.device_type
+            );
+        }
         let supports_msaa = |format| {
             adapter
                 .get_texture_format_features(format)
@@ -70,8 +79,16 @@ impl<'window> Renderer<'window> {
         {
             return Err("surface does not support 4× MSAA with BGRA8 and depth".into());
         }
-        let (device, queue) =
-            pollster::block_on(adapter.request_device(&DeviceDescriptor::default()))?;
+        let (device, queue) = pollster::block_on(adapter.request_device(&DeviceDescriptor {
+            // DX12 sizes its shader-visible view heap from this limit. The model
+            // and shadow use fewer than a dozen views even during a surface resize.
+            required_limits: Limits {
+                max_non_sampler_bindings: 128,
+                ..Limits::default()
+            },
+            memory_hints: MemoryHints::MemoryUsage,
+            ..Default::default()
+        }))?;
         let config = SurfaceConfiguration {
             usage: TextureUsages::RENDER_ATTACHMENT,
             format: FORMAT,
@@ -182,6 +199,7 @@ impl<'window> Renderer<'window> {
             pixels: size,
             points,
             center,
+            pet_scale,
             clip,
         } = viewport;
         if size != [self.config.width, self.config.height] {
@@ -209,8 +227,14 @@ impl<'window> Renderer<'window> {
             center_clip: [center.x as f32 * sx - 1.0, 1.0 - center.y as f32 * sy],
             points_to_clip: [sx, sy],
             yaw: [yaw.cos(), yaw.sin()],
-            shadow_extent_and_foot_offset: [pet.shadow_half_width, PET_HEIGHT * 0.5],
-            origin_and_scale: pet.origin.extend(pet.points_per_unit).to_array(),
+            shadow_extent_and_foot_offset: [
+                pet.shadow_half_width * pet_scale,
+                PET_HEIGHT * 0.5 * pet_scale,
+            ],
+            origin_and_scale: pet
+                .origin
+                .extend(pet.points_per_unit * pet_scale)
+                .to_array(),
         };
         let mut palette = [[0.0; 16]; MAX_JOINTS];
         for (dst, matrix) in palette.iter_mut().zip(matrices) {

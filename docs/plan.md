@@ -28,7 +28,7 @@
 | 模型加载 | `gltf` | 启动时读取 GLB 的几何、关节和动画。仅启用 `names`、`utils`，材质颜色走顶点色 |
 | 数学 | `glam` | |
 | 托盘菜单 | `tray-icon` + `muda` | |
-| 平台接口 | `objc2-app-kit`、`objc2-core-graphics`、`windows` | 窗口层级、窗口枚举、全屏检测 |
+| 平台接口 | `objc2-app-kit`、`objc2-core-graphics`、`windows-sys` | 窗口层级、窗口枚举、全屏检测 |
 | 配置 | `serde` + `toml` | M8 看体积占比再决定要不要换掉 |
 | 打包 | 自写脚本 | macOS 用脚本组 .app 再 `hdiutil` 出 dmg；Windows 直接发单个 exe。不需要安装器 |
 
@@ -83,7 +83,7 @@ M0 采用当时的稳定版 winit 0.30.13 和 wgpu 30.0.2，锁进 `Cargo.lock`�
 
 - **macOS**：`CGWindowListCopyWindowInfo` 轮询，只取矩形、层级、所属进程，过滤掉非普通层级、自身、尺寸过小的窗口。只要位置不要标题，预期不需要录屏权限，M6 验证。平时 5 Hz，宠物站在窗口上时提到 30 Hz。
 - **Windows**：`EnumWindows` 取初始快照，之后用 `SetWinEventHook` 监听移动、显示、隐藏、销毁、最小化，不轮询。矩形取 `DWMWA_EXTENDED_FRAME_BOUNDS`，过滤不可见、最小化、被隐藏（cloaked）和工具窗口。
-- **全屏检测**：macOS 看前台窗口是否铺满屏幕；Windows 用 `SHQueryUserNotificationState`。默认全屏时隐藏宠物。
+- **全屏检测**：macOS 读取系统全屏呈现状态，在切换前台应用或空间时核对前台窗口是否覆盖整个显示器。Windows 用 `SHQueryUserNotificationState`，同时检查前台无标题窗口是否覆盖整个显示器。默认全屏时隐藏宠物。
 
 macOS 用轮询，宠物跟随窗口会滞后一两帧，拖窗口时能看出来一点，M6 评估观感。
 
@@ -254,6 +254,7 @@ macOS 用轮询，宠物跟随窗口会滞后一两帧，拖窗口时能看出�
 - 资产编进二进制；看各依赖的体积占比，调优化级别。
 - macOS：脚本组 .app 出 dmg，先只出 arm64。Intel 另出一个包，不做通用二进制，那样体积翻倍。
 - Windows：单个 exe，嵌入图标和 Per-Monitor V2 清单。
+- DX12 按本场景缩小资源分配。组合窗口使用 layered window 的点击穿透，并保留 DirectComposition 的预乘透明度。
 - 终测：安装包体积、冷启动后的内存、连续跑 1 小时后的内存（查泄漏）、CPU。
 
 通过标准：第一节的四项指标全部在目标内，或者在上限内并写明差在哪。

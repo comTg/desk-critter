@@ -1,0 +1,18 @@
+Mac 200-point/s trial: first and last top report timestamps
+2026/11/25 18:37:05
+2026/11/25 18:38:22
+top reports: 61
+reports with a Desk Critter process row (includes first discarded row): 60
+
+macOS frame and input counts
+finished frames=4912 pointer_polls=2519 hidden=false window_polls=0 fast_polls=0
+finished frames=1 pointer_polls=2515 hidden=false window_polls=420 fast_polls=0
+
+Windows exit, frame and input counts
+Cpu launched from session 1
+95F20E3C9642DEAC900E2B88BBD019654CC051B98390691792007F8E9DA25351
+still exit=0
+200 exit=0
+finished 144.9976434s
+finished frames=2 pointer_polls=2160 hidden=false window_polls=4
+finished frames=4247 pointer_polls=2160 hidden=false window_polls=0

@@ -1,0 +1,110 @@
+use serde::{Deserialize, Serialize};
+use std::{error::Error, fs, io, path::Path};
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Size {
+    Small,
+    #[default]
+    Medium,
+    Large,
+}
+
+impl Size {
+    pub fn scale(self) -> f64 {
+        match self {
+            Self::Small => 0.75,
+            Self::Medium => 1.0,
+            Self::Large => 1.25,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Activity {
+    #[default]
+    Free,
+    Follow,
+    Stay,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq, Serialize)]
+#[serde(default, rename_all = "kebab-case")]
+pub struct Settings {
+    pub paused: bool,
+    pub hidden: bool,
+    pub size: Size,
+    pub activity: Activity,
+    pub current_screen_only: bool,
+    pub hide_fullscreen: bool,
+    pub start_at_login: bool,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            paused: false,
+            hidden: false,
+            size: Size::Medium,
+            activity: Activity::Free,
+            current_screen_only: false,
+            hide_fullscreen: true,
+            start_at_login: false,
+        }
+    }
+}
+
+impl Settings {
+    pub fn load(path: &Path) -> Result<Self, Box<dyn Error>> {
+        match fs::read_to_string(path) {
+            Ok(contents) => Ok(toml::from_str(&contents)?),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(Self::default()),
+            Err(error) => Err(error.into()),
+        }
+    }
+
+    pub fn save(self, path: &Path) -> Result<(), Box<dyn Error>> {
+        replace_file(path, toml::to_string(&self)?.as_bytes())?;
+        Ok(())
+    }
+}
+
+pub fn replace_file(path: &Path, contents: &[u8]) -> io::Result<()> {
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    let temporary = path.with_extension(format!("{}.tmp", std::process::id()));
+    fs::write(&temporary, contents)?;
+    let result = fs::rename(&temporary, path);
+    if result.is_err() {
+        let _ = fs::remove_file(&temporary);
+    }
+    result
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn settings_round_trip_and_supply_defaults_for_omitted_fields() {
+        let original = Settings {
+            size: Size::Large,
+            activity: Activity::Follow,
+            start_at_login: true,
+            ..Settings::default()
+        };
+        assert_eq!(
+            toml::from_str::<Settings>(&toml::to_string(&original).unwrap()).unwrap(),
+            original
+        );
+        assert_eq!(
+            toml::from_str::<Settings>("hide-fullscreen = false").unwrap(),
+            Settings {
+                hide_fullscreen: false,
+                ..Settings::default()
+            }
+        );
+    }
+}

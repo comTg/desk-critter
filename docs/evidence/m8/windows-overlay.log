@@ -1,0 +1,11 @@
+Smoke launched from session 1
+95F20E3C9642DEAC900E2B88BBD019654CC051B98390691792007F8E9DA25351
+hwnd=57223910 dpi=144 v2=True style=0x82c01b8 rect=1040,457,1520,937
+hit-style=0x82c0198
+foreground=12192612,12192612 private=53325824
+exit=0
+finished 16.9030831s
+backend=Dx12 adapter=NVIDIA GeForce GTX 1050 Ti type=DiscreteGpu
+finished frames=65 pointer_polls=481 hidden=false window_polls=0
+finished frames=65 pointer_polls=481 hidden=false window_polls=0
+click 1394,652

@@ -1,0 +1,32 @@
+a5be3ec3bd5e76ce094a20dc00ce5427fdee20d35563acd11c35f9d47cdf2cce  dist/desk-critter-0.1.0-macos-arm64.dmg
+b163a05ce86a0a1975915cac2e63c20bcbdb8928d5e052021f2ac3a4fe87edd8  dist/desk-critter-0.1.0-windows-x86_64.zip
+95f20e3c9642deac900e2b88bbd019654cc051b98390691792007f8e9da25351  dist/desk-critter.exe
+de3ea8a4d79d57178babc0aa6296bf41149ba3da3e7a9439a96e21f1e191fad2  Desk Critter.app/Contents/MacOS/desk-critter
+2223571 dist/desk-critter-0.1.0-macos-arm64.dmg
+2050780 dist/desk-critter-0.1.0-windows-x86_64.zip
+4710400 dist/desk-critter.exe
+target/m8/mac-final/installed/Desk Critter.app/Contents/MacOS/desk-critter:
+Load command 11
+      cmd LC_BUILD_VERSION
+  cmdsize 32
+ platform MACOS
+    minos 12.0
+      sdk 26.2
+   ntools 1
+     tool LD
+  version 1230.1
+Archive:  dist/desk-critter-0.1.0-windows-x86_64.zip
+  Length      Date    Time    Name
+---------  ---------- -----   ----
+  4710400  11-25-2026 18:16   desk-critter.exe
+---------                     -------
+  4710400                     1 file
+MajorSubsystemVersion	6
+MinorSubsystemVersion	0
+Subsystem		00000002	(Windows GUI)
+000  Type Table: Char: 0, Time: 00000000, Ver: 0/0, Num Names: 0, IDs: 3
+010   Entry: ID: 0x000003, Value: 0x80000028
+048     Entry: ID: 0x000003, Value: 0x80000090
+018   Entry: ID: 0x00000e, Value: 0x800000d8
+020   Entry: ID: 0x000018, Value: 0x80000108
+      <dpiAwareness xmlns="http://schemas.microsoft.com/SMI/2016/WindowsSettings">PerMonitorV2</dpiAwareness>

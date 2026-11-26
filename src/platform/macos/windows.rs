@@ -1,6 +1,8 @@
 use crate::motion::Point;
 use crate::world::{Rect, Window};
-use objc2_core_foundation::{CFDictionary, CFNumber, CFString, CFType, CGRect};
+use objc2_core_foundation::{
+    CFArray, CFDictionary, CFNumber, CFRetained, CFString, CFType, CGRect,
+};
 use objc2_core_graphics::{
     CGPreflightScreenCaptureAccess, CGRectMakeWithDictionaryRepresentation,
     CGWindowListCopyWindowInfo, CGWindowListOption, kCGNullWindowID, kCGWindowAlpha,
@@ -75,21 +77,31 @@ impl WindowTracker {
     }
 }
 
-fn visible_windows() -> Vec<Window> {
+fn window_list() -> Option<CFRetained<CFArray<CFDictionary>>> {
     let options =
         CGWindowListOption::OptionOnScreenOnly | CGWindowListOption::ExcludeDesktopElements;
-    let Some(list) = CGWindowListCopyWindowInfo(options, kCGNullWindowID) else {
+    let list = CGWindowListCopyWindowInfo(options, kCGNullWindowID)?;
+    // SAFETY: Core Graphics returns an immutable CFArray of window dictionaries.
+    Some(unsafe { CFRetained::cast_unchecked(list) })
+}
+
+fn visible_windows() -> Vec<Window> {
+    let Some(list) = window_list() else {
         return Vec::new();
     };
-    // SAFETY: Core Graphics returns an immutable CFArray of window dictionaries.
-    let list = unsafe { list.cast_unchecked::<CFDictionary>() };
     let own_pid = i64::from(std::process::id());
     list.iter()
-        .filter_map(|entry| parse(&entry, own_pid))
+        .filter_map(|entry| parse(&entry, |pid| pid != own_pid))
         .collect()
 }
 
-fn parse(entry: &CFDictionary, own_pid: i64) -> Option<Window> {
+pub fn front_window(pid: i64) -> Option<Window> {
+    window_list()?
+        .iter()
+        .find_map(|entry| parse(&entry, |owner| owner == pid))
+}
+
+fn parse(entry: &CFDictionary, include_pid: impl FnOnce(i64) -> bool) -> Option<Window> {
     // SAFETY: The window dictionary uses documented CFString keys and CF value objects.
     let entry = unsafe { entry.cast_unchecked::<CFString, CFType>() };
     let number = |key| entry.get(key)?.downcast::<CFNumber>().ok();
@@ -103,7 +115,7 @@ fn parse(entry: &CFDictionary, own_pid: i64) -> Option<Window> {
             kCGWindowBounds,
         )
     };
-    if number(pid)?.as_i64()? == own_pid
+    if !include_pid(number(pid)?.as_i64()?)
         || number(layer)?.as_i32()? != 0
         || number(alpha)?.as_f64()? <= 0.0
     {
