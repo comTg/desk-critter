@@ -35,6 +35,7 @@ struct Capsule {
 struct PetConfig {
     height_points: f32,
     walk_speed: f64,
+    walk_yaw_degrees: Option<f32>,
     #[serde(default)]
     matcap_fill: f32,
     foot_origin: [f32; 3],
@@ -57,6 +58,7 @@ pub struct Pet {
     pub points_per_unit: f32,
     pub height_points: f32,
     pub walk_speed: f64,
+    pub walk_yaw: f32,
     pub matcap_fill: f32,
     pub shadow_half_width: f32,
     actions: Option<[usize; STATES.len()]>,
@@ -208,6 +210,11 @@ impl Asset {
         if clips.is_empty() {
             return Err("GLB has no transform animation for its scene".into());
         }
+        let walk_yaw = match config.as_ref().and_then(|pet| pet.walk_yaw_degrees) {
+            Some(degrees) if (0.0..=90.0).contains(&degrees) => degrees.to_radians(),
+            Some(_) => return Err("pet.toml walk-yaw-degrees must be between 0 and 90".into()),
+            None => 0.68,
+        };
         let matcap_fill = config.as_ref().map_or(0.0, |config| config.matcap_fill);
         if !(0.0..=1.0).contains(&matcap_fill) {
             return Err("pet.toml matcap-fill must be between 0 and 1".into());
@@ -291,6 +298,7 @@ impl Asset {
                 points_per_unit,
                 height_points,
                 walk_speed,
+                walk_yaw,
                 matcap_fill,
                 shadow_half_width,
                 actions,
@@ -600,6 +608,93 @@ mod tests {
     fn rejects_non_glb_data() {
         assert!(Asset::from_glb(b"not a model", None).is_err());
         assert!(Asset::from_glb(&PLACEHOLDER[..16], None).is_err());
+    }
+
+    #[test]
+    fn naiwa_keeps_both_arms_against_the_belly_from_idle_through_walk() {
+        let pet = Asset::load(None).unwrap().pet;
+        let glb = gltf::Gltf::from_slice(include_bytes!("../assets/pets/naiwa/model.glb")).unwrap();
+        let skin = glb.skins().next().unwrap();
+        let joint = |name: &str| skin.joints().position(|n| n.name() == Some(name)).unwrap();
+        let spine = joint("spine");
+        let arms = [
+            "upper_arm.L",
+            "upper_arm.R",
+            "forearm.L",
+            "forearm.R",
+            "hand.L",
+            "hand.R",
+        ]
+        .map(joint);
+        let idle = pet.action("idle", true);
+        let mut animator = Animator::new(&pet.rig, idle);
+        let arm_pose = |palette: &[Mat4; MAX_JOINTS]| {
+            let chest_inverse = palette[spine].inverse();
+            arms.map(|index| chest_inverse * palette[index])
+        };
+        let resting = arm_pose(animator.sample(&pet.rig, 0.0));
+        for frame in 0..=180 {
+            let t = f64::from(frame) / 60.0;
+            if frame == 60 {
+                animator.select(&pet.rig, pet.action("walk", true), t, None);
+            }
+            let current = arm_pose(animator.sample(&pet.rig, t));
+            assert!(
+                current
+                    .iter()
+                    .zip(resting)
+                    .all(|(a, b)| a.abs_diff_eq(b, 1e-4)),
+                "arms left their resting pose at {t}s"
+            );
+        }
+    }
+
+    #[test]
+    fn naiwa_planted_sole_stays_on_the_ground_as_the_desktop_moves() {
+        let Asset { pet, vertices, .. } = Asset::load(None).unwrap();
+        let walk = pet.action("walk", true);
+        let (sin, cos) = pet.walk_yaw.sin_cos();
+        for scale in [0.75, 1.0, 1.25] {
+            let mut animator = Animator::new(&pet.rig, walk);
+            animator.set_rate(1.0 / scale, 0.0);
+            for (side, phase) in [(1.0, 0.0), (-1.0, 0.5)] {
+                let sole: Vec<_> = vertices
+                    .iter()
+                    .filter(|v| v.position[1] < 0.006 && v.position[0] * side > 0.0)
+                    .collect();
+                assert!(!sole.is_empty());
+                let mut first_x = None;
+                // Four samples per authored frame, from touchdown to toe-off.
+                for index in 0..=56 {
+                    let time = (phase + f64::from(index) / 96.0) * scale;
+                    let pose = animator.sample(&pet.rig, time);
+                    let mut center = Vec3::ZERO;
+                    for v in &sole {
+                        for (&joint, &weight) in v.joints.iter().zip(&v.weights) {
+                            center += pose[usize::from(joint)].transform_point3(v.position.into())
+                                * weight;
+                        }
+                    }
+                    center *= pet.points_per_unit * scale as f32 / sole.len() as f32;
+                    let x = cos * center.x + sin * center.z + (pet.walk_speed * time) as f32;
+                    let planted = *first_x.get_or_insert(x);
+                    assert!(
+                        (x - planted).abs() < 0.5,
+                        "sole drift at {time}s, size {scale}"
+                    );
+                    assert!(center.y.abs() < 0.5, "sole height at {time}s, size {scale}");
+                }
+            }
+            let before = *animator.sample(&pet.rig, 1.5);
+            animator.set_rate(1.0, 1.5);
+            let after = animator.sample(&pet.rig, 1.5);
+            assert!(
+                before
+                    .iter()
+                    .zip(after)
+                    .all(|(a, b)| a.abs_diff_eq(*b, 1e-5))
+            );
+        }
     }
 
     #[test]

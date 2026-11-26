@@ -12,49 +12,53 @@ import sys
 import bmesh
 import bpy
 from mathutils import Euler, Matrix, Quaternion, Vector
+from mathutils.bvhtree import BVHTree
 
 
 FPS = 24
 HEIGHT = 2.2
+WALK_FRAMES = 24
+STANCE_FRAMES = 14
 # Front half-width and left-view depth profile, in Blender units. Front is -Y.
 PROFILE = [
-    (0.41, 0.04, 0.008, 0.06),
-    (0.46, 0.25, -0.21, 0.25),
-    (0.52, 0.36, -0.39, 0.40),
-    (0.63, 0.44, -0.51, 0.49),
-    (0.80, 0.52, -0.57, 0.54),
-    (0.99, 0.55, -0.59, 0.55),
-    (1.17, 0.53, -0.55, 0.53),
-    (1.34, 0.48, -0.47, 0.48),
-    (1.50, 0.41, -0.36, 0.41),
-    (1.64, 0.34, -0.30, 0.35),
-    (1.77, 0.29, -0.30, 0.30),
-    (1.86, 0.27, -0.36, 0.26),
-    (1.91, 0.26, -0.40, 0.24),
-    (1.94, 0.26, -0.41, 0.22),
-    (2.02, 0.248, -0.37, 0.17),
-    (2.10, 0.208, -0.32, 0.10),
-    (2.16, 0.147, -0.26, 0.022),
+    (0.505, 0.04, -0.035, 0.065),
+    (0.535, 0.23, -0.24, 0.25),
+    (0.60, 0.36, -0.38, 0.40),
+    (0.70, 0.45, -0.51, 0.49),
+    (0.87, 0.52, -0.59, 0.55),
+    (1.01, 0.54, -0.61, 0.565),
+    (1.18, 0.525, -0.575, 0.55),
+    (1.35, 0.47, -0.49, 0.50),
+    (1.52, 0.39, -0.375, 0.425),
+    (1.66, 0.32, -0.29, 0.355),
+    (1.77, 0.277, -0.275, 0.305),
+    (1.84, 0.258, -0.32, 0.264),
+    (1.895, 0.25, -0.395, 0.235),
+    (1.925, 0.252, -0.425, 0.22),
+    (1.955, 0.257, -0.409, 0.20),
+    (2.025, 0.250, -0.377, 0.165),
+    (2.10, 0.210, -0.323, 0.105),
+    (2.16, 0.150, -0.26, 0.03),
     (2.194, 0.072, -0.193, -0.053),
     (HEIGHT, 0.001, -0.124, -0.122),
 ]
-GOLD = (0.94, 0.70, 0.24)
-CREAM = (0.98, 0.83, 0.58)
-OLIVE = (0.42, 0.36, 0.17)
-HIPS = (0.0, 0.02, 0.53)
+GOLD = (0.98, 0.767, 0.255)
+CREAM = (0.966, 0.803, 0.53)
+OLIVE = (0.39, 0.32, 0.145)
+HIPS = (0.0, 0.02, 0.63)
 SPINE = (0.0, 0.01, 0.91)
 NECK = (0.0, -0.02, 1.52)
-COLLAR = (0.258, -0.013, 1.529)
-SHOULDER = (0.355, -0.013, 1.52)
-ELBOW = (0.577, -0.073, 1.29)
-WRIST = (0.754, -0.167, 1.061)
-PALM = (0.811, -0.212, 0.975)
-HIP = (0.255, 0.035, 0.556)
-KNEE = (0.271, 0.005, 0.346)
+COLLAR = (0.222, -0.013, 1.52)
+SHOULDER = (0.326, -0.032, 1.50)
+ELBOW = (0.610, -0.145, 1.255)
+WRIST = (0.678, -0.286, 1.015)
+PALM = (0.708, -0.327, 0.933)
+HIP = (0.251, 0.045, 0.660)
+KNEE = (0.27, -0.016, 0.386)
 ANKLE = (0.298, 0.037, 0.137)
 TOE = (0.298, -0.229, 0.068)
 ACTIONS = (
-    ("idle", 36, True), ("walk", 18, True), ("climb", 20, True),
+    ("idle", 80, True), ("walk", WALK_FRAMES, True), ("climb", 20, True),
     ("fall", 24, True), ("land", 10, False), ("dangle", 28, True),
     ("sit", 20, False),
 )
@@ -164,45 +168,43 @@ def make_body():
     parts = [trunk]
     for sign in (-1, 1):
         parts.append(tube("Arm", [
-            ((0.245, 0.01, 1.58), (0.092, 0.128)),
-            (SHOULDER, (0.136, 0.149)),
-            ((0.461, -0.025, 1.44), (0.119, 0.121)),
-            (ELBOW, (0.112, 0.100)),
-            ((0.682, -0.126, 1.158), (0.089, 0.078)),
-            (WRIST, (0.071, 0.059)),
-            (PALM, (0.081, 0.050)),
-            ((0.827, -0.222, 0.956), (0.043, 0.038)),
+            ((0.208, -0.012, 1.577), (0.11, 0.142)),
+            (SHOULDER, (0.133, 0.156)),
+            ((0.460, -0.069, 1.410), (0.128, 0.143)),
+            (ELBOW, (0.122, 0.119)),
+            ((0.652, -0.217, 1.136), (0.108, 0.103)),
+            (WRIST, (0.076, 0.071)),
+            (PALM, (0.094, 0.060)),
+            ((0.716, -0.337, 0.901), (0.069, 0.044)),
         ], sign))
         digits = [
-            ((0.774, -0.218, 1.00), (0.732, -0.243, 0.956), (0.715, -0.246, 0.890), 0.031),
-            ((0.801, -0.218, 0.979), (0.799, -0.242, 0.915), (0.829, -0.242, 0.823), 0.032),
-            ((0.825, -0.209, 0.982), (0.851, -0.225, 0.921), (0.890, -0.225, 0.853), 0.029),
-            ((0.843, -0.202, 0.990), (0.884, -0.204, 0.960), (0.934, -0.208, 0.914), 0.026),
+            ((.653, -.319, .962), (.618, -.354, .947), (.594, -.350, .912), .031),
+            ((.657, -.339, .927), (.642, -.361, .875), (.637, -.388, .829), .030),
+            ((.711, -.337, .920), (.712, -.358, .862), (.714, -.382, .809), .032),
+            ((.756, -.319, .924), (.771, -.338, .872), (.772, -.341, .829), .029),
         ]
         for start, middle, tip, radius in digits:
-            end = Vector(tip)
-            cap = end - (end - Vector(middle)).normalized() * radius
-            parts.append(tube("Rounded finger", [
-                (start, (radius, radius)),
-                (middle, (radius, radius)),
-                (cap, (radius * 0.90, radius * 0.90)),
-                (tip, (0.003, 0.003)),
+            parts.append(tube("Finger", [
+                (start, (radius, radius)), (middle, (radius, radius)),
+                (tip, (radius * .88, radius * .88)),
             ], sign, 12))
+            parts.append(ellipsoid("Finger pad", side(tip, sign), (radius * .88,) * 3))
         parts.append(tube("Tapered leg", [
-            ((0.229, 0.055, 0.727), (0.160, 0.200)),
-            ((0.254, 0.040, 0.539), (0.155, 0.175)),
-            (KNEE, (0.113, 0.122)),
-            ((0.292, 0.028, 0.196), (0.072, 0.082)),
+            ((0.218, 0.063, 0.821), (0.169, 0.218)),
+            ((0.246, 0.046, 0.603), (0.179, 0.206)),
+            (KNEE, (0.129, 0.146)),
+            ((0.292, 0.028, 0.196), (0.079, 0.087)),
             (ANKLE, (0.066, 0.072)),
             ((0.300, 0.018, 0.067), (0.070, 0.080)),
         ], sign))
         parts.append(ellipsoid("Heel", side((0.304, -0.032, 0.068), sign),
                                (0.137, 0.163, 0.087)))
-        for x, y, width, length in [(0.205, -0.151, 0.067, 0.158),
-                                     (0.303, -0.164, 0.065, 0.172),
-                                     (0.405, -0.129, 0.061, 0.158)]:
-            parts.append(ellipsoid("Webbed toe", side((x, y, 0.058), sign),
-                                   (width, length, 0.064)))
+        for x, y, width, length, splay in [(.227, -.16, .061, .162, -.16),
+                                           (.306, -.174, .063, .189, .03),
+                                           (.394, -.130, .059, .153, .22)]:
+            toe = ellipsoid("Webbed toe", side((x, y, .062), sign), (width, length, .071))
+            toe.rotation_euler.z = sign * splay
+            parts.append(toe)
     for part in parts:
         if part.name.startswith(("Heel", "Webbed toe")):
             for vertex in part.data.vertices:
@@ -221,7 +223,7 @@ def make_body():
     bpy.ops.object.modifier_apply(modifier=polish.name)
     trunk.data.calc_loop_triangles()
     decimate = trunk.modifiers.new("Retopologized triangle budget", "DECIMATE")
-    decimate.ratio = min(1.0, 7640 / len(trunk.data.loop_triangles))
+    decimate.ratio = min(1.0, 7200 / len(trunk.data.loop_triangles))
     bpy.ops.object.modifier_apply(modifier=decimate.name)
     refine_belly_color_boundary(trunk.data)
     min_z = min(v.co.z for v in trunk.data.vertices)
@@ -233,47 +235,71 @@ def make_body():
 
 
 def belly_oval(point):
-    return math.hypot(point.x / 0.455, (point.z - 1.063) / 0.465)
+    width, front, back = profile_at(point.z)
+    # Measure around the belly so the flank stays visible in profile.
+    longitude = math.atan2(point.x / width, (front + back - 2 * point.y) / (back - front))
+    oval = math.hypot(longitude / 1.24, (point.z - 1.10) / 0.46)
+    radius = math.hypot(point.x / width, (2 * point.y - front - back) / (back - front))
+    return max(oval, 1 + 4 * (radius - 1.065))
 
 
 def refine_belly_color_boundary(mesh):
-    # Preserve a narrow color transition in the areas where a flat decimation
-    # would leave long triangles crossing the oval.
+    # Cut the two edges of the painted oval into the shared skin. A gradual
+    # transition across that narrow strip stays smooth on the animated flank.
     edit = bmesh.new()
     edit.from_mesh(mesh)
-    for low, high in ((0.93, 1.07), (0.969, 1.021)):
-        edges = []
-        for edge in edit.edges:
-            a, b = (v.co for v in edge.verts)
-            if min(a.y, b.y) < -.21 and max(a.z, b.z) > .5 and min(a.z, b.z) < 1.6:
-                limits = sorted((belly_oval(a), belly_oval(b)))
-                if limits[0] < high and limits[1] > low:
-                    edges.append(edge)
-        bmesh.ops.subdivide_edges(edit, edges=edges, cuts=1, use_grid_fill=True)
-    bmesh.ops.triangulate(edit, faces=edit.faces)
+    bmesh.ops.triangulate(edit, faces=list(edit.faces))
+    for level in (.985, 1.014):
+        values = {v: belly_oval(v.co) for v in edit.verts}
+        crossings = {}
+        for face in edit.faces:
+            edges = [edge for edge in face.edges
+                     if (values[edge.verts[0]] < level) != (values[edge.verts[1]] < level)]
+            if len(edges) == 2:
+                crossings[face] = edges
+        cuts = {}
+        for edge in dict.fromkeys(e for edges in crossings.values() for e in edges):
+            a, b = edge.verts
+            lo, hi = 0., 1.
+            for _ in range(12):
+                t = (lo + hi) * .5
+                if (belly_oval(a.co.lerp(b.co, t)) < level) == (values[a] < level):
+                    lo = t
+                else:
+                    hi = t
+            _, cuts[edge] = bmesh.utils.edge_split(edge, a, (lo + hi) * .5)
+        for face, (a, b) in crossings.items():
+            bmesh.utils.face_split(face, cuts[a], cuts[b])
+        bmesh.ops.triangulate(edit, faces=list(edit.faces))
     edit.to_mesh(mesh)
     edit.free()
 
 
 def make_eye(sign):
-    center = side((0.159, -0.300, 2.050), sign)
-    normal = side((0.50, -0.85, 0.14), sign).normalized()
+    x, z = .165, 2.045
+    width, front, back = profile_at(z)
+    y = (front + back) / 2 - (back - front) / 2 * math.sqrt(1 - (x / width) ** 2)
+    normal = side((.66, -.75, .17), sign).normalized()
+    center = side((x, y, z), sign) - .020 * normal
     across = Vector((0, 0, 1)).cross(normal).normalized()
     up = normal.cross(across)
     angles = (0.012, .13, .26, .39, .48, .54, .59, .64, .73, .87, 1.04,
               1.23, 1.43, 1.58, 1.78, 2.03, 2.32, 2.65, 3.13)
     rows = [
-        [center + normal * (0.058 * math.cos(phi))
-         + math.sin(phi) * (0.065 * math.cos(theta) * across + 0.073 * math.sin(theta) * up)
+        [center + normal * (0.052 * math.cos(phi))
+         + math.sin(phi) * (0.069 * math.cos(theta) * across + 0.075 * math.sin(theta) * up)
          for theta in (math.tau * j / 24 for j in range(24))]
         for phi in angles
     ]
     obj = rings("Independent eye", rows)
     for vertex in obj.data.vertices:
         phi = angles[vertex.index // 24]
-        iris = mix((0.59, 0.66, 0.39), (0.38, 0.48, 0.25), smooth(.66, 1.5, phi))
-        color = mix((0.035, 0.035, 0.023), iris, smooth(.51, .62, phi))
-        set_color(obj, vertex.index, color)
+        iris = mix((.60, .71, .39), (.41, .52, .26), smooth(.69, 1.5, phi))
+        color = mix((0.035, 0.035, 0.023), iris, smooth(.54, .64, phi))
+        theta = math.tau * (vertex.index % 24) / 24
+        u, v = math.sin(phi) * math.cos(theta), math.sin(phi) * math.sin(theta)
+        glint = .60 * smooth(.22, .06, math.hypot(u + .18, v - .25))
+        set_color(obj, vertex.index, mix(color, (.90, .94, .77), glint))
     return obj
 
 
@@ -281,8 +307,8 @@ def make_mouth():
     vertices = []
     for i in range(29):
         t = i / 14 - 1
-        x, z = t * 0.106, 1.916 + 0.010 * t * t
-        for dz in (-0.006, 0.006):
+        x, z = t * 0.112, 1.923 + 0.004 * t * t
+        for dz in (-0.007, 0.007):
             height = z + dz * max(0.14, 1 - t * t)
             width, front, back = profile_at(height)
             y = (front + back) * 0.5 - (back - front) * 0.5 * math.sqrt(1 - (x / width) ** 2)
@@ -337,18 +363,27 @@ def surface_distances(neighbors, seeds):
 
 def arm_weights(mesh, neighbors):
     arm_vertices, torso_vertices = [], []
+    path = [(.81, .71, -.38), (PALM[2], PALM[0], PALM[1]),
+            (WRIST[2], WRIST[0], WRIST[1]), (ELBOW[2], ELBOW[0], ELBOW[1]),
+            (SHOULDER[2], SHOULDER[0], SHOULDER[1]), (1.69, .23, -.015)]
     for vertex in mesh.vertices:
         x, y, z = vertex.co
         x = abs(x)
+        if x < .29 or z < .70 or z > 1.67:
+            torso_vertices.append(vertex.index)
+            continue
         width, front, back = profile_at(z)
         torso_radius = math.hypot(x / width, (2 * y - front - back) / (back - front))
-        progress = min(1.0, max(0.0, (x - 0.35) / 0.48))
-        arm_y = lerp(-.015, -.214, progress)
-        arm_z = lerp(1.53, .955, progress)
-        arm_radius = math.hypot((y - arm_y) / .165, (z - arm_z) / .203)
-        if x > .42 and .77 < z < 1.72 and torso_radius > 1.055 and arm_radius < 1.50:
+        # Interpolate the centerline by height. The fingers and palm sit further
+        # forward than the elbow even where their frontal silhouettes overlap.
+        for (z0, x0, y0), (z1, x1, y1) in zip(path, path[1:]):
+            if z <= z1:
+                t = max(0., (z - z0) / (z1 - z0))
+                break
+        arm_radius = math.hypot((x - lerp(x0, x1, t)) / .16, (y - lerp(y0, y1, t)) / .16)
+        if x > .39 and z < 1.62 and torso_radius > 1.075 and arm_radius < 1.35:
             arm_vertices.append(vertex.index)
-        elif x < .29 or z < .72 or z > 1.76 or torso_radius < .995 or arm_radius > 1.70:
+        elif torso_radius < .995 or arm_radius > 1.70:
             torso_vertices.append(vertex.index)
 
     # Measure distance along the connected skin so weights cannot jump across
@@ -362,19 +397,44 @@ def arm_weights(mesh, neighbors):
         elif not math.isfinite(torso):
             weights.append(1.0)
         else:
-            weights.append(smooth(-0.125, 0.125, torso - arm))
+            weights.append(smooth(-0.175, 0.175, torso - arm))
     return weights
+
+
+def crease_shade(body):
+    # Bake only short-range occlusion into the clay, especially between the toe
+    # pads and under the chin. Distant limbs can move away after binding.
+    mesh = body.data
+    surface = BVHTree.FromPolygons([v.co for v in mesh.vertices],
+                                   [tuple(p.vertices) for p in mesh.polygons])
+    shade = []
+    for vertex in mesh.vertices:
+        normal = vertex.normal.normalized()
+        tangent = normal.orthogonal().normalized()
+        across = normal.cross(tangent)
+        origin = vertex.co + normal * .003
+        occlusion = 0.
+        for i in range(10):
+            angle = math.tau * i / 10
+            direction = .55 * normal + .835 * (math.cos(angle) * tangent + math.sin(angle) * across)
+            _, _, _, distance = surface.ray_cast(origin, direction, .15)
+            if distance is not None:
+                occlusion += 1 - distance / .15
+        shade.append(1 - .28 * occlusion / 10)
+    return shade
 
 
 def rig_character():
     body = make_body()
-    for v in body.data.vertices:
-        x, y, z = v.co
-        belly = smooth(1.014, 0.975, belly_oval(v.co)) * smooth(-0.12, -0.29, y)
-        gloves = smooth(0.718, 0.816, abs(x) + 0.15 * (1.04 - z))
+    for v, shade in zip(body.data.vertices, crease_shade(body)):
+        x, _, z = v.co
+        belly = smooth(1.014, .985, belly_oval(v.co))
+        gloves = smooth(1.035, .904, z) * smooth(.53, .61, abs(x))
         toes = smooth(0.20, 0.035, z)
-        pigment = mix(GOLD, CREAM, belly)
-        set_color(body, v.index, mix(pigment, OLIVE, max(gloves, toes)))
+        skin = mix((.87, .60, .175), GOLD, smooth(.14, 1.76, z))
+        pigment = mix(skin, CREAM, belly)
+        color = mix(pigment, OLIVE, max(gloves, toes))
+        set_color(body, v.index, tuple(shade * channel for channel in color))
     eyes = [make_eye(sign) for sign in (-1, 1)]
     mouth = make_mouth()
     clay = material()
@@ -435,14 +495,18 @@ def rig_character():
             lr = "L" if x >= 0 else "R"
             x = abs(x)
             arm = arm_blends[v.index]
-            leg = smooth(0.67, 0.45, z) * smooth(0.05, 0.15, x)
+            # The underside of the belly overhangs both thighs. Confine their
+            # influence to the hip socket instead of pulling the apron with a knee.
+            hip_radius = math.hypot(x - HIP[0], .92 * (y - HIP[1]))
+            leg = smooth(.78, .50, z) * lerp(1.0, smooth(.35, .12, hip_radius), smooth(.43, .55, z))
+            leg *= smooth(.045, .13, x) * (1 - arm)
             spine = smooth(0.68, 1.09, z)
             head = smooth(1.47, 1.77, z)
             arm_point = Vector((x, y, z))
             forearm = smooth(-0.092, 0.086, (arm_point - elbow).dot(arm_direction))
             hand = smooth(-0.055, 0.058, (arm_point - wrist).dot(arm_direction))
             collar = 0.78 * smooth(0.163, 0.014, (arm_point - shoulder).dot(shoulder_direction))
-            shin = smooth(0.43, 0.28, z)
+            shin = smooth(0.485, 0.294, z)
             foot = smooth(0.206, 0.113, z)
             weights = {
                 "hips": (1 - arm - leg) * (1 - spine),
@@ -499,13 +563,16 @@ def configure_pose(rig, action, phase):
     chest_angles = (0.0, 0.014 * wave, 0.016 * wave)
     head_angles = (0.006 * inhale, -0.025 * wave, -0.021 * wave)
     if action == "idle":
-        root.z = .011 * inhale
-        chest_angles = (-.015 * inhale, .013 * wave, .012 * wave)
+        root = Vector((.013 + .006 * wave, .008, -.019))
+        hips_angles = (.012, -.016, .014)
+        chest_angles = (-.021 * inhale, .009 * wave, -.015)
+        head_angles = (-.018 + .024 * inhale, .011 * wave, .047 * wave)
     elif action == "walk":
-        root = Vector((.031 * wave, -.024, -.057 + .027 * abs(wave)))
-        hips_angles = (.11, -.055 * wave, .063 * wave)
-        chest_angles = (.035, .028 * wave, -.105 * wave)
-        head_angles = (-.096, -.018 * wave, .034 * wave)
+        passing = .5 - .5 * math.cos(2 * t - .45)
+        root = Vector((.037 * wave, -.004, -.066 + .026 * passing))
+        hips_angles = (.032, .041 * wave, -.052 * math.cos(t))
+        chest_angles = (.020, -.061 * wave, .092 * math.cos(t))
+        head_angles = (-.047 + .014 * passing, .019 * wave, -.032 * math.cos(t))
     elif action == "climb":
         root = Vector((.055 * wave, -.007, .017 + .045 * abs(wave)))
         hips_angles = (.10, -.07 * wave, -.13 * wave)
@@ -556,6 +623,16 @@ def configure_pose(rig, action, phase):
         rotation.translation = start
         posed[name] = rotation
 
+    def palm_frame(direction, spread):
+        along = direction.normalized()
+        across = (spread - along * spread.dot(along)).normalized()
+        return Matrix((along, across, along.cross(across))).transposed()
+
+    hands_on_belly = action in {"idle", "walk"}
+    chest = posed["spine"] @ rest["spine"].inverted()
+    # Solve the resting arms in chest space so breathing, stepping and the
+    # crossfade between them all carry exactly the same palm contact points.
+    arm_space = identity if hands_on_belly else chest
     for sign, lr in [(-1, "R"), (1, "L")]:
         hip, knee, ankle = (side(p, sign) for p in (HIP, KNEE, ANKLE))
         collar, shoulder, elbow, wrist = (side(p, sign) for p in (COLLAR, SHOULDER, ELBOW, WRIST))
@@ -566,16 +643,26 @@ def configure_pose(rig, action, phase):
         reach = point("spine", side((.304, -.558, 1.168), sign))
         fingers = side((-.69, -.41, -.38), sign)
         arm_pole = side((1, 0.09, -0.35), sign)
-        if action == "walk":
-            if stride < .60:
-                foot.y += lerp(-.178, .178, stride / .60)
-            else:
-                swing = (stride - .60) / .40
-                foot.y += lerp(.178, -.178, smooth(0, 1, swing))
-                foot.z += .130 * math.sin(math.pi * swing)
-                foot_pitch = .28 * math.sin(math.tau * swing)
-            reach = point("spine", side((.605, -.18 + .16 * step, 1.04 + .028 * step), sign))
-            fingers = side((.15, -.09 - .22 * step, -1.0), sign)
+        if hands_on_belly:
+            reach = side((.374, -.527 + .003 * sign, 1.127 + .015 * sign), sign)
+            fingers = side((-.95, -.46, -.285 + .025 * sign), sign)
+            arm_pole = side((.62, .38, -1.), sign)
+        if action == "idle":
+            foot.y += sign * .033
+        elif action == "walk":
+            # The stance foot cancels desktop travel after projection. A cycloid
+            # brings it forward during swing with matching velocity at both ends.
+            stance = STANCE_FRAMES / WALK_FRAMES
+            # Medium-size speed, height and walk yaw in naiwa/pet.toml.
+            travel = (WALK_FRAMES / FPS) * 42 / ((140 / HEIGHT) * math.sin(math.radians(66)))
+            offset = travel * (stride - stance / 2)
+            if stride >= stance:
+                swing = (stride - stance) / (1 - stance)
+                offset -= travel * (swing - math.sin(math.tau * swing) / math.tau)
+                lift = math.sin(math.pi * swing) ** 2
+                foot.z += .105 * lift
+                foot_pitch = .18 * math.sin(math.tau * swing) * lift
+            foot.y += offset
         elif action == "climb":
             reach = point("spine", side((.405, -.50 + .066 * step, 1.56 + .29 * step), sign))
             fingers = side((.04, -.17, 1), sign)
@@ -593,7 +680,7 @@ def configure_pose(rig, action, phase):
             fingers = side((.33 + .33 * dip, -.32, -.63), sign)
             foot.x += sign * .03
         elif action == "dangle":
-            reach = point("spine", side((.602 + .020 * step, -.19 + .064 * step, .988), sign))
+            reach = point("spine", side((.643 + .020 * step, -.20 + .064 * step, .988), sign))
             fingers = side((.14, -.18, -1), sign)
             foot = point("hips", ankle) + side((.023, -.072 + .104 * step, .018 + .04 * step), sign)
             foot_pitch = -.26 + .13 * step
@@ -613,21 +700,32 @@ def configure_pose(rig, action, phase):
         name = f"foot.{lr}"
         posed[name] = Matrix.Rotation(foot_pitch, 4, "X") @ rest[name]
         posed[name].translation = end
-        start = point("spine", shoulder)
+        start = arm_space @ shoulder
         upper_length, lower_length = (elbow - shoulder).length, (wrist - elbow).length
         joint, _ = solve_joint(start, reach, upper_length, lower_length, arm_pole)
-        chest = posed["spine"] @ rest["spine"].inverted()
-        raise_shoulder = (chest.to_3x3() @ (elbow - shoulder)).rotation_difference(joint - start)
+        raise_shoulder = (arm_space.to_3x3() @ (elbow - shoulder)).rotation_difference(joint - start)
         collar_name = f"collar.{lr}"
-        anchor = point("spine", collar)
+        anchor = arm_space @ collar
         rotation = Quaternion().slerp(raise_shoulder, 0.27)
-        posed[collar_name] = rotation.to_matrix().to_4x4() @ chest @ rest[collar_name]
+        posed[collar_name] = rotation.to_matrix().to_4x4() @ arm_space @ rest[collar_name]
         posed[collar_name].translation = anchor
         start = point(collar_name, shoulder)
         joint, end = solve_joint(start, reach, upper_length, lower_length, arm_pole)
         aim(f"upper_arm.{lr}", start, joint)
         aim(f"forearm.{lr}", joint, end)
-        aim(f"hand.{lr}", end, end + fingers, sign * (.12 if action == "climb" else -.09))
+        hand = f"hand.{lr}"
+        if hands_on_belly:
+            # Lay the palm against the flank with the thumb above the other pads.
+            bone = rig.data.bones[hand]
+            bind = palm_frame(bone.tail_local - bone.head_local, side((1, .10, 0), sign))
+            spread = side((.12, -.40, -1), sign)
+            wrist_rotation = palm_frame(fingers, spread) @ bind.transposed()
+            posed[hand] = wrist_rotation.to_4x4() @ rest[hand]
+            posed[hand].translation = end
+            for segment in (collar_name, f"upper_arm.{lr}", f"forearm.{lr}", hand):
+                posed[segment] = chest @ posed[segment]
+        else:
+            aim(hand, end, end + fingers, sign * (.12 if action == "climb" else -.09))
 
     for name, matrix in posed.items():
         pose_bone = rig.pose.bones[name]

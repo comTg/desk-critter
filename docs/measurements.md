@@ -72,6 +72,18 @@ cargo build --release
 
 ## M3 奶娃模型
 
+### 扶肚站姿与行走
+
+2026-11-25 调整了下腹与腿根的过渡、眼球嵌入深度、手指和脚趾的形状。站立和步行共用上身坐标系中的扶肚姿势。双手随上身移动，腿和骨盆完成迈步。中号仍以 42 逻辑点/秒行走，朝行进方向转到 66°。切换小、中、大号会调整步频。
+
+在 Apple M2、macOS 15.7.3 上用 Rust 1.95.0 构建 release。两版都使用中号、`--mode desktop --seed 1960`，通过 ScreenCaptureKit 合成录屏，截取待机到连续步行，以原速并排播放。[桌面前后对照](evidence/m3/idle-walk.mp4)
+
+在 Blender 4.5.2 回读新 GLB，按 24 fps 取样全部七个动作。中号行走中，两只手各自离腹部最近的位置均在 0.8 逻辑点以内。支撑阶段以脚底顶点的平均位置计算，旧版的水平滑动约 4.31 逻辑点，新版在关键帧上的滑动小于 0.01 逻辑点。另用 Rust 动画采样器检查三档大小的关键帧之间，以及从站立过渡到走路时两臂相对上身的姿势。[模型、取样条件与读数](evidence/m3/idle-walk.json)
+
+新版可编辑源文件位于 `art/naiwa/naiwa.blend`，可用 `tools/build-naiwa.py` 重建。运行时模型和配置可用 `shasum -a 256 -c docs/evidence/m3/assets.sha256` 核对。
+
+### 初版与历史测量
+
 2026-11-25 在 191 的 Blender 4.5.2 LTS 中，按已有正、侧、背三视图重建奶娃。先融合高密度身体和四肢表面，再简化网格并细化腹部色带边。眼球保留独立几何，连同嘴线和身体合入一个蒙皮网格。模型用顶点色，17 根关节的权重已归一化，每个顶点最多 4 个影响。
 
 | 项目 | 实测 | 方案上限 |
@@ -99,7 +111,7 @@ blender -b --factory-startup --python-exit-code 1 --python tools/build-naiwa.py 
 shasum -a 256 -c docs/evidence/m3/assets.sha256
 ```
 
-Blender 源文件保存在本地 `art/naiwa/naiwa.blend`，SHA-256 为 `0cdd1d3737665104bd568035f59d20bece96c8d9c6f13f8b3aae92c257dfef0e`。上面的 Blender 命令可以按三视图参数重新生成可编辑源文件、GLB 和预览。运行时资产的当前版本保存在 `assets/pets/naiwa/`。[资产 SHA-256](evidence/m3/assets.sha256)
+初版 Blender 源文件另存在本地 `art/naiwa/naiwa-m3-original.blend`，SHA-256 为 `0cdd1d3737665104bd568035f59d20bece96c8d9c6f13f8b3aae92c257dfef0e`。当前脚本会按修订后的参数生成。 [当前运行时资产 SHA-256](evidence/m3/assets.sha256)
 
 ## M4 骨骼动画渲染
 

@@ -1,6 +1,7 @@
 height-points = 140.0
 walk-speed = 42.0
-matcap-fill = 0.32
+walk-yaw-degrees = 66.0
+matcap-fill = 0.24
 # Bind mesh coordinates in glTF axes (X right, Y up, +Z toward the face).
 foot-origin = [0.0, 0.0, 0.0]
 
@@ -33,61 +34,61 @@ radius = 0.23
 
 [[hit-capsules]]
 joint = "upper_arm.L"
-from = [0.37, 1.51, 0.015]
-to = [0.577, 1.29, 0.073]
+from = [0.326, 1.50, 0.032]
+to = [0.610, 1.255, 0.145]
 radius = 0.104
 
 [[hit-capsules]]
 joint = "upper_arm.R"
-from = [-0.37, 1.51, 0.015]
-to = [-0.577, 1.29, 0.073]
+from = [-0.326, 1.50, 0.032]
+to = [-0.610, 1.255, 0.145]
 radius = 0.104
 
 [[hit-capsules]]
 joint = "forearm.L"
-from = [0.577, 1.29, 0.073]
-to = [0.746, 1.071, 0.162]
+from = [0.610, 1.255, 0.145]
+to = [0.678, 1.015, 0.286]
 radius = 0.073
 
 [[hit-capsules]]
 joint = "forearm.R"
-from = [-0.577, 1.29, 0.073]
-to = [-0.746, 1.071, 0.162]
+from = [-0.610, 1.255, 0.145]
+to = [-0.678, 1.015, 0.286]
 radius = 0.073
 
 [[hit-capsules]]
 joint = "hand.L"
-from = [0.764, 1.036, 0.182]
-to = [0.826, 0.924, 0.224]
+from = [0.681, 1.00, 0.296]
+to = [0.712, 0.867, 0.368]
 radius = 0.065
 
 [[hit-capsules]]
 joint = "hand.R"
-from = [-0.764, 1.036, 0.182]
-to = [-0.826, 0.924, 0.224]
+from = [-0.681, 1.00, 0.296]
+to = [-0.712, 0.867, 0.368]
 radius = 0.065
 
 [[hit-capsules]]
 joint = "thigh.L"
-from = [0.255, 0.56, -0.035]
-to = [0.271, 0.35, -0.005]
+from = [0.251, 0.660, -0.045]
+to = [0.270, 0.386, 0.016]
 radius = 0.097
 
 [[hit-capsules]]
 joint = "thigh.R"
-from = [-0.255, 0.56, -0.035]
-to = [-0.271, 0.35, -0.005]
+from = [-0.251, 0.660, -0.045]
+to = [-0.270, 0.386, 0.016]
 radius = 0.097
 
 [[hit-capsules]]
 joint = "shin.L"
-from = [0.271, 0.346, -0.005]
+from = [0.270, 0.386, 0.016]
 to = [0.298, 0.137, -0.037]
 radius = 0.071
 
 [[hit-capsules]]
 joint = "shin.R"
-from = [-0.271, 0.346, -0.005]
+from = [-0.270, 0.386, 0.016]
 to = [-0.298, 0.137, -0.037]
 radius = 0.071
 

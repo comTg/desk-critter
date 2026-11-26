@@ -168,13 +168,24 @@ pub struct Action {
 struct Playback {
     action: Action,
     start: f64,
+    phase_offset: f64,
+    rate: f64,
 }
 
 impl Playback {
+    fn new(action: Action, start: f64) -> Self {
+        Self {
+            action,
+            start,
+            phase_offset: 0.0,
+            rate: 1.0,
+        }
+    }
+
     fn sample(self, rig: &Rig, now: f64, pose: &mut [Transform]) {
         rig.clips[self.action.clip].sample(
             &rig.nodes,
-            (now - self.start).max(0.0),
+            self.phase_offset + (now - self.start).max(0.0) * self.rate,
             self.action.repeat,
             pose,
         );
@@ -199,7 +210,7 @@ impl Animator {
     pub fn new(rig: &Rig, action: Action) -> Self {
         let bind: Vec<_> = rig.nodes.iter().map(|node| node.bind).collect();
         Self {
-            current: Playback { action, start: 0.0 },
+            current: Playback::new(action, 0.0),
             source: None,
             pose: bind.clone(),
             from: bind,
@@ -225,7 +236,14 @@ impl Animator {
                 Source::Playing(self.current)
             },
         );
-        self.current = Playback { action, start: now };
+        self.current = Playback::new(action, now);
+    }
+
+    pub fn set_rate(&mut self, rate: f64, now: f64) {
+        // Resizing a walking pet changes its cadence without jumping to another step.
+        let playback = &mut self.current;
+        playback.phase_offset += (now - playback.start) * (playback.rate - rate);
+        playback.rate = rate;
     }
 
     fn sample_pose(&mut self, rig: &Rig, now: f64) {

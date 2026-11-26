@@ -1,0 +1,107 @@
+{
+  "asset": {
+    "path": "assets/pets/naiwa/model.glb",
+    "sha256": "d55c97350ac9733fc1f5daccbfc1d7d33178c59145d1a5bb6d7522dafe192e87",
+    "bytes": 446676,
+    "triangles": 9764,
+    "bones": 17,
+    "clips": 7,
+    "blend_sha256": "308849fb40d44589e1b06c7467683c26a5697c68b9f63b338a343d1b548d8c63"
+  },
+  "gltf_validation": {
+    "numErrors": 0,
+    "numWarnings": 0,
+    "numInfos": 0,
+    "numHints": 0,
+    "messages": [],
+    "truncated": false
+  },
+  "blender_readback": {
+    "version": "4.5.2 LTS",
+    "fps": 24,
+    "hand_distance_method": "Minimum distance of vertices with >94% hand weight to torso triangles with >85% torso weight. Ranges cover all sampled frames.",
+    "triangle_intersection_method": "Hand triangles with >80% hand weight at every vertex versus the torso selection, for each authored frame.",
+    "animation_frames": {
+      "climb": 21,
+      "dangle": 29,
+      "fall": 25,
+      "idle": 81,
+      "land": 11,
+      "sit": 21,
+      "walk": 25
+    },
+    "tested_hand_torso_intersection_frames": {
+      "climb": [],
+      "dangle": [],
+      "fall": [],
+      "idle": [],
+      "land": [],
+      "sit": [],
+      "walk": []
+    },
+    "hand_nearest_distance_points_medium": {
+      "idle": {
+        "L": [
+          0.713,
+          0.717
+        ],
+        "R": [
+          0.392,
+          0.393
+        ]
+      },
+      "walk": {
+        "L": [
+          0.716,
+          0.736
+        ],
+        "R": [
+          0.392,
+          0.395
+        ]
+      }
+    },
+    "loop_max_vertex_delta_model_units": {
+      "idle": 0.0,
+      "walk": 0.0,
+      "climb": 0.0,
+      "fall": 0.0,
+      "dangle": 0.0
+    },
+    "stance_method": "Horizontal peak-to-peak travel of the near-floor vertex centroid of each foot (>94% foot weight, bind height <0.012). Orthographic projection at steady walk yaw plus the 42 pt/s desktop translation. Starts and ends at authored samples within stance, excludes turning and clip crossfade.",
+    "stance_travel_points_medium": {
+      "before": {
+        "L": 4.311,
+        "R": 4.311
+      },
+      "after": {
+        "L": 0.0006,
+        "R": 0.0004
+      }
+    }
+  },
+  "macos_capture": {
+    "system": "macOS 15.7.3, Apple M2, Metal",
+    "mode": "desktop",
+    "seed": 1960,
+    "playback_speed": 1,
+    "size": "medium",
+    "video_sha256": "074efb9351a182539cdac3ce83b22bb340714aae07cb3ba324132180b3e6516f",
+    "before": {
+      "binary_sha256": "38a5fd250f4e8b45787b59cf3a3e1fb5017afc3d1b245134411db4a4b49d4d3c",
+      "renderer_summary": "finished frames=470 pointer_polls=299 hidden=false window_polls=0 fast_polls=0",
+      "capture_samples": 271
+    },
+    "after": {
+      "binary_sha256": "2348f895a9e3f1ca581d966a7dc5cf893cb14d0965ac61a6a52c6cc9e35b978b",
+      "renderer_summary": "finished frames=541 pointer_polls=330 hidden=false window_polls=0 fast_polls=0",
+      "capture_samples": 397
+    }
+  },
+  "windows_smoke": {
+    "mode": "demo",
+    "session": 1,
+    "renderer_summary": "finished frames=943 pointer_polls=480 hidden=false window_polls=0",
+    "binary_sha256": "fea93a4ec982bd176c3fd9b3b1aa2691b959933de60f71162f0b3b9216cd56d0"
+  }
+}

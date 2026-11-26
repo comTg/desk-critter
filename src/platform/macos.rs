@@ -876,7 +876,7 @@ impl Overlay {
             };
             sim.advance(elapsed, input, activity, cursor.unwrap_or_default());
             self.center = render_center(sim.critter.feet, size, self.pet.height_points);
-            let target = sim.critter.facing * 0.68;
+            let target = sim.facing_yaw(&self.pet);
             let max_turn = (elapsed - self.pose_time).min(0.1) as f32 * 10.0;
             self.yaw += (target - self.yaw).clamp(-max_turn, max_turn);
             let (name, repeat) = sim.critter.state.animation();
@@ -915,6 +915,12 @@ impl Overlay {
         };
         self.animator
             .select(&self.pet.rig, action, elapsed, was_held);
+        self.animator.set_rate(
+            self.simulation
+                .as_ref()
+                .map_or(1.0, |sim| sim.playback_rate(size)),
+            elapsed,
+        );
         self.pose_time = elapsed;
         if self.draw(elapsed, freeze_after)? {
             self.frames += 1;

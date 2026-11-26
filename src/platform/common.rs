@@ -1,5 +1,5 @@
 use crate::animation::Action;
-use crate::behavior::{self, Critter, Input};
+use crate::behavior::{self, Critter, Input, State};
 use crate::model::Pet;
 use crate::motion::{Mode, Point, Track, WINDOW_SIZE};
 use crate::settings::Activity;
@@ -221,6 +221,23 @@ impl Simulation {
             height: pet.height_points,
             next_trace: 0.1,
             trace: options.trace,
+        }
+    }
+
+    pub fn facing_yaw(&self, pet: &Pet) -> f32 {
+        let angle = if matches!(self.critter.state, State::Walk { .. }) {
+            pet.walk_yaw
+        } else {
+            0.68
+        };
+        self.critter.facing * angle
+    }
+
+    pub fn playback_rate(&self, size: f64) -> f64 {
+        if matches!(self.critter.state, State::Walk { .. }) {
+            1.0 / size
+        } else {
+            1.0
         }
     }
 
