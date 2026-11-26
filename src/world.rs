@@ -1,7 +1,6 @@
-use crate::motion::{PET_HEIGHT, Point};
+use crate::motion::Point;
 
 const SIDE_CLEARANCE: f64 = 65.0;
-const HEAD_CLEARANCE: f64 = PET_HEIGHT as f64 + 8.0;
 const EDGE_TOLERANCE: f64 = 1e-6;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -106,13 +105,14 @@ pub struct World {
 }
 
 impl World {
+    #[cfg(test)]
     pub fn new(screen: Rect, windows: &[Window]) -> Self {
-        Self::with_size(screen, windows, 1.0)
+        Self::with_size(screen, windows, 1.0, crate::motion::PET_HEIGHT)
     }
 
-    pub fn with_size(screen: Rect, windows: &[Window], size: f64) -> Self {
+    pub fn with_size(screen: Rect, windows: &[Window], size: f64, height: f32) -> Self {
         let inset = (SIDE_CLEARANCE * size).min((screen.right - screen.left) * 0.5);
-        let head_clearance = HEAD_CLEARANCE * size;
+        let head_clearance = (f64::from(height) + 8.0) * size;
         let bounds = Rect {
             left: screen.left + inset,
             top: (screen.top + head_clearance).min(screen.bottom),

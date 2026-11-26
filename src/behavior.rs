@@ -3,7 +3,7 @@ use crate::settings::Activity;
 use crate::world::{Edge, GROUND, Surface, SurfaceId, World};
 
 const GRAVITY: f64 = 1_180.0;
-const WALK_SPEED: f64 = 106.0;
+pub const DEFAULT_WALK_SPEED: f64 = 106.0;
 const CLIMB_SPEED: f64 = 135.0;
 const MAX_WINDOW_SHIFT: f64 = 92.0;
 const MAX_WALL_REACH: f64 = 210.0;
@@ -73,6 +73,7 @@ pub struct Critter {
     pub feet: Point,
     pub state: State,
     pub facing: f32,
+    pub walk_speed: f64,
     attachment: Option<Attachment>,
     random: u64,
     special_cooldown: f64,
@@ -87,6 +88,7 @@ impl Critter {
             ),
             state: State::Idle(0.0),
             facing: 1.0,
+            walk_speed: DEFAULT_WALK_SPEED,
             attachment: None,
             random: seed,
             special_cooldown: 0.0,
@@ -211,13 +213,14 @@ pub fn step_with_activity(
                 let target = target.clamp(surface.start, surface.end);
                 let distance = target - pet.feet.x;
                 pet.face(distance);
-                if distance.abs() <= WALK_SPEED * dt {
+                let stride = pet.walk_speed * dt;
+                if distance.abs() <= stride {
                     pet.feet.x = target;
                     if !wall.is_some_and(|id| start_climb(world, &mut pet, id)) {
                         pet.idle();
                     }
                 } else {
-                    pet.feet.x += distance.signum() * WALK_SPEED * dt;
+                    pet.feet.x += distance.signum() * stride;
                 }
             }
         }

@@ -2,14 +2,14 @@ mod desktop;
 mod login;
 
 use super::common::{
-    AppResult, Drag, EDGE_MARGIN, LIFECYCLE_PERIOD, Options, POINTER_PERIOD, PREVIEW_YAW,
-    Simulation, USAGE, advance, apply_command, centered_origin, demo_action, load_settings,
-    make_track, neighbor, pixels, render_center, screen_at, screen_clip, viewport_size,
+    AppResult, Drag, LIFECYCLE_PERIOD, Options, POINTER_PERIOD, PREVIEW_YAW, Simulation, USAGE,
+    advance, apply_command, centered_origin, demo_action, edge_margin, load_settings, make_track,
+    neighbor, pixels, render_center, screen_at, screen_clip, viewport_size,
 };
 use super::tray::{Command, Tray};
 use crate::animation::{Animator, MAX_JOINTS};
 use crate::behavior::{Input, State};
-use crate::model::{Asset, PLACEHOLDER, Pet};
+use crate::model::{Asset, Pet};
 use crate::motion::{Mode, Point, Track};
 use crate::render::{Renderer, Viewport};
 use crate::settings::{Activity, Settings};
@@ -303,8 +303,7 @@ impl Overlay {
         settings: Settings,
         proxy: EventLoopProxy<Event>,
     ) -> AppResult<Self> {
-        let external = options.model.as_ref().map(std::fs::read).transpose()?;
-        let asset = Asset::from_glb(external.as_deref().unwrap_or(PLACEHOLDER))?;
+        let asset = Asset::load(options.model.as_deref())?;
         let displays = desktop::displays();
         let display_rects: Vec<_> = displays.iter().map(|display| display.work).collect();
         let display = if settings.current_screen_only {
@@ -316,7 +315,7 @@ impl Overlay {
         let work = virtual_rect(monitor.work, monitor.scale);
         let scale = settings.size.scale();
         let mut simulation = matches!(options.mode, Mode::Pet | Mode::Desktop)
-            .then(|| Simulation::new(work, options));
+            .then(|| Simulation::new(work, options, &asset.pet));
         if let Some(sim) = &mut simulation {
             sim.update_world(work, &[], scale);
             sim.critter.relocate(&sim.world, sim.critter.feet, true);
@@ -325,11 +324,11 @@ impl Overlay {
         let center = if matches!(options.mode, Mode::Walk(_)) {
             track.position(0.0)
         } else if let Some(sim) = &simulation {
-            render_center(sim.critter.feet, scale)
+            render_center(sim.critter.feet, scale, asset.pet.height_points)
         } else {
             track.center
         };
-        let viewport = viewport_size(options.mode, &track, scale);
+        let viewport = viewport_size(options.mode, &track, scale, asset.pet.height_points);
         let origin = centered_origin(
             if matches!(options.mode, Mode::Walk(_)) {
                 track.center
@@ -676,7 +675,7 @@ impl Overlay {
         let work = virtual_rect(self.displays[index].work, scale);
         self.track = make_track(work);
         let size = self.settings.size.scale();
-        self.viewport = viewport_size(self.mode, &self.track, size);
+        self.viewport = viewport_size(self.mode, &self.track, size, self.pet.height_points);
         self.update_world();
         if let Some(sim) = &mut self.simulation {
             if recover
@@ -688,7 +687,7 @@ impl Overlay {
                     physical_feet.map_or(sim.critter.feet, |feet| virtual_point(feet, scale));
                 sim.critter.relocate(&sim.world, feet, grounded);
             }
-            self.center = render_center(sim.critter.feet, size);
+            self.center = render_center(sim.critter.feet, size, self.pet.height_points);
             if sim.trace_enabled() {
                 println!(
                     "display={index} dpi_scale={scale} visible={work:?} feet_bounds={:?}",
@@ -696,8 +695,9 @@ impl Overlay {
                 );
             }
         } else {
-            let dx = (EDGE_MARGIN.x * size).min((work.right - work.left) * 0.5);
-            let dy = (EDGE_MARGIN.y * size).min((work.bottom - work.top) * 0.5);
+            let margin = edge_margin(self.pet.height_points, size);
+            let dx = margin.x.min((work.right - work.left) * 0.5);
+            let dy = margin.y.min((work.bottom - work.top) * 0.5);
             self.center = Rect {
                 left: work.left + dx,
                 right: work.right - dx,
@@ -755,7 +755,14 @@ impl Overlay {
                 sim.world.bounds.left
             };
             if (sim.critter.feet.x - edge).abs() < 0.01
-                && let Some(index) = neighbor(&self.display_rects, self.display, direction)
+                && let Some(index) = neighbor(
+                    &self.display_rects,
+                    self.display,
+                    direction,
+                    (f64::from(self.pet.height_points) + 8.0)
+                        * self.settings.size.scale()
+                        * self.scale(),
+                )
                 && cursor.is_none_or(|point| screen_at(&self.display_rects, point) == Some(index))
             {
                 let work = self.displays[index].work;
@@ -826,7 +833,7 @@ impl Overlay {
                 Input::Free
             };
             sim.advance(elapsed, input, activity, cursor.unwrap_or_default());
-            self.center = render_center(sim.critter.feet, size);
+            self.center = render_center(sim.critter.feet, size, self.pet.height_points);
             let target = sim.critter.facing * 0.68;
             let turn = (elapsed - self.pose_time).min(0.1) as f32 * 10.0;
             self.yaw += (target - self.yaw).clamp(-turn, turn);
@@ -901,7 +908,7 @@ impl Overlay {
     fn draw(&mut self, elapsed: f64, freeze: bool) -> Result<(), &'static str> {
         let size = self.settings.size.scale();
         let local = self.center - self.origin;
-        let margin = physical_point(EDGE_MARGIN, size);
+        let margin = edge_margin(self.pet.height_points, size);
         let far = self.viewport - margin;
         if local.x < margin.x || local.y < margin.y || local.x > far.x || local.y > far.y {
             self.reposition(self.center);

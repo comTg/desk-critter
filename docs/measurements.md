@@ -70,9 +70,40 @@ cargo build --release
 - 用 `--mode still` 启动，在宠物轮廓外点击下方应用，再按住蛋形拖动，观察落点和前台焦点。
 - 播放三档原始录屏，或以对应 `--mode` 启动，观察直道和转弯时的轮廓稳定性。
 
+## M3 奶娃模型
+
+2026-11-25 在 191 的 Blender 4.5.2 LTS 中，按已有正、侧、背三视图重建奶娃。先融合高密度身体和四肢表面，再简化网格并细化腹部色带边。眼球保留独立几何，连同嘴线和身体合入一个蒙皮网格。模型用顶点色，17 根关节的权重已归一化，每个顶点最多 4 个影响。
+
+| 项目 | 实测 | 方案上限 |
+| --- | ---: | ---: |
+| 三角面 | 11,710 | 12,000 |
+| 骨骼 | 17 | 40 |
+| GLB | 504,788 字节 | 1,500,000 字节 |
+| 动画 | 7 段 | 7 段 |
+
+用 Blender 重新导入最终 GLB，按 24 fps 对七段动画共取样 163 帧。姿态坐标均有限。`idle`、`walk`、`climb`、`fall`、`dangle` 在首尾帧的顶点位置一致。`land`、`sit` 播放一次，保持末帧。每段检查四个姿势，未见明显穿模或网格撕裂，远端手指穿入躯干表面的探针为零。Khronos glTF Validator 2.0.0-dev.3.10 返回 0 错误、0 警告。用户已确认三视图外形相符。[形象三视图](evidence/m3/turnaround.png) · [七段动作抽帧](evidence/m3/pose-check.png) · [Blender 回读](evidence/m3/blender-readback.json) · [GLB 校验](evidence/m3/gltf-validation.json)
+
+针对抬臂时的腋下折痕，按蒙皮表面的距离混合躯干和手臂权重，加入两根锁骨过渡关节，并调整攀爬和下落的抬臂姿势。在相同模型坐标范围和帧率下比较，攀爬时腋下区域最大的网格边拉长量由 0.2023 降至 0.1068 模型单位，下降 47.2%。待机和行走分别下降 36.2% 和 38.9%。[修正前后同阶段姿势](evidence/m3/shoulder-comparison.png) · [腋下测量范围与逐动作对照](evidence/m3/shoulder-comparison.json)
+
+macOS 和 Windows 默认内嵌 `assets/pets/naiwa/model.glb` 和同目录的 `pet.toml`。当前中号身高 140 逻辑点，走速 42 逻辑点/秒。脚底原点和按关节绑定的点击胶囊体使用 glTF 模型坐标。材质底色系数设为白色，奶娃用 `matcap-fill = 0.32` 抬高暗部再转换为 sRGB。`--model PATH.glb` 仍可预览独立 GLB，若同目录有 `pet.toml` 则应用其配置。
+
+用相同视角和位置截取 macOS 深、浅背景。修正后颈部取样区的 8 位亮度由 131.6 升至 159.2，腹部由 140.4 升至 178.0，两个背景的读数一致。[桌面亮度前后对照](evidence/m3/desktop-lighting.png) · [像素采样范围与读数](evidence/m3/desktop-lighting.json)
+
+用两个 release 二进制在可见桌面播放内嵌奶娃的七段动作。Apple M2、macOS 15.7.3 提交 1,093 帧，合成录屏覆盖 842 帧。191 的 Windows 10 22H2 和 GTX 1050 Ti 在交互会话提交 944 帧，每段动作各截取一个合成画面。macOS 默认启动验证了 42 逻辑点/秒的走速，旧占位 GLB 也可通过单文件入口预览。macOS release 为 4,352,656 字节，相对 M8 增加 464,416 字节。Windows release 为 5,181,952 字节，相对 M8 增加 471,552 字节。两端通过构建和 Clippy，macOS 另通过格式检查和 21 项单测。[macOS 合成录屏](evidence/m3/macos-demo.mp4) · [Windows 合成截图](evidence/m3/windows-poses.png) · [运行日志与哈希](evidence/m3/runtime.log)
+
+```sh
+cargo test --locked --offline
+cargo build --release --locked --offline
+./target/release/desk-critter --mode demo --duration 16
+blender -b --factory-startup --python-exit-code 1 --python tools/build-naiwa.py -- --out art/naiwa --previews
+shasum -a 256 -c docs/evidence/m3/assets.sha256
+```
+
+Blender 源文件保存在本地 `art/naiwa/naiwa.blend`，SHA-256 为 `0cdd1d3737665104bd568035f59d20bece96c8d9c6f13f8b3aae92c257dfef0e`。上面的 Blender 命令可以按三视图参数重新生成可编辑源文件、GLB 和预览。运行时资产的当前版本保存在 `assets/pets/naiwa/`。[资产 SHA-256](evidence/m3/assets.sha256)
+
 ## M4 骨骼动画渲染
 
-按方案启用三节骨骼胶囊体。M2 的 Windows 实机验证顺延到 M6 后。奶娃完成了 M3 的三视图阶段，后续还有三维重建、绑定和动作验收。[奶娃正、侧、背三视图](reference/naiwa-turnaround/README.md)
+该轮按方案使用三节骨骼胶囊体。M2 的 Windows 实机验证顺延到 M6 后。该轮还生成了奶娃的三视图，供 M3 正式资产使用。[奶娃正、侧、背三视图](reference/naiwa-turnaround/README.md)
 
 ```sh
 cargo build --release

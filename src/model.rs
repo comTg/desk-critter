@@ -1,13 +1,15 @@
 use crate::animation::{
     Action, Clip, Interpolation, Joint, MAX_JOINTS, Node, Property, Rig, Track, Transform,
 };
+use crate::behavior::DEFAULT_WALK_SPEED;
 use crate::motion::{PET_HEIGHT, Point};
 use bytemuck::{Pod, Zeroable};
 use glam::{Mat4, Quat, Vec2, Vec3, Vec4};
 use gltf::{animation, buffer, mesh};
-use std::error::Error;
+use serde::Deserialize;
+use std::{collections::BTreeMap, error::Error, fs, io, path::Path};
 
-pub const PLACEHOLDER: &[u8] = include_bytes!("../assets/pets/placeholder/model.glb");
+const STATES: [&str; 7] = ["idle", "walk", "climb", "fall", "land", "dangle", "sit"];
 
 type LoadResult<T> = Result<T, Box<dyn Error>>;
 
@@ -28,11 +30,36 @@ struct Capsule {
     radius: f32,
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "kebab-case", deny_unknown_fields)]
+struct PetConfig {
+    height_points: f32,
+    walk_speed: f64,
+    #[serde(default)]
+    matcap_fill: f32,
+    foot_origin: [f32; 3],
+    animations: BTreeMap<String, String>,
+    hit_capsules: Vec<CapsuleConfig>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CapsuleConfig {
+    joint: String,
+    from: [f32; 3],
+    to: [f32; 3],
+    radius: f32,
+}
+
 pub struct Pet {
     pub rig: Rig,
     pub origin: Vec3,
     pub points_per_unit: f32,
+    pub height_points: f32,
+    pub walk_speed: f64,
+    pub matcap_fill: f32,
     pub shadow_half_width: f32,
+    actions: Option<[usize; STATES.len()]>,
     capsules: Vec<Capsule>,
 }
 
@@ -43,7 +70,26 @@ pub struct Asset {
 }
 
 impl Asset {
-    pub fn from_glb(bytes: &[u8]) -> LoadResult<Self> {
+    pub fn load(path: Option<&Path>) -> LoadResult<Self> {
+        if let Some(path) = path {
+            let bytes = fs::read(path)?;
+            let config = match fs::read_to_string(path.with_file_name("pet.toml")) {
+                Ok(text) => Some(toml::from_str(&text)?),
+                Err(error) if error.kind() == io::ErrorKind::NotFound => None,
+                Err(error) => return Err(error.into()),
+            };
+            Self::from_glb(&bytes, config)
+        } else {
+            Self::from_glb(
+                include_bytes!("../assets/pets/naiwa/model.glb"),
+                Some(toml::from_str(include_str!(
+                    "../assets/pets/naiwa/pet.toml"
+                ))?),
+            )
+        }
+    }
+
+    fn from_glb(bytes: &[u8], config: Option<PetConfig>) -> LoadResult<Self> {
         let asset = gltf::Gltf::from_slice(bytes)?;
         let blob = asset
             .blob
@@ -133,9 +179,6 @@ impl Asset {
         if height <= 0.0 || !height.is_finite() {
             return Err("GLB mesh has an invalid height".into());
         }
-        let origin = Vec3::new(bounds.center().x, bounds.min.y, bounds.center().z);
-        let points_per_unit = PET_HEIGHT / height;
-        let capsules = fit_capsules(&vertices, joint_count);
         let mut clips = Vec::new();
         for anim in asset.animations() {
             let mut tracks = Vec::new();
@@ -165,6 +208,76 @@ impl Asset {
         if clips.is_empty() {
             return Err("GLB has no transform animation for its scene".into());
         }
+        let matcap_fill = config.as_ref().map_or(0.0, |config| config.matcap_fill);
+        if !(0.0..=1.0).contains(&matcap_fill) {
+            return Err("pet.toml matcap-fill must be between 0 and 1".into());
+        }
+        let (origin, height_points, walk_speed, capsules, actions) = if let Some(config) = config {
+            let origin = Vec3::from(config.foot_origin);
+            if !origin.is_finite()
+                || !config.height_points.is_finite()
+                || config.height_points <= 0.0
+                || !config.walk_speed.is_finite()
+                || config.walk_speed <= 0.0
+            {
+                return Err("pet.toml has an invalid origin, height or walk speed".into());
+            }
+            if config.animations.len() != STATES.len() || config.hit_capsules.is_empty() {
+                return Err(
+                    "pet.toml needs seven state mappings and at least one hit capsule".into(),
+                );
+            }
+            let mut actions = [0; STATES.len()];
+            for (slot, state) in actions.iter_mut().zip(STATES) {
+                *slot = config
+                    .animations
+                    .get(state)
+                    .and_then(|name| clips.iter().position(|clip| clip.name == *name))
+                    .ok_or_else(|| format!("pet.toml has no GLB clip for state {state}"))?;
+            }
+            let mut capsules = Vec::with_capacity(config.hit_capsules.len());
+            for capsule in config.hit_capsules {
+                let joint = skin
+                    .joints()
+                    .position(|node| node.name() == Some(&capsule.joint))
+                    .ok_or_else(|| {
+                        format!("pet.toml references missing joint {}", capsule.joint)
+                    })?;
+                let bottom = Vec3::from(capsule.from);
+                let top = Vec3::from(capsule.to);
+                if !bottom.is_finite()
+                    || !top.is_finite()
+                    || !capsule.radius.is_finite()
+                    || capsule.radius <= 0.0
+                {
+                    return Err(
+                        format!("pet.toml has an invalid capsule on {}", capsule.joint).into(),
+                    );
+                }
+                capsules.push(Capsule {
+                    joint,
+                    bottom,
+                    top,
+                    radius: capsule.radius,
+                });
+            }
+            (
+                origin,
+                config.height_points,
+                config.walk_speed,
+                capsules,
+                Some(actions),
+            )
+        } else {
+            (
+                Vec3::new(bounds.center().x, bounds.min.y, bounds.center().z),
+                PET_HEIGHT,
+                DEFAULT_WALK_SPEED,
+                fit_capsules(&vertices, joint_count),
+                None,
+            )
+        };
+        let points_per_unit = height_points / height;
         let diameter = bounds.max - bounds.min;
         let shadow_half_width = diameter.x.max(diameter.z) * points_per_unit * 0.66;
         Ok(Self {
@@ -176,7 +289,11 @@ impl Asset {
                 },
                 origin,
                 points_per_unit,
+                height_points,
+                walk_speed,
+                matcap_fill,
                 shadow_half_width,
+                actions,
                 capsules,
             },
             vertices,
@@ -187,20 +304,39 @@ impl Asset {
 
 impl Pet {
     pub fn action(&self, name: &str, repeat: bool) -> Action {
-        Action {
-            clip: self
-                .rig
-                .clips
+        let clip = if let Some(actions) = self.actions {
+            STATES
                 .iter()
-                .position(|clip| clip.name == name)
-                .unwrap_or(0),
+                .position(|state| *state == name)
+                .map(|index| actions[index])
+        } else {
+            self.rig.clips.iter().position(|clip| clip.name == name)
+        };
+        Action {
+            clip: clip.unwrap_or(0),
             repeat,
         }
     }
 
+    pub fn demo_action(&self, step: usize) -> Action {
+        if let Some(actions) = self.actions {
+            let state = step % STATES.len();
+            Action {
+                clip: actions[state],
+                repeat: !matches!(STATES[state], "land" | "sit"),
+            }
+        } else {
+            let clip = step % self.rig.clips.len();
+            Action {
+                clip,
+                repeat: self.rig.clips[clip].name != "land",
+            }
+        }
+    }
+
     pub fn hits(&self, offset: Point, yaw: f32, palette: &[Mat4]) -> bool {
-        let offset =
-            Vec2::new(offset.x as f32, -offset.y as f32 + PET_HEIGHT * 0.5) / self.points_per_unit;
+        let offset = Vec2::new(offset.x as f32, -offset.y as f32 + self.height_points * 0.5)
+            / self.points_per_unit;
         let (sin, cos) = yaw.sin_cos();
         self.capsules.iter().any(|capsule| {
             let skin = palette[capsule.joint];
@@ -432,9 +568,12 @@ mod tests {
     use super::*;
     use crate::animation::Animator;
 
+    const PLACEHOLDER: &[u8] = include_bytes!("../assets/pets/placeholder/model.glb");
+
     #[test]
     fn generated_glb_uses_three_joints_and_plays_all_seven_actions() {
-        let pet = Asset::from_glb(PLACEHOLDER).unwrap().pet;
+        let pet = Asset::from_glb(PLACEHOLDER, None).unwrap().pet;
+        assert_eq!(pet.matcap_fill, 0.0);
         assert_eq!(pet.rig.joints.len(), 3);
         assert_eq!(pet.rig.clips.len(), 7);
         for name in ["idle", "walk", "climb", "fall", "land", "dangle", "sit"] {
@@ -459,7 +598,55 @@ mod tests {
 
     #[test]
     fn rejects_non_glb_data() {
-        assert!(Asset::from_glb(b"not a model").is_err());
-        assert!(Asset::from_glb(&PLACEHOLDER[..16]).is_err());
+        assert!(Asset::from_glb(b"not a model", None).is_err());
+        assert!(Asset::from_glb(&PLACEHOLDER[..16], None).is_err());
+    }
+
+    #[test]
+    fn bundled_naiwa_meets_asset_budget_and_plays_all_state_mappings() {
+        let bytes = include_bytes!("../assets/pets/naiwa/model.glb");
+        assert!(bytes.len() <= 1_500_000);
+        let Asset { pet, indices, .. } = Asset::load(None).unwrap();
+        assert!(indices.len() / 3 <= 12_000);
+        assert!((4..=MAX_JOINTS).contains(&pet.rig.joints.len()));
+        assert_eq!(pet.rig.clips.len(), STATES.len());
+        assert_eq!(pet.origin, Vec3::ZERO);
+        assert_ne!(pet.walk_speed, DEFAULT_WALK_SPEED);
+        assert!(pet.matcap_fill > 0.0);
+
+        for (index, state) in STATES.into_iter().enumerate() {
+            let action = pet.demo_action(index);
+            assert_eq!(pet.rig.clips[action.clip].name, state);
+            assert_eq!(pet.action(state, action.repeat).clip, action.clip);
+            let duration = f64::from(pet.rig.clips[action.clip].duration);
+            let mut animator = Animator::new(
+                &pet.rig,
+                Action {
+                    repeat: false,
+                    ..action
+                },
+            );
+            let start = *animator.sample(&pet.rig, 0.0);
+            let middle = *animator.sample(&pet.rig, duration * 0.37);
+            let end = *animator.sample(&pet.rig, duration);
+            assert!(middle.iter().all(Mat4::is_finite));
+            assert!(
+                start
+                    .iter()
+                    .zip(middle)
+                    .any(|(a, b)| !a.abs_diff_eq(b, 1e-4)),
+                "{state}"
+            );
+            if action.repeat {
+                assert!(
+                    start.iter().zip(end).all(|(a, b)| a.abs_diff_eq(b, 1e-4)),
+                    "{state}"
+                );
+            }
+            if state == "idle" {
+                assert!(pet.hits(Point::default(), 0.25, &start));
+                assert!(!pet.hits(Point::new(130.0, 0.0), 0.25, &start));
+            }
+        }
     }
 }

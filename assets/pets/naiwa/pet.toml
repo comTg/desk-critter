@@ -1,0 +1,104 @@
+height-points = 140.0
+walk-speed = 42.0
+matcap-fill = 0.32
+# Bind mesh coordinates in glTF axes (X right, Y up, +Z toward the face).
+foot-origin = [0.0, 0.0, 0.0]
+
+[animations]
+idle = "idle"
+walk = "walk"
+climb = "climb"
+fall = "fall"
+land = "land"
+dangle = "dangle"
+sit = "sit"
+
+[[hit-capsules]]
+joint = "hips"
+from = [0.0, 0.87, 0.0]
+to = [0.0, 1.03, 0.01]
+radius = 0.48
+
+[[hit-capsules]]
+joint = "spine"
+from = [0.0, 1.15, 0.01]
+to = [0.0, 1.47, 0.005]
+radius = 0.36
+
+[[hit-capsules]]
+joint = "head"
+from = [0.0, 1.73, 0.01]
+to = [0.0, 1.94, 0.085]
+radius = 0.23
+
+[[hit-capsules]]
+joint = "upper_arm.L"
+from = [0.37, 1.51, 0.015]
+to = [0.577, 1.29, 0.073]
+radius = 0.104
+
+[[hit-capsules]]
+joint = "upper_arm.R"
+from = [-0.37, 1.51, 0.015]
+to = [-0.577, 1.29, 0.073]
+radius = 0.104
+
+[[hit-capsules]]
+joint = "forearm.L"
+from = [0.577, 1.29, 0.073]
+to = [0.746, 1.071, 0.162]
+radius = 0.073
+
+[[hit-capsules]]
+joint = "forearm.R"
+from = [-0.577, 1.29, 0.073]
+to = [-0.746, 1.071, 0.162]
+radius = 0.073
+
+[[hit-capsules]]
+joint = "hand.L"
+from = [0.764, 1.036, 0.182]
+to = [0.826, 0.924, 0.224]
+radius = 0.065
+
+[[hit-capsules]]
+joint = "hand.R"
+from = [-0.764, 1.036, 0.182]
+to = [-0.826, 0.924, 0.224]
+radius = 0.065
+
+[[hit-capsules]]
+joint = "thigh.L"
+from = [0.255, 0.56, -0.035]
+to = [0.271, 0.35, -0.005]
+radius = 0.097
+
+[[hit-capsules]]
+joint = "thigh.R"
+from = [-0.255, 0.56, -0.035]
+to = [-0.271, 0.35, -0.005]
+radius = 0.097
+
+[[hit-capsules]]
+joint = "shin.L"
+from = [0.271, 0.346, -0.005]
+to = [0.298, 0.137, -0.037]
+radius = 0.071
+
+[[hit-capsules]]
+joint = "shin.R"
+from = [-0.271, 0.346, -0.005]
+to = [-0.298, 0.137, -0.037]
+radius = 0.071
+
+[[hit-capsules]]
+joint = "foot.L"
+from = [0.298, 0.063, -0.043]
+to = [0.298, 0.056, 0.243]
+radius = 0.059
+
+[[hit-capsules]]
+joint = "foot.R"
+from = [-0.298, 0.063, -0.043]
+to = [-0.298, 0.056, 0.243]
+radius = 0.059

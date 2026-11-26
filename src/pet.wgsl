@@ -4,6 +4,7 @@ struct Scene {
     yaw: vec2<f32>,
     shadow_extent_and_foot_offset: vec2<f32>,
     origin_and_scale: vec4<f32>,
+    matcap_fill: f32,
 }
 
 struct Skeleton {
@@ -65,7 +66,7 @@ fn pet_vertex(
 fn pet_fragment(in: PetVertex) -> @location(0) vec4<f32> {
     let normal = normalize(in.normal);
     let uv = normal.xy * vec2<f32>(0.48, -0.48) + vec2<f32>(0.5);
-    let lighting = textureSample(matcap, matcap_sampler, uv).r;
+    let lighting = mix(textureSample(matcap, matcap_sampler, uv).r, 1.0, scene.matcap_fill);
     let linear = in.color * lighting;
     let srgb = select(linear * 12.92, pow(linear, vec3<f32>(1.0 / 2.4)) * 1.055 - 0.055, linear > vec3<f32>(0.0031308));
     // MSAA resolves opaque samples with transparent black at the silhouette.

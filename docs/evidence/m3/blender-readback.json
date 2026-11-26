@@ -1,0 +1,132 @@
+{
+  "asset": "model.glb",
+  "blender": "4.5.2 LTS",
+  "vertices": 5891,
+  "triangles": 11710,
+  "skin_joints": 17,
+  "hands_probe_vertices": {
+    "hand.L": 100,
+    "hand.R": 91
+  },
+  "animations": [
+    {
+      "name": "climb",
+      "sampled_frames": 21,
+      "duration_s": 0.8333,
+      "finite": true,
+      "first_last_max_delta": 0.0,
+      "lowest_vertex_range": [
+        0.00818,
+        0.083
+      ],
+      "edge_stretch_p99": 2.628,
+      "max_edge_stretch": 9.789,
+      "distal_hand_torso_flags": {
+        "hand.L": 0,
+        "hand.R": 0
+      }
+    },
+    {
+      "name": "dangle",
+      "sampled_frames": 29,
+      "duration_s": 1.1667,
+      "finite": true,
+      "first_last_max_delta": 0.0,
+      "lowest_vertex_range": [
+        0.01377,
+        0.02673
+      ],
+      "edge_stretch_p99": 1.203,
+      "max_edge_stretch": 2.558,
+      "distal_hand_torso_flags": {
+        "hand.L": 0,
+        "hand.R": 0
+      }
+    },
+    {
+      "name": "fall",
+      "sampled_frames": 25,
+      "duration_s": 1.0,
+      "finite": true,
+      "first_last_max_delta": 0.0,
+      "lowest_vertex_range": [
+        0.06145,
+        0.09103
+      ],
+      "edge_stretch_p99": 1.622,
+      "max_edge_stretch": 6.224,
+      "distal_hand_torso_flags": {
+        "hand.L": 0,
+        "hand.R": 0
+      }
+    },
+    {
+      "name": "idle",
+      "sampled_frames": 37,
+      "duration_s": 1.5,
+      "finite": true,
+      "first_last_max_delta": 0.0,
+      "lowest_vertex_range": [
+        -0.0,
+        0.00633
+      ],
+      "edge_stretch_p99": 1.829,
+      "max_edge_stretch": 7.21,
+      "distal_hand_torso_flags": {
+        "hand.L": 0,
+        "hand.R": 0
+      }
+    },
+    {
+      "name": "land",
+      "sampled_frames": 11,
+      "duration_s": 0.4167,
+      "finite": true,
+      "first_last_max_delta": 0.0,
+      "lowest_vertex_range": [
+        -2e-05,
+        -0.0
+      ],
+      "edge_stretch_p99": 1.624,
+      "max_edge_stretch": 5.041,
+      "distal_hand_torso_flags": {
+        "hand.L": 0,
+        "hand.R": 0
+      }
+    },
+    {
+      "name": "sit",
+      "sampled_frames": 21,
+      "duration_s": 0.8333,
+      "finite": true,
+      "first_last_max_delta": 0.51433,
+      "lowest_vertex_range": [
+        -0.0,
+        0.01731
+      ],
+      "edge_stretch_p99": 2.213,
+      "max_edge_stretch": 7.445,
+      "distal_hand_torso_flags": {
+        "hand.L": 0,
+        "hand.R": 0
+      }
+    },
+    {
+      "name": "walk",
+      "sampled_frames": 19,
+      "duration_s": 0.75,
+      "finite": true,
+      "first_last_max_delta": 0.0,
+      "lowest_vertex_range": [
+        -0.00261,
+        -0.0
+      ],
+      "edge_stretch_p99": 1.528,
+      "max_edge_stretch": 4.405,
+      "distal_hand_torso_flags": {
+        "hand.L": 0,
+        "hand.R": 0
+      }
+    }
+  ]
+}

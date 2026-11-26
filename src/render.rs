@@ -1,6 +1,6 @@
 use crate::animation::MAX_JOINTS;
 use crate::model::{Asset, Pet, Vertex};
-use crate::motion::{PET_HEIGHT, Point};
+use crate::motion::Point;
 use bytemuck::{Pod, Zeroable};
 use glam::Mat4;
 use std::error::Error;
@@ -19,6 +19,8 @@ struct Scene {
     yaw: [f32; 2],
     shadow_extent_and_foot_offset: [f32; 2],
     origin_and_scale: [f32; 4],
+    matcap_fill: f32,
+    _padding: [f32; 3],
 }
 
 pub struct Viewport {
@@ -229,12 +231,14 @@ impl<'window> Renderer<'window> {
             yaw: [yaw.cos(), yaw.sin()],
             shadow_extent_and_foot_offset: [
                 pet.shadow_half_width * pet_scale,
-                PET_HEIGHT * 0.5 * pet_scale,
+                pet.height_points * 0.5 * pet_scale,
             ],
             origin_and_scale: pet
                 .origin
                 .extend(pet.points_per_unit * pet_scale)
                 .to_array(),
+            matcap_fill: pet.matcap_fill,
+            _padding: [0.0; 3],
         };
         let mut palette = [[0.0; 16]; MAX_JOINTS];
         for (dst, matrix) in palette.iter_mut().zip(matrices) {

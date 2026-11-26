@@ -1,0 +1,65 @@
+{
+  "method": "Blender 4.5.2 GLB reimport at 24 fps. Measure the largest absolute increase of an edge length over its bind-pose length.",
+  "bind_pose_edge_midpoint_region": {
+    "abs_x": [
+      0.28,
+      0.61
+    ],
+    "y": [
+      -0.3,
+      0.23
+    ],
+    "z": [
+      1.22,
+      1.65
+    ],
+    "minimum_edge_length": 0.003
+  },
+  "units": "Blender model units",
+  "before_asset_sha256": "d401a923fbe952879fb7a3080282b77791227b587543900985e42243c402e6d9",
+  "after_asset_sha256": "ea85d30a1cd4ddc1463fb1dfd3303a4542f1a26a78c5a813873591f2f6340c61",
+  "animations": [
+    {
+      "name": "climb",
+      "before": 0.20226,
+      "after": 0.10678,
+      "change_percent": -47.2
+    },
+    {
+      "name": "dangle",
+      "before": 0.01947,
+      "after": 0.01394,
+      "change_percent": -28.4
+    },
+    {
+      "name": "fall",
+      "before": 0.10504,
+      "after": 0.05841,
+      "change_percent": -44.4
+    },
+    {
+      "name": "idle",
+      "before": 0.11017,
+      "after": 0.07031,
+      "change_percent": -36.2
+    },
+    {
+      "name": "land",
+      "before": 0.06652,
+      "after": 0.04598,
+      "change_percent": -30.9
+    },
+    {
+      "name": "sit",
+      "before": 0.10991,
+      "after": 0.0747,
+      "change_percent": -32.0
+    },
+    {
+      "name": "walk",
+      "before": 0.04963,
+      "after": 0.03032,
+      "change_percent": -38.9
+    }
+  ]
+}

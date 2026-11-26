@@ -2,14 +2,14 @@ mod lifecycle;
 mod windows;
 
 use super::common::{
-    AppResult, Drag, EDGE_MARGIN, LIFECYCLE_PERIOD, Options, POINTER_PERIOD, PREVIEW_YAW,
-    Simulation, USAGE, advance, apply_command, centered_origin, demo_action, load_settings,
-    make_track, neighbor, pixels, render_center, screen_at, screen_clip, viewport_size,
+    AppResult, Drag, LIFECYCLE_PERIOD, Options, POINTER_PERIOD, PREVIEW_YAW, Simulation, USAGE,
+    advance, apply_command, centered_origin, demo_action, edge_margin, load_settings, make_track,
+    neighbor, pixels, render_center, screen_at, screen_clip, viewport_size,
 };
 use super::tray::{Command, Tray};
 use crate::animation::{Animator, MAX_JOINTS};
 use crate::behavior::{Input, State};
-use crate::model::{Asset, PLACEHOLDER, Pet};
+use crate::model::{Asset, Pet};
 use crate::motion::{Mode, Point, Track};
 use crate::render::{Renderer, Viewport};
 use crate::settings::{Activity, Settings};
@@ -424,8 +424,7 @@ struct Overlay {
 impl Overlay {
     fn new(options: &Options, view_state: ViewState, settings: Settings) -> AppResult<Self> {
         let mode = options.mode;
-        let external = options.model.as_ref().map(std::fs::read).transpose()?;
-        let asset = Asset::from_glb(external.as_deref().unwrap_or(PLACEHOLDER))?;
+        let asset = Asset::load(options.model.as_deref())?;
         let mtm = MainThreadMarker::new().ok_or("AppKit requires the main thread")?;
         let screen = NSScreen::screens(mtm)
             .firstObject()
@@ -440,7 +439,7 @@ impl Overlay {
         };
         let visible_rect = screens[active_screen];
         let mut simulation = matches!(mode, Mode::Pet | Mode::Desktop)
-            .then(|| Simulation::new(visible_rect, options));
+            .then(|| Simulation::new(visible_rect, options, &asset.pet));
         let size = settings.size.scale();
         if let Some(sim) = &mut simulation {
             sim.update_world(visible_rect, &[], size);
@@ -450,11 +449,11 @@ impl Overlay {
         let center = if matches!(mode, Mode::Walk(_)) {
             track.position(0.0)
         } else if let Some(sim) = &simulation {
-            render_center(sim.critter.feet, size)
+            render_center(sim.critter.feet, size, asset.pet.height_points)
         } else {
             track.center
         };
-        let viewport = viewport_size(mode, &track, size);
+        let viewport = viewport_size(mode, &track, size, asset.pet.height_points);
         let scale = NSScreen::screens(mtm)
             .objectAtIndex(active_screen)
             .backingScaleFactor();
@@ -770,7 +769,7 @@ impl Overlay {
         let rect = self.screens[index];
         let size = self.settings.size.scale();
         self.track = make_track(rect);
-        self.viewport = viewport_size(self.mode, &self.track, size);
+        self.viewport = viewport_size(self.mode, &self.track, size, self.pet.height_points);
         if let Some(sim) = &mut self.simulation {
             let grounded = sim.critter.support() == Some(GROUND);
             let windows = self
@@ -786,7 +785,7 @@ impl Overlay {
                 sim.critter
                     .relocate(&sim.world, feet.unwrap_or(sim.critter.feet), grounded);
             }
-            self.center = render_center(sim.critter.feet, size);
+            self.center = render_center(sim.critter.feet, size, self.pet.height_points);
             if sim.trace_enabled() {
                 println!(
                     "display={index} visible={rect:?} feet_bounds={:?}",
@@ -794,10 +793,9 @@ impl Overlay {
                 );
             }
         } else {
-            let inset = EDGE_MARGIN.x * size;
-            let inset_y = EDGE_MARGIN.y * size;
-            let dx = inset.min((rect.right - rect.left) * 0.5);
-            let dy = inset_y.min((rect.bottom - rect.top) * 0.5);
+            let margin = edge_margin(self.pet.height_points, size);
+            let dx = margin.x.min((rect.right - rect.left) * 0.5);
+            let dy = margin.y.min((rect.bottom - rect.top) * 0.5);
             self.center = Rect {
                 left: rect.left + dx,
                 right: rect.right - dx,
@@ -877,7 +875,7 @@ impl Overlay {
                 Input::Free
             };
             sim.advance(elapsed, input, activity, cursor.unwrap_or_default());
-            self.center = render_center(sim.critter.feet, size);
+            self.center = render_center(sim.critter.feet, size, self.pet.height_points);
             let target = sim.critter.facing * 0.68;
             let max_turn = (elapsed - self.pose_time).min(0.1) as f32 * 10.0;
             self.yaw += (target - self.yaw).clamp(-max_turn, max_turn);
@@ -988,7 +986,7 @@ impl Overlay {
             }
         }
         let size = self.settings.size.scale();
-        let margin = Point::new(EDGE_MARGIN.x * size, EDGE_MARGIN.y * size);
+        let margin = edge_margin(self.pet.height_points, size);
         let far_edge = self.viewport - margin;
         let reposition = local.x < margin.x
             || local.x > far_edge.x
@@ -1087,7 +1085,12 @@ impl Overlay {
                 sim.world.bounds.left
             };
             if (sim.critter.feet.x - edge).abs() < 0.01
-                && let Some(index) = neighbor(&self.screens, self.screen, direction)
+                && let Some(index) = neighbor(
+                    &self.screens,
+                    self.screen,
+                    direction,
+                    (f64::from(self.pet.height_points) + 8.0) * self.settings.size.scale(),
+                )
                 && cursor.is_none_or(|point| screen_at(&self.screens, point) == Some(index))
             {
                 let next = self.screens[index];

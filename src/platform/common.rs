@@ -1,7 +1,7 @@
 use crate::animation::Action;
 use crate::behavior::{self, Critter, Input};
 use crate::model::Pet;
-use crate::motion::{Mode, PET_HEIGHT, Point, Track, WINDOW_SIZE};
+use crate::motion::{Mode, Point, Track, WINDOW_SIZE};
 use crate::settings::Activity;
 use crate::settings::Settings;
 use crate::world::{Rect, SurfaceId, Window, World};
@@ -16,7 +16,6 @@ pub type AppResult<T> = Result<T, Box<dyn Error>>;
 pub const USAGE: &str = "Usage: desk-critter [--mode pet|desktop|60|200|800|idle|still|demo] [--seed INTEGER] [--trace] [--probe-windows] [--model PATH.glb] [--config PATH.toml] [--hide-after SECONDS] [--duration SECONDS]";
 pub const POINTER_PERIOD: Duration = Duration::from_nanos(1_000_000_000 / 30);
 pub const LIFECYCLE_PERIOD: Duration = Duration::from_millis(250);
-pub const EDGE_MARGIN: Point = Point::new(74.1, PET_HEIGHT as f64 * 0.5 + 18.0);
 pub const PREVIEW_YAW: f32 = 0.25;
 const DEMO_CLIP_SECONDS: f64 = 2.0;
 const THROW_SAMPLE_TIME: Duration = Duration::from_millis(115);
@@ -50,8 +49,8 @@ pub fn apply_command(
     Ok(next)
 }
 
-pub fn render_center(feet: Point, size: f64) -> Point {
-    feet - Point::new(0.0, f64::from(PET_HEIGHT) * 0.5 * size)
+pub fn render_center(feet: Point, size: f64, height: f32) -> Point {
+    feet - Point::new(0.0, f64::from(height) * 0.5 * size)
 }
 
 pub fn screen_at(screens: &[Rect], point: Point) -> Option<usize> {
@@ -68,7 +67,7 @@ pub fn screen_at(screens: &[Rect], point: Point) -> Option<usize> {
         .map(|(index, _)| index)
 }
 
-pub fn neighbor(screens: &[Rect], screen: usize, direction: f64) -> Option<usize> {
+pub fn neighbor(screens: &[Rect], screen: usize, direction: f64, clearance: f64) -> Option<usize> {
     let current = screens[screen];
     screens
         .iter()
@@ -82,8 +81,8 @@ pub fn neighbor(screens: &[Rect], screen: usize, direction: f64) -> Option<usize
             let overlap = rect.bottom.min(current.bottom) - rect.top.max(current.top);
             (index != screen
                 && (-1.0..=100.0).contains(&gap)
-                && overlap >= 148.0
-                && current.bottom >= rect.top + 148.0)
+                && overlap >= clearance
+                && current.bottom >= rect.top + clearance)
                 .then_some((index, gap, (rect.bottom - current.bottom).abs()))
         })
         .min_by(|a, b| a.1.total_cmp(&b.1).then(a.2.total_cmp(&b.2)))
@@ -190,20 +189,22 @@ pub struct Simulation {
     pub critter: Critter,
     pub elapsed: f64,
     pub state_since: f64,
+    height: f32,
     next_trace: f64,
     trace: bool,
 }
 
 impl Simulation {
-    pub fn new(screen: Rect, options: &Options) -> Self {
+    pub fn new(screen: Rect, options: &Options, pet: &Pet) -> Self {
         let seed = options.seed.unwrap_or_else(|| {
             SystemTime::now()
                 .duration_since(UNIX_EPOCH)
                 .unwrap_or_default()
                 .as_nanos() as u64
         });
-        let world = World::new(screen, &[]);
-        let critter = Critter::new(&world, seed);
+        let world = World::with_size(screen, &[], 1.0, pet.height_points);
+        let mut critter = Critter::new(&world, seed);
+        critter.walk_speed = pet.walk_speed;
         if options.trace {
             println!(
                 "seed={seed} visible={screen:?} feet_bounds={:?}",
@@ -217,6 +218,7 @@ impl Simulation {
             critter,
             elapsed: 0.0,
             state_since: 0.0,
+            height: pet.height_points,
             next_trace: 0.1,
             trace: options.trace,
         }
@@ -228,7 +230,7 @@ impl Simulation {
 
     pub fn update_world(&mut self, bounds: Rect, windows: &[Window], scale: f64) {
         self.screen = bounds;
-        self.world = World::with_size(bounds, windows, scale);
+        self.world = World::with_size(bounds, windows, scale, self.height);
     }
 
     pub fn advance(&mut self, elapsed: f64, input: Input, activity: Activity, cursor: Point) {
@@ -313,11 +315,7 @@ impl Drag {
 }
 
 pub fn demo_action(pet: &Pet, elapsed: f64) -> Action {
-    let clip = (elapsed / DEMO_CLIP_SECONDS) as usize % pet.rig.clips.len();
-    Action {
-        clip,
-        repeat: pet.rig.clips[clip].name != "land",
-    }
+    pet.demo_action((elapsed / DEMO_CLIP_SECONDS) as usize)
 }
 
 pub fn advance(deadline: Instant, period: Duration, now: Instant) -> Instant {
@@ -344,17 +342,20 @@ pub fn make_track(screen: Rect) -> Track {
     }
 }
 
-pub fn viewport_size(mode: Mode, track: &Track, scale: f64) -> Point {
-    let side = WINDOW_SIZE * scale;
+pub fn edge_margin(height: f32, scale: f64) -> Point {
+    Point::new(74.1 * scale, (f64::from(height) * 0.5 + 18.0) * scale)
+}
+
+pub fn viewport_size(mode: Mode, track: &Track, scale: f64, height: f32) -> Point {
+    let margin = edge_margin(height, scale);
+    let side = (WINDOW_SIZE * scale).max(2.0 * (margin.y + 6.0));
     if matches!(mode, Mode::Walk(_)) {
         // Cover the diagnostic path in one viewport except when a drag moves the center.
         Point::new(
-            (track.straight + 2.0 * (track.radius + EDGE_MARGIN.x * scale + 6.0))
+            (track.straight + 2.0 * (track.radius + margin.x + 6.0))
                 .ceil()
                 .max(side),
-            (2.0 * (track.radius + EDGE_MARGIN.y * scale + 6.0))
-                .ceil()
-                .max(side),
+            (2.0 * (track.radius + margin.y + 6.0)).ceil().max(side),
         )
     } else {
         Point::new(side, side)

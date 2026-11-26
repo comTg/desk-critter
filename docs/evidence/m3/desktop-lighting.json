@@ -1,0 +1,125 @@
+{
+  "measure": "8-bit Rec.709 luma computed from median sRGB channels at identical coordinates in compositor screenshots",
+  "regions": {
+    "throat": {
+      "pixels_xyxy": [
+        256,
+        150,
+        280,
+        183
+      ],
+      "baseline_dark": {
+        "median_srgb": [
+          171,
+          128,
+          51
+        ],
+        "luma": 131.6
+      },
+      "baseline_light": {
+        "median_srgb": [
+          171,
+          128,
+          51
+        ],
+        "luma": 131.6
+      },
+      "macos-final_dark": {
+        "median_srgb": [
+          206,
+          155,
+          63
+        ],
+        "luma": 159.2
+      },
+      "macos-final_light": {
+        "median_srgb": [
+          206,
+          155,
+          63
+        ],
+        "luma": 159.2
+      }
+    },
+    "belly": {
+      "pixels_xyxy": [
+        271,
+        270,
+        295,
+        297
+      ],
+      "baseline_dark": {
+        "median_srgb": [
+          163,
+          138,
+          98
+        ],
+        "luma": 140.4
+      },
+      "baseline_light": {
+        "median_srgb": [
+          163,
+          138,
+          98
+        ],
+        "luma": 140.4
+      },
+      "macos-final_dark": {
+        "median_srgb": [
+          206,
+          175,
+          125
+        ],
+        "luma": 178.0
+      },
+      "macos-final_light": {
+        "median_srgb": [
+          206,
+          175,
+          125
+        ],
+        "luma": 178.0
+      }
+    },
+    "backdrop": {
+      "pixels_xyxy": [
+        80,
+        100,
+        110,
+        130
+      ],
+      "baseline_dark": {
+        "median_srgb": [
+          21,
+          24,
+          30
+        ],
+        "luma": 23.8
+      },
+      "baseline_light": {
+        "median_srgb": [
+          240,
+          242,
+          247
+        ],
+        "luma": 241.9
+      },
+      "macos-final_dark": {
+        "median_srgb": [
+          21,
+          24,
+          30
+        ],
+        "luma": 23.8
+      },
+      "macos-final_light": {
+        "median_srgb": [
+          240,
+          242,
+          247
+        ],
+        "luma": 241.9
+      }
+    }
+  }
+}

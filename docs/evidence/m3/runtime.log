@@ -1,0 +1,35 @@
+macOS 15.7.3 arm64, release, --mode demo --duration 19
+binary_bytes=4352656
+38a5fd250f4e8b45787b59cf3a3e1fb5017afc3d1b245134411db4a4b49d4d3c  desk-critter
+animation=idle elapsed=0.044
+animation=walk elapsed=2.002
+animation=climb elapsed=4.003
+animation=fall elapsed=6.004
+animation=land elapsed=8.005
+animation=dangle elapsed=10.010
+animation=sit elapsed=12.008
+animation=idle elapsed=14.011
+animation=walk elapsed=16.003
+animation=climb elapsed=18.022
+finished frames=1093 pointer_polls=558 hidden=false window_polls=0 fast_polls=0
+capture=ScreenCaptureKit duration_seconds=15.666 frames=842 identified_frames=842
+default_launch=10s seed=42 GPU_frames=516 walk_samples=69 median_walk_speed_logical_points_per_second=42.00
+external_unconfigured_placeholder_demo=178 GPU_frames
+
+Windows 10 22H2 x86_64, release, --mode demo --duration 16
+binary_bytes=5181952
+session=1
+sha256=974D104CBE7C84FA707B0349CC2DA2EE87BE3F2A1C106CFA53A8D241C1661636
+exit=0
+animation=idle elapsed=0.015
+animation=walk elapsed=2.001
+animation=climb elapsed=4.000
+animation=fall elapsed=6.000
+animation=land elapsed=8.001
+animation=dangle elapsed=10.000
+animation=sit elapsed=12.001
+animation=idle elapsed=14.000
+finished frames=944 pointer_polls=480 hidden=false window_polls=0
+finished frames=944 pointer_polls=480 hidden=false window_polls=0
+done
+temporary_interactive_task_present=false
