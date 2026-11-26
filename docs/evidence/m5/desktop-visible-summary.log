@@ -1,0 +1,21 @@
+samples=5572 start=0.000 end=619.933 outside=0 max_gap=1.088
+x=108.00..1983.00 y=173.00..1152.00
+entries={'idle': 124, 'walk': 104, 'sit': 20, 'climb': 12, 'fall': 12, 'land': 12}
+longest={'idle': 2.582, 'walk': 3.368, 'sit': 8.301, 'climb': 8.157, 'fall': 2.168, 'land': 0.601}
+finished frames=23605 pointer_polls=18313 hidden=false window_polls=0 fast_polls=0
+
+Independent narrow crops of the actual display and standalone WindowServer bitmaps.
+t=1.795 state=held feet=109.00,523.00
+pid=44681 id=29727 rect=-51.0,339.0,320.0,320.0
+
+t=0.853 state=held feet=1930.00,173.00
+pid=45929 id=29797 rect=1770.0,-57.0,320.0,320.0
+
+pid=45929 id=29797 rect=1770.0,-57.0,320.0,320.0
+left: source=edge-compositor.png, desktop silhouette=(85, 385, 141, 522), mask_pixels=5871
+menu: source=top-compositor.png, desktop silhouette=(1904, 33, 1953, 172), mask_pixels=5940
+left-window: source=edge-window.png, desktop silhouette=(85, 385, 144, 522), mask_pixels=5921
+menu-window: source=top-window.png, desktop silhouette=(1900, 34, 1953, 172), mask_pixels=5986
+
+The app-filtered full-display video was unusable for whole-run silhouette bounds.
+Filtered-frame stream last complete CSV timestamp: 530.10 s. The video container did not finalize. Only independent playable excerpts are retained.

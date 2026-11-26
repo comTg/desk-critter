@@ -1,0 +1,32 @@
+Unlocked desktop, M6 release ceccfaa738ed3d97d64fd9cee6dcab6edb083d686d4a85a9c133b9f2bc67a67b.
+throw: pickup: t=1.177 state=held feet=1045.50,1152.00 support=-
+throw: released: t=1.905 state=fall feet=1225.50,862.00 support=-
+throw: apex sample: t=2.305 state=fall feet=1334.68,780.66 support=-
+throw: landed: t=3.072 state=land feet=1543.54,1152.00 support=screen:Top
+move: t=3.806 state=idle feet=1045.50,958.00 support=29600:Top
+move: native window 807.0,958.0 -> 858.0,976.0, shift 51.0,18.0
+move: t=4.728 state=idle feet=1096.50,976.00 support=29600:Top
+move: finished frames=450 pointer_polls=331 hidden=false window_polls=173 fast_polls=142
+close: t=3.800 state=idle feet=1045.50,958.00 support=29802:Top
+close: AppKit window action
+close: t=3.882 state=fall feet=1045.50,958.15 support=- -> t=4.448 state=land feet=1045.50,1152.00 support=screen:Top
+close: WindowServer pid=46002 id=29803 rect=1219.0,857.0,275.0,270.0
+close: finished frames=302 pointer_polls=355 hidden=false window_polls=78 fast_polls=22
+minimize: t=3.796 state=idle feet=1045.50,958.00 support=29816:Top
+minimize: AppKit window action
+minimize: t=4.029 state=fall feet=887.50,960.65 support=- -> t=5.595 state=land feet=887.50,1152.00 support=screen:Top
+minimize: WindowServer pid=46098 id=29817 rect=1220.0,857.0,275.0,270.0
+minimize: finished frames=281 pointer_polls=331 hidden=false window_polls=77 fast_polls=27
+cover: t=3.808 state=idle feet=1045.50,958.00 support=29830:Top
+cover: t=4.492 state=fall feet=1045.50,958.67 support=- -> t=5.041 state=land feet=1045.50,1152.00 support=screen:Top
+cover: WindowServer pid=46403 id=29831 rect=930.0,857.0,275.0,270.0
+cover: WindowServer pid=46403 id=29830 rect=808.0,958.0,360.0,166.0
+cover: finished frames=314 pointer_polls=360 hidden=false window_polls=93 fast_polls=40
+
+60 Hz compositor readback, scope: CGEvent title-bar drag of A.
+Window reference moved by (51,18) logical points, rendered silhouette centroid by (48.52,16.60).
+The silhouette lagged the horizontal marker at 25%, 50% and 75% of displacement by 33.36, 50.04 and 33.36 ms.
+
+CPU probe final counters at 100 s, stationary visible app.
+finished frames=1 pointer_polls=2994 hidden=false window_polls=0 fast_polls=0
+finished frames=1 pointer_polls=2988 hidden=false window_polls=500 fast_polls=0

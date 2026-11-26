@@ -154,9 +154,17 @@ macOS 使用 Core Graphics 返回的前后顺序，根据靠前窗口裁剪遮�
 
 5 Hz 轮询增量为 0.258 个百分点，低于方案设定的 0.5 个百分点。[原始 CPU 采样](evidence/m6/poll-cpu.csv)
 
-### 待解锁复核
+### 解锁后实机复核
 
-首轮显示器熄屏后，Mac 一直停留在锁屏界面。M6 的窗口操作使用测试进程中的 AppKit 原生操作。解锁后仍需复核 M5 连续可见运行时的动作观感和抛掷手感，以及 M6 用鼠标拖动标题栏时的画面跟随。
+沿用同一 release SHA-256。用 `caffeinate -di` 保持显示器唤醒，执行 `--mode desktop --seed 42 --trace --duration 620`。进程正常退出，提交 23,605 帧。5,572 条脚点均在主屏可用范围内，轨迹包含 104 次行走、20 次坐下、12 次攀爬及其后的下落和落地。最长一次坐下约 8.3 秒。短片中可见行走、停顿和坐下交替。[完整坐标轨迹](evidence/m5/desktop-visible.csv) · [可见行为短片](evidence/m5/desktop-visible.mp4)
+
+将宠物拖到左侧和屏幕顶部，分别用 `screencapture -R` 读取主屏实际合成画面，并用 `screencapture -l` 对照同一宠物窗。主屏可用区域左边界在 x=43，顶部边界在 y=25。实际画面中两处轮廓分别从 x=85 和 y=33 开始，留出 42 和 8 点。筛选后的低分辨率长录屏在原生窗口部分出屏时出现轮廓坐标偏差，文件也未正常封尾。边缘结论依据独立合成截图和窗口位图，持续运行依据 release 轨迹与提交计数。[复核数据](evidence/m5/desktop-visible-summary.log) · [左侧画面](evidence/m5/visible-dock-edge.png) · [顶部画面](evidence/m5/visible-menu-edge.png)
+
+通过 Core Graphics 投递原生鼠标事件。M5 按住时模型跟随指针，松手后脚点从 `(1225.50, 862.00)` 出发，采样到最高约 `y=780.66`，在 `(1543.54, 1152.00)` 落地。离手后向前约 318 点、向上约 81 点。[抛掷录屏](evidence/m5/throw-visible.mp4)
+
+M6 拖动原生窗口 A 的标题栏，窗口移动 51×18 点，宠物脚点移动 51×18 点且保持附着。60 Hz 合成录屏中，用窗口内容边缘和模型轮廓质心对比，25%、50%、75% 水平位移处的画面延迟分别为 33、50、33 毫秒。再次用 AppKit 关闭、最小化 A，并用鼠标把 B 拉到 A 前方。三种情况下宠物均脱落并回到地面。[标题栏拖动录屏](evidence/m6/titlebar-follow.mp4) · [逐帧读数](evidence/m6/titlebar-follow.csv) · [遮挡录屏](evidence/m6/cover-visible.mp4) · [输入和窗口读回](evidence/m6/visible-input.log)
+
+解锁后用相同的 `top` 采样方法，关、开各跑 100 秒。两组可见静止宠物各提交 1 帧，开启组取得 500 次窗口轮询。单核 CPU 均值由 0.217% 升到 0.457%，增量为 0.240 个百分点。[可见状态原始 CPU 采样](evidence/m6/poll-cpu-visible.csv)
 
 ### 构建检查
 
