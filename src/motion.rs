@@ -1,9 +1,10 @@
 use std::f64::consts::PI;
 use std::ops::{Add, Sub};
-use std::time::Duration;
 
 pub const WINDOW_SIZE: f64 = 320.0;
 pub const PET_HEIGHT: f32 = 140.0;
+// A held pose is not redrawn; this rate only steps behavior.
+pub const HELD_RATE: u32 = 10;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Point {
@@ -51,13 +52,15 @@ pub enum Mode {
 }
 
 impl Mode {
-    pub fn frame_period(self, refresh_hz: u32, dragging: bool) -> Duration {
-        let limit = match (self, dragging) {
+    /// `moving` covers motion, dragging and cross-fades; `held` means the pose
+    /// has stopped changing, as after a finished sit.
+    pub fn frame_rate(self, refresh_hz: u32, moving: bool, held: bool) -> u32 {
+        let limit = match (self, moving) {
             (Self::Walk(_) | Self::Demo, _) | (_, true) => 60,
-            (Self::Pet | Self::Desktop | Self::Idle, false) => 30,
-            (Self::Still, false) => 10,
+            _ if held => HELD_RATE,
+            _ => 30,
         };
-        Duration::from_secs(1) / refresh_hz.min(limit).max(1)
+        refresh_hz.min(limit).max(1)
     }
 }
 
@@ -119,11 +122,23 @@ mod tests {
 
     #[test]
     fn frame_tiers_follow_refresh_and_prioritize_dragging() {
-        let hz = |frequency| Duration::from_secs(1) / frequency;
-        assert_eq!(Mode::Walk(200).frame_period(120, false), hz(60));
-        assert_eq!(Mode::Walk(200).frame_period(50, false), hz(50));
-        assert_eq!(Mode::Idle.frame_period(120, false), hz(30));
-        assert_eq!(Mode::Still.frame_period(60, false), hz(10));
-        assert_eq!(Mode::Still.frame_period(60, true), hz(60));
+        assert_eq!(Mode::Walk(200).frame_rate(120, false, false), 60);
+        assert_eq!(Mode::Walk(200).frame_rate(50, false, false), 50);
+        assert_eq!(Mode::Idle.frame_rate(120, false, false), 30);
+        assert_eq!(Mode::Still.frame_rate(60, false, true), 10);
+        assert_eq!(Mode::Still.frame_rate(60, true, true), 60);
+        assert_eq!(Mode::Demo.frame_rate(60, false, false), 60);
+    }
+
+    #[test]
+    fn sitting_down_animates_until_the_pose_is_held() {
+        // The sit clip plays in place at the animation tier.
+        assert_eq!(Mode::Pet.frame_rate(60, false, false), 30);
+        assert_eq!(Mode::Desktop.frame_rate(120, false, false), 30);
+        // Only the finished pose drops to the held tier.
+        assert_eq!(Mode::Pet.frame_rate(60, false, true), HELD_RATE);
+        // A fade or drag out of the held pose returns to the display rate.
+        assert_eq!(Mode::Pet.frame_rate(120, true, true), 60);
+        assert_eq!(Mode::Pet.frame_rate(24, false, false), 24);
     }
 }

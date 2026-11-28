@@ -1,0 +1,374 @@
+# Poller-stage builds with draw timing; probe_render came from a temporary renderer probe.
+
+## draw-pet: seed 42, 150 s, slow_draw threshold 12 ms
+seed=42 visible=Rect { left: 45.0, top: 25.0, right: 2048.0, bottom: 1152.0 } feet_bounds=Rect { left: 110.0, top: 173.0, right: 1983.0, bottom: 1152.0 }
+frame_gap t=0.154 gap_ms=56.5 budget_ms=33.3
+frame_gap t=12.249 gap_ms=33.2 budget_ms=16.7
+reposition t=13.215
+reposition t=21.905
+frame_gap t=22.939 gap_ms=26.1 budget_ms=16.7
+reposition t=23.957
+reposition t=28.327
+frame_gap t=28.917 gap_ms=71.5 budget_ms=16.7
+frame_gap t=28.944 gap_ms=33.8 budget_ms=16.7
+frame_gap t=28.994 gap_ms=26.2 budget_ms=16.7
+frame_gap t=29.069 gap_ms=36.4 budget_ms=16.7
+reposition t=30.362
+reposition t=32.414
+slow_draw t=32.414 ms=1001.7 reposition=true drawn=Ok(true)
+frame_gap t=33.418 gap_ms=1002.4 budget_ms=16.7
+reposition t=37.451
+reposition t=39.503
+frame_gap t=41.356 gap_ms=33.2 budget_ms=16.7
+reposition t=41.554
+reposition t=47.643
+frame_gap t=47.862 gap_ms=31.2 budget_ms=16.7
+frame_gap t=49.362 gap_ms=32.8 budget_ms=16.7
+reposition t=49.695
+frame_gap t=53.366 gap_ms=32.9 budget_ms=16.7
+reposition t=54.515
+slow_draw t=54.515 ms=1002.9 reposition=true drawn=Ok(true)
+frame_gap t=55.521 gap_ms=1003.5 budget_ms=16.7
+frame_gap t=55.549 gap_ms=28.6 budget_ms=16.7
+reposition t=57.468
+reposition t=59.503
+reposition t=61.571
+reposition t=61.788
+reposition t=62.322
+reposition t=62.855
+reposition t=63.389
+reposition t=63.923
+reposition t=64.457
+reposition t=64.991
+reposition t=65.524
+reposition t=66.058
+reposition t=66.592
+reposition t=67.142
+reposition t=67.676
+reposition t=68.393
+reposition t=68.527
+reposition t=68.627
+reposition t=68.727
+reposition t=68.810
+reposition t=68.894
+reposition t=68.960
+reposition t=69.027
+reposition t=69.094
+reposition t=69.161
+reposition t=69.211
+reposition t=74.031
+reposition t=76.150
+reposition t=76.367
+reposition t=76.900
+reposition t=77.434
+reposition t=77.968
+reposition t=78.502
+reposition t=79.035
+reposition t=79.569
+reposition t=80.103
+reposition t=80.637
+reposition t=81.171
+reposition t=81.721
+reposition t=82.255
+reposition t=82.972
+reposition t=83.105
+reposition t=83.206
+reposition t=83.306
+reposition t=83.389
+reposition t=83.472
+reposition t=83.539
+reposition t=83.606
+reposition t=83.673
+reposition t=83.739
+reposition t=83.789
+frame_gap t=92.828 gap_ms=98.1 budget_ms=33.3
+reposition t=97.651
+frame_gap t=99.311 gap_ms=88.1 budget_ms=33.3
+frame_gap t=105.720 gap_ms=195.0 budget_ms=100.0
+frame_gap t=107.348 gap_ms=30.6 budget_ms=16.7
+frame_gap t=107.448 gap_ms=99.5 budget_ms=16.7
+frame_gap t=107.930 gap_ms=64.5 budget_ms=16.7
+reposition t=108.747
+frame_gap t=109.448 gap_ms=25.1 budget_ms=16.7
+frame_gap t=109.668 gap_ms=34.9 budget_ms=16.7
+slow_draw t=109.668 ms=48.7 reposition=false drawn=Ok(true)
+frame_gap t=109.718 gap_ms=49.3 budget_ms=16.7
+frame_gap t=109.839 gap_ms=39.2 budget_ms=16.7
+frame_gap t=109.865 gap_ms=25.8 budget_ms=16.7
+reposition t=110.799
+frame_gap t=111.349 gap_ms=32.4 budget_ms=16.7
+reposition t=112.851
+frame_gap t=122.842 gap_ms=26.2 budget_ms=16.7
+frame_gap t=122.881 gap_ms=29.6 budget_ms=16.7
+frame_gap t=122.909 gap_ms=27.6 budget_ms=16.7
+frame_gap t=127.496 gap_ms=31.4 budget_ms=16.7
+reposition t=127.496
+frame_gap t=127.606 gap_ms=34.6 budget_ms=16.7
+frame_gap t=129.331 gap_ms=29.3 budget_ms=16.7
+reposition t=129.548
+slow_draw t=129.865 ms=45.1 reposition=false drawn=Ok(true)
+frame_gap t=129.912 gap_ms=45.2 budget_ms=16.7
+frame_gap t=130.386 gap_ms=29.7 budget_ms=16.7
+reposition t=133.901
+reposition t=137.684
+reposition t=139.802
+reposition t=140.019
+reposition t=140.553
+reposition t=141.087
+frame_gap t=141.204 gap_ms=34.5 budget_ms=16.7
+reposition t=141.620
+frame_gap t=141.687 gap_ms=25.4 budget_ms=16.7
+reposition t=142.021
+reposition t=142.171
+reposition t=142.288
+reposition t=142.388
+frame_gap t=145.073 gap_ms=29.7 budget_ms=16.7
+reposition t=146.624
+frame_gap t=147.911 gap_ms=32.8 budget_ms=16.7
+reposition t=148.676
+slow_draw t=148.676 ms=1004.6 reposition=true drawn=Ok(true)
+frame_gap t=149.684 gap_ms=1005.3 budget_ms=16.7
+frame_gap t=149.710 gap_ms=26.8 budget_ms=16.7
+finished frames=6615 pointer_polls=4400 hidden=false window_polls=1098 fast_polls=420 frame_gaps=40
+
+## draw2-pet: seed 7, 180 s, move/render split
+seed=7 visible=Rect { left: 45.0, top: 25.0, right: 2048.0, bottom: 1152.0 } feet_bounds=Rect { left: 110.0, top: 173.0, right: 1983.0, bottom: 1152.0 }
+frame_gap t=4.159 gap_ms=205.6 budget_ms=100.0
+frame_gap t=5.480 gap_ms=158.5 budget_ms=100.0
+reposition t=11.426
+frame_gap t=12.394 gap_ms=65.5 budget_ms=33.3
+reposition t=14.546
+slow_draw t=14.546 ms=1003.2 move_ms=0.3 render_ms=1002.6 reposition=true drawn=Ok(true)
+frame_gap t=15.551 gap_ms=1003.8 budget_ms=16.7
+frame_gap t=15.580 gap_ms=29.0 budget_ms=16.7
+reposition t=17.498
+reposition t=19.550
+frame_gap t=41.852 gap_ms=65.2 budget_ms=33.3
+frame_gap t=43.555 gap_ms=34.9 budget_ms=16.7
+reposition t=44.237
+slow_draw t=44.237 ms=1002.9 move_ms=0.6 render_ms=1002.0 reposition=true drawn=Ok(true)
+frame_gap t=45.242 gap_ms=1003.4 budget_ms=16.7
+frame_gap t=45.271 gap_ms=29.0 budget_ms=16.7
+reposition t=47.189
+reposition t=49.241
+reposition t=52.243
+reposition t=54.295
+reposition t=59.016
+reposition t=62.919
+reposition t=64.971
+reposition t=67.039
+reposition t=70.909
+reposition t=72.960
+reposition t=83.769
+reposition t=92.443
+reposition t=96.380
+reposition t=98.448
+reposition t=102.935
+reposition t=110.174
+reposition t=112.226
+reposition t=115.762
+reposition t=117.814
+reposition t=128.373
+reposition t=130.425
+reposition t=135.712
+reposition t=137.764
+reposition t=139.816
+reposition t=149.240
+reposition t=177.530
+reposition t=179.582
+finished frames=6874 pointer_polls=5335 hidden=false window_polls=900 fast_polls=0 frame_gaps=9
+
+## draw3-pet: seed 7, 180 s, renderer acquire/encode/submit/present split
+seed=7 visible=Rect { left: 45.0, top: 25.0, right: 2048.0, bottom: 1152.0 } feet_bounds=Rect { left: 110.0, top: 173.0, right: 1983.0, bottom: 1152.0 }
+frame_gap t=10.345 gap_ms=33.1 budget_ms=16.7
+frame_gap t=10.462 gap_ms=32.7 budget_ms=16.7
+reposition t=11.261
+frame_gap t=12.228 gap_ms=65.4 budget_ms=33.3
+reposition t=14.380
+reposition t=16.432
+frame_gap t=17.026 gap_ms=33.7 budget_ms=16.7
+reposition t=18.500
+reposition t=27.557
+reposition t=27.691
+reposition t=27.724
+reposition t=27.758
+reposition t=27.824
+reposition t=28.141
+reposition t=39.167
+reposition t=42.670
+frame_gap t=44.706 gap_ms=32.9 budget_ms=16.7
+reposition t=44.722
+frame_gap t=45.090 gap_ms=33.2 budget_ms=16.7
+frame_gap t=46.274 gap_ms=33.6 budget_ms=16.7
+reposition t=46.773
+frame_gap t=47.857 gap_ms=64.9 budget_ms=33.3
+frame_gap t=48.943 gap_ms=33.3 budget_ms=16.7
+reposition t=49.776
+probe_render acquire_ms=1002 encode_ms=0 submit_ms=0 present_ms=0
+slow_draw t=49.776 ms=1003.7 move_ms=0.4 render_ms=1002.9 reposition=true drawn=Ok(true)
+frame_gap t=50.782 gap_ms=1004.5 budget_ms=16.7
+frame_gap t=50.810 gap_ms=27.8 budget_ms=16.7
+reposition t=55.347
+reposition t=57.382
+reposition t=59.434
+reposition t=60.118
+reposition t=60.651
+reposition t=61.185
+reposition t=61.719
+reposition t=62.253
+reposition t=62.786
+reposition t=63.320
+reposition t=63.854
+reposition t=64.388
+reposition t=64.921
+reposition t=65.455
+reposition t=65.989
+reposition t=66.523
+reposition t=67.290
+reposition t=67.424
+reposition t=67.524
+reposition t=67.624
+reposition t=67.707
+reposition t=67.791
+reposition t=67.857
+reposition t=67.924
+reposition t=67.991
+reposition t=68.057
+reposition t=68.107
+reposition t=74.763
+reposition t=76.815
+reposition t=77.632
+reposition t=78.166
+reposition t=78.699
+reposition t=79.233
+reposition t=79.767
+reposition t=80.301
+reposition t=80.835
+reposition t=81.368
+reposition t=81.902
+reposition t=82.436
+reposition t=82.970
+reposition t=83.503
+reposition t=84.037
+reposition t=84.804
+reposition t=84.938
+reposition t=85.038
+reposition t=85.138
+reposition t=85.222
+reposition t=85.305
+reposition t=85.372
+reposition t=85.438
+reposition t=85.505
+reposition t=85.572
+reposition t=85.622
+reposition t=90.776
+reposition t=91.160
+reposition t=91.377
+reposition t=91.910
+reposition t=92.444
+reposition t=92.978
+reposition t=93.512
+reposition t=94.046
+reposition t=94.579
+reposition t=95.113
+reposition t=95.647
+reposition t=96.181
+reposition t=96.731
+reposition t=97.265
+reposition t=97.982
+reposition t=98.116
+reposition t=98.216
+reposition t=98.316
+reposition t=98.399
+reposition t=98.483
+reposition t=98.549
+reposition t=98.616
+reposition t=98.683
+reposition t=98.749
+reposition t=98.799
+reposition t=102.819
+reposition t=103.153
+reposition t=105.742
+frame_gap t=105.809 gap_ms=27.2 budget_ms=16.7
+reposition t=106.276
+reposition t=106.810
+reposition t=107.344
+frame_gap t=107.844 gap_ms=26.2 budget_ms=16.7
+reposition t=107.878
+probe_render acquire_ms=1003 encode_ms=0 submit_ms=0 present_ms=0
+slow_draw t=107.878 ms=1005.6 move_ms=0.3 render_ms=1004.9 reposition=true drawn=Ok(true)
+frame_gap t=108.885 gap_ms=1006.2 budget_ms=16.7
+frame_gap t=108.912 gap_ms=26.4 budget_ms=16.7
+reposition t=109.329
+reposition t=109.862
+reposition t=110.396
+reposition t=110.947
+reposition t=111.480
+reposition t=112.014
+reposition t=112.548
+reposition t=113.082
+reposition t=113.832
+reposition t=113.966
+reposition t=114.066
+reposition t=114.166
+reposition t=114.249
+reposition t=114.333
+reposition t=114.400
+reposition t=114.466
+reposition t=114.533
+reposition t=114.600
+reposition t=114.650
+reposition t=118.703
+reposition t=134.416
+frame_gap t=134.868 gap_ms=29.5 budget_ms=16.7
+frame_gap t=135.867 gap_ms=28.1 budget_ms=16.7
+frame_gap t=135.921 gap_ms=32.2 budget_ms=16.7
+reposition t=136.468
+reposition t=138.519
+frame_gap t=138.853 gap_ms=27.7 budget_ms=16.7
+frame_gap t=139.038 gap_ms=31.3 budget_ms=16.7
+frame_gap t=139.203 gap_ms=65.2 budget_ms=33.3
+reposition t=150.596
+frame_gap t=151.868 gap_ms=34.9 budget_ms=16.7
+frame_gap t=151.897 gap_ms=28.9 budget_ms=16.7
+reposition t=152.664
+frame_gap t=157.001 gap_ms=26.1 budget_ms=16.7
+reposition t=157.285
+frame_gap t=158.853 gap_ms=26.1 budget_ms=16.7
+reposition t=159.353
+frame_gap t=159.860 gap_ms=37.2 budget_ms=16.7
+frame_gap t=159.887 gap_ms=27.1 budget_ms=16.7
+reposition t=160.121
+reposition t=160.654
+reposition t=161.188
+reposition t=161.722
+probe_render acquire_ms=45 encode_ms=0 submit_ms=0 present_ms=0
+slow_draw t=161.972 ms=46.2 move_ms=0.0 render_ms=46.2 reposition=false drawn=Ok(true)
+frame_gap t=162.018 gap_ms=46.3 budget_ms=16.7
+reposition t=162.256
+reposition t=162.789
+reposition t=163.323
+reposition t=163.857
+frame_gap t=164.074 gap_ms=26.9 budget_ms=16.7
+reposition t=164.391
+probe_render acquire_ms=999 encode_ms=0 submit_ms=0 present_ms=0
+slow_draw t=164.391 ms=1000.9 move_ms=0.3 render_ms=1000.2 reposition=true drawn=Ok(true)
+frame_gap t=165.396 gap_ms=1001.5 budget_ms=16.7
+reposition t=165.825
+reposition t=166.359
+reposition t=166.893
+reposition t=167.427
+reposition t=168.211
+reposition t=168.344
+reposition t=168.444
+reposition t=168.544
+reposition t=168.628
+reposition t=168.711
+reposition t=168.778
+reposition t=168.844
+reposition t=168.911
+reposition t=168.978
+reposition t=169.028
+reposition t=173.482
+reposition t=179.186
+finished frames=7859 pointer_polls=5308 hidden=false window_polls=1054 fast_polls=185 frame_gaps=30

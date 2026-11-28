@@ -38,13 +38,20 @@ pub fn fullscreen(mtm: MainThreadMarker) -> bool {
         )
 }
 
+pub fn frontmost_pid() -> Option<i64> {
+    NSWorkspace::sharedWorkspace()
+        .frontmostApplication()
+        .map(|app| i64::from(app.processIdentifier()))
+}
+
+/// Queries WindowServer on the calling thread; only for moments before or outside motion.
 pub fn fullscreen_geometry(mtm: MainThreadMarker) -> bool {
-    let Some(app) = NSWorkspace::sharedWorkspace().frontmostApplication() else {
-        return false;
-    };
-    let Some(window) = super::windows::front_window(i64::from(app.processIdentifier())) else {
-        return false;
-    };
+    frontmost_pid()
+        .and_then(super::windows::front_window)
+        .is_some_and(|window| covers_display(mtm, window.rect))
+}
+
+pub fn covers_display(mtm: MainThreadMarker, rect: Rect) -> bool {
     let screens = NSScreen::screens(mtm);
     let Some(main) = screens.firstObject() else {
         return false;
@@ -52,7 +59,6 @@ pub fn fullscreen_geometry(mtm: MainThreadMarker) -> bool {
     let main_top = main.frame().max().y;
     screens.iter().any(|screen| {
         let frame = screen.frame();
-        let rect = window.rect;
         (rect.left - frame.min().x).abs() <= 2.0
             && (rect.top - (main_top - frame.max().y)).abs() <= 2.0
             && (rect.right - frame.max().x).abs() <= 2.0

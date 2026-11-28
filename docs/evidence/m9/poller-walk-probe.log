@@ -1,0 +1,162 @@
+backend=Metal adapter=Apple M2 type=IntegratedGpu
+screen_capture_allowed=false foreign_windows=26
+window_id=20818 rect=Rect { left: 44.0, top: 25.0, right: 2048.0, bottom: 1152.0 }
+window_id=257 rect=Rect { left: 2048.0, top: 25.0, right: 4096.0, bottom: 1152.0 }
+window_id=26134 rect=Rect { left: 2285.0, top: 228.0, right: 3461.0, bottom: 1085.0 }
+window_id=28029 rect=Rect { left: 85.0, top: 438.0, right: 1005.0, bottom: 874.0 }
+window_id=31532 rect=Rect { left: 148.0, top: 542.0, right: 1068.0, bottom: 978.0 }
+window_id=27629 rect=Rect { left: 246.0, top: 681.0, right: 1166.0, bottom: 1117.0 }
+window_id=30385 rect=Rect { left: 2281.0, top: 127.0, right: 3920.0, bottom: 1089.0 }
+window_id=22514 rect=Rect { left: 2548.0, top: 248.0, right: 3469.0, bottom: 928.0 }
+window_id=10800 rect=Rect { left: 2165.0, top: 188.0, right: 3561.0, bottom: 940.0 }
+window_id=31122 rect=Rect { left: 2702.0, top: 81.0, right: 3442.0, bottom: 1095.0 }
+window_id=10001 rect=Rect { left: 2574.0, top: 251.0, right: 3839.0, bottom: 1013.0 }
+window_id=1022 rect=Rect { left: 45.0, top: 25.0, right: 2048.0, bottom: 1152.0 }
+window_id=16930 rect=Rect { left: 283.0, top: 285.0, right: 1453.0, bottom: 1005.0 }
+window_id=30059 rect=Rect { left: 513.0, top: 109.0, right: 1013.0, bottom: 1075.0 }
+window_id=28042 rect=Rect { left: 195.0, top: 116.0, right: 1395.0, bottom: 1104.0 }
+window_id=27532 rect=Rect { left: 503.0, top: 194.0, right: 1683.0, bottom: 914.0 }
+window_id=27513 rect=Rect { left: 216.0, top: 407.0, right: 1556.0, bottom: 878.0 }
+window_id=26784 rect=Rect { left: 2170.0, top: 192.0, right: 3521.0, bottom: 1068.0 }
+window_id=528 rect=Rect { left: 642.0, top: 98.0, right: 1070.0, bottom: 1051.0 }
+window_id=25942 rect=Rect { left: 903.0, top: 116.0, right: 1648.0, bottom: 582.0 }
+window_id=25934 rect=Rect { left: 298.0, top: 115.0, right: 1233.0, bottom: 851.0 }
+window_id=25681 rect=Rect { left: 376.0, top: 147.0, right: 706.0, bottom: 880.0 }
+window_id=9996 rect=Rect { left: 829.0, top: 230.0, right: 1984.0, bottom: 1045.0 }
+window_id=9995 rect=Rect { left: 727.0, top: 208.0, right: 1882.0, bottom: 1023.0 }
+window_id=995 rect=Rect { left: 399.0, top: 176.0, right: 1649.0, bottom: 976.0 }
+window_id=158 rect=Rect { left: 399.0, top: 217.0, right: 1619.0, bottom: 937.0 }
+frame_gap t=0.088 gap_ms=29.9 budget_ms=16.7
+window_query ms=4.1
+window_query ms=5.5
+window_query ms=10.2
+window_query ms=5.8
+window_query ms=9.8
+window_query ms=9.1
+window_query ms=7.8
+window_query ms=11.8
+window_query ms=6.0
+window_query ms=4.3
+window_query ms=9.8
+window_query ms=8.3
+window_query ms=5.2
+window_query ms=9.9
+window_query ms=4.5
+window_query ms=9.2
+frame_gap t=4.376 gap_ms=32.7 budget_ms=16.7
+window_query ms=4.1
+window_query ms=7.9
+window_query ms=8.2
+window_query ms=10.8
+window_query ms=9.9
+window_query ms=6.8
+window_query ms=10.6
+window_query ms=7.4
+window_query ms=9.2
+window_query ms=8.0
+window_query ms=10.0
+frame_gap t=9.758 gap_ms=42.7 budget_ms=16.7
+window_query ms=6.3
+frame_gap t=10.530 gap_ms=25.3 budget_ms=16.7
+frame_gap t=14.099 gap_ms=28.6 budget_ms=16.7
+window_query ms=4.6
+frame_gap t=14.451 gap_ms=33.3 budget_ms=16.7
+window_query ms=4.7
+frame_gap t=16.953 gap_ms=32.7 budget_ms=16.7
+frame_gap t=17.786 gap_ms=29.7 budget_ms=16.7
+window_query ms=4.2
+window_query ms=7.3
+window_query ms=14.5
+frame_gap t=19.472 gap_ms=32.8 budget_ms=16.7
+window_query ms=5.2
+window_query ms=6.4
+window_query ms=6.2
+window_query ms=8.3
+window_query ms=6.4
+window_query ms=5.3
+window_query ms=6.7
+window_query ms=9.3
+window_query ms=5.5
+window_query ms=4.1
+window_query ms=5.7
+window_query ms=6.3
+window_query ms=6.1
+window_query ms=7.6
+window_query ms=5.3
+window_query ms=5.4
+window_query ms=8.8
+window_query ms=8.4
+window_query ms=5.4
+window_query ms=7.5
+window_query ms=7.8
+window_query ms=9.8
+window_query ms=14.6
+window_query ms=20.0
+frame_gap t=26.478 gap_ms=32.5 budget_ms=16.7
+window_query ms=8.5
+frame_gap t=28.918 gap_ms=34.8 budget_ms=16.7
+frame_gap t=28.945 gap_ms=27.0 budget_ms=16.7
+window_query ms=9.9
+frame_gap t=34.551 gap_ms=32.9 budget_ms=16.7
+window_query ms=4.5
+frame_gap t=37.053 gap_ms=29.8 budget_ms=16.7
+window_query ms=57.9
+window_query ms=11.6
+frame_gap t=39.716 gap_ms=43.6 budget_ms=16.7
+window_query ms=8.2
+window_query ms=4.1
+window_query ms=10.9
+window_query ms=5.9
+window_query ms=10.0
+window_query ms=19.2
+frame_gap t=42.074 gap_ms=33.2 budget_ms=16.7
+window_query ms=6.2
+frame_gap t=44.324 gap_ms=28.9 budget_ms=16.7
+frame_gap t=44.941 gap_ms=25.8 budget_ms=16.7
+window_query ms=5.5
+window_query ms=12.1
+window_query ms=9.3
+window_query ms=7.8
+window_query ms=9.7
+frame_gap t=49.630 gap_ms=32.6 budget_ms=16.7
+window_query ms=8.8
+window_query ms=8.6
+frame_gap t=52.132 gap_ms=32.6 budget_ms=16.7
+frame_gap t=53.756 gap_ms=38.7 budget_ms=16.7
+frame_gap t=53.782 gap_ms=26.2 budget_ms=16.7
+window_query ms=4.2
+window_query ms=14.7
+window_query ms=5.1
+window_query ms=5.2
+window_query ms=5.8
+window_query ms=4.4
+window_query ms=6.5
+window_query ms=8.5
+window_query ms=5.4
+window_query ms=6.1
+window_query ms=6.1
+window_query ms=5.6
+window_query ms=5.3
+window_query ms=7.0
+window_query ms=10.8
+window_query ms=5.7
+window_query ms=8.7
+window_query ms=7.4
+window_query ms=6.6
+frame_gap t=64.692 gap_ms=32.7 budget_ms=16.7
+window_query ms=6.1
+window_query ms=8.9
+window_query ms=6.9
+window_query ms=5.9
+window_query ms=7.3
+window_query ms=8.4
+window_query ms=11.2
+frame_gap t=67.197 gap_ms=35.1 budget_ms=16.7
+window_query ms=8.2
+window_query ms=4.8
+window_query ms=6.5
+window_query ms=7.9
+window_query ms=6.6
+window_query ms=7.4
+frame_gap t=69.713 gap_ms=32.6 budget_ms=16.7
+finished frames=4169 pointer_polls=2099 hidden=false window_polls=350 fast_polls=0 frame_gaps=25

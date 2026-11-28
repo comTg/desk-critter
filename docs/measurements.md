@@ -277,3 +277,61 @@ Windows 测试屏为 2560×1440，DPI 为 144。以约 60 Hz 从桌面合成画�
 macOS 持续走动高于 5% 目标 1.15 个百分点，在 10% 上限内。移动组提交了 4,912 帧，采样时的物理内存为 32.57–33.10 MB。Windows 移动组提交了 4,247 帧，专用工作集峰值为 53.03 MB。[macOS CPU 样本](evidence/m8/macos-cpu.csv) · [macOS 测 CPU 时的内存](evidence/m8/macos-cpu-footprint.csv) · [Windows CPU 和内存样本](evidence/m8/windows-cpu.csv) · [CPU 测试日志](evidence/m8/cpu-summary.log)
 
 macOS 通过 `cargo fmt --check`、`cargo clippy --locked --all-targets -- -D warnings`、`cargo test --locked`（20 项）和 `cargo build --release --locked`。Windows 通过同锁文件的 x86_64 GNU release 交叉构建和 `cargo clippy --locked --target x86_64-pc-windows-gnu --all-targets -- -D warnings`。鼠标手感和动作观感仍留给使用者体验。本轮合成和点击结果见上述实机证据。
+
+## M9 macOS 流畅度修复
+
+2026-11-25 在同一台 Apple M2 Mac mini、macOS 15.7.3（24G419）、Rust 1.95.0 上测量，均为 release 构建、默认中号、空设置文件。测试期间已安装的 Desk Critter 一直在运行，系统负载均值 4.6–20.7，内存有换页。改前改后在同一条件下轮流跑，下文只做相对比较。本会话没有录屏权限，以下都是进程内计时，不是合成画面。每组命令都是 `desk-critter --config <空文件> --trace --duration <秒> <场景参数>`，`pet` 场景另加 `--mode pet --seed <种子>`。
+
+`frame_gap` 记录主线程两次出帧间隔超过当前档位周期 1.5 倍的情况。从 30 帧档切到 60 帧档的第一帧仍按 30 帧节奏到来，也会计入。`window_query` 记录单次超过 4 ms 的窗口查询。四个阶段：
+
+- **改前**：只加计数。
+- **轮询后台化**：窗口查询移到后台线程，帧率档位纯函数化，30 帧档改由显示链接驱动。
+- **调换顺序**：在上一阶段基础上，挪窗帧先渲染再移窗。
+- **最终**：图层始终经事务上屏。
+
+### 窗口查询耗时
+
+独立进程按宠物相同的参数调用 300 次。当时屏幕上有 93 个窗口，单次耗时 p50 3.30 ms、p90 8.72 ms、p99 26.88 ms、最长 81.14 ms，300 次里有 40 次超过 8 ms。前台应用和光标位置的查询在 1 ms 以内。`currentSystemPresentationOptions` 的 p50 为 0.35 ms，最长 14.75 ms。它每 250 ms 在主线程调用一次，本次未改动。[脚本与读数](evidence/m9/window-query.log)
+
+### 主线程轮询
+
+| 场景（70 秒） | 改前 | 轮询后台化 | 调换顺序 | 最终 |
+| --- | ---: | ---: | ---: | ---: |
+| `--mode 200 --probe-windows` 的 `frame_gaps` | 159 | 25 | 17 | 29 |
+| `--mode 200`（不轮询）的 `frame_gaps` | 53 | 46 | — | — |
+
+改前，159 次超标里有 126 次紧跟在一次慢查询之后，查询 p50 为 7.6 ms。改后，有轮询时的超标次数已经落到不轮询的对照组以下，剩余超标是这台机器在当时负载下的底噪。改后慢查询都发生在后台线程。后台线程直接打印，日志里两类记录的相邻关系已经不代表因果。
+
+### 帧率档位
+
+单测覆盖了移动、拖动、淡化、坐下过程、坐下冻结和诊断模式。`sit` 片段长 0.83 秒。改前淡化 0.2 秒后就降到 10 帧，坐下动作只画约 6 帧；改后坐下过程按 30 帧，片段播完、画面冻结后才降到 10 帧。`--mode idle` 改由 30 Hz 显示链接驱动，70 秒内的 `frame_gaps` 改前改后都是 1 次。
+
+### 挪窗帧阻塞约 1 秒
+
+轮询后台化之后，`pet` 模式里仍有约 1 秒的出帧空档。分段计时显示，这些空档都发生在挪窗帧：挪窗本身不到 1 ms，取缓冲约 1,000 ms，之后照常画完。wgpu 已关闭 `nextDrawable` 超时，所以这段时间是上一张已上屏缓冲被系统扣住。原做法只在挪窗帧把 `presentsWithTransaction` 切为开。
+
+| 阶段 | 运行 | 挪窗次数 | 超过 500 ms 的绘制 |
+| --- | --- | ---: | ---: |
+| 轮询后台化（加绘制计时） | 3 次，150–180 秒 | 267 | 8 |
+| 调换顺序 | seed 42 120 秒，seed 7 180 秒 | 76 | 5 |
+| 最终 | seed 7、seed 11 各 240 秒 | 193 | 0 |
+
+最终版的挪窗帧最慢 66 ms。seed 11 在第 6.5 秒有一次 550.8 ms 的出帧空档，那一帧不是挪窗帧，绘制不到 40 ms，原因未定位。[逐阶段 trace](evidence/m9/trace-summary.log) · [挪窗分段计时](evidence/m9/reposition-diagnostics.log) · [最终 seed 7](evidence/m9/final-pet7.log) · [最终 seed 11](evidence/m9/final-pet11.log)
+
+### CPU 与体积
+
+`top -l 61 -s 1 -pid <pid> -stats pid,command,cpu`，预热 5 秒，丢弃首条。高负载下 `top` 两次采样常超过 1 秒，进程按时退出时少于 60 条。
+
+| 单核 CPU（样本数） | 改前 | 轮询后台化 | 调换顺序 | 最终 |
+| --- | ---: | ---: | ---: | ---: |
+| `--mode 200 --probe-windows` | 5.80%（48） | 5.64%（49） | 6.97%（48） | 6.45%（47） |
+| `--mode idle` | 3.10%（45） | 3.01%（49） | 3.49%（45） | 待测 |
+| `pet`，seed 42 | 5.03%（60） | 4.90%（60） | 5.40%（60） | 待测 |
+
+“轮询后台化”和“调换顺序”每帧的工作量几乎相同，读数却差 0.5–1.3 个百分点，可见本轮的 CPU 噪声在 1 个百分点上下。最终版的 `idle` 和 `pet` 在测量途中遇到显示器空闲关闭（23:15:03）并随后锁屏，这两组数据作废，待解锁后用同一命令补测。
+
+release 二进制由 4,286,592 字节（改前加计数）变为 4,320,096 字节，增加 33,504 字节，未新增依赖。[CPU 原始样本](evidence/m9/cpu.csv)
+
+### 构建检查
+
+通过 `cargo clippy --locked --all-targets -- -D warnings`、`cargo test --locked`（24 项）、`cargo build --release --locked`，以及 `cargo clippy --locked --target x86_64-pc-windows-gnu --all-targets -- -D warnings`。本机各工具链都未安装 rustfmt，`cargo fmt --check` 未运行。

@@ -1,0 +1,393 @@
+backend=Metal adapter=Apple M2 type=IntegratedGpu
+window_query ms=8.1
+screen_capture_allowed=false foreign_windows=26
+window_id=20818 rect=Rect { left: 44.0, top: 25.0, right: 2048.0, bottom: 1152.0 }
+window_id=26134 rect=Rect { left: 2285.0, top: 228.0, right: 3461.0, bottom: 1085.0 }
+window_id=28029 rect=Rect { left: 85.0, top: 438.0, right: 1005.0, bottom: 874.0 }
+window_id=31532 rect=Rect { left: 148.0, top: 542.0, right: 1068.0, bottom: 978.0 }
+window_id=27629 rect=Rect { left: 246.0, top: 681.0, right: 1166.0, bottom: 1117.0 }
+window_id=30385 rect=Rect { left: 2281.0, top: 127.0, right: 3920.0, bottom: 1089.0 }
+window_id=22514 rect=Rect { left: 2548.0, top: 248.0, right: 3469.0, bottom: 928.0 }
+window_id=257 rect=Rect { left: 2048.0, top: 25.0, right: 4096.0, bottom: 1152.0 }
+window_id=10800 rect=Rect { left: 2165.0, top: 188.0, right: 3561.0, bottom: 940.0 }
+window_id=31122 rect=Rect { left: 2702.0, top: 81.0, right: 3442.0, bottom: 1095.0 }
+window_id=10001 rect=Rect { left: 2574.0, top: 251.0, right: 3839.0, bottom: 1013.0 }
+window_id=1022 rect=Rect { left: 45.0, top: 25.0, right: 2048.0, bottom: 1152.0 }
+window_id=16930 rect=Rect { left: 283.0, top: 285.0, right: 1453.0, bottom: 1005.0 }
+window_id=30059 rect=Rect { left: 513.0, top: 109.0, right: 1013.0, bottom: 1075.0 }
+window_id=28042 rect=Rect { left: 195.0, top: 116.0, right: 1395.0, bottom: 1104.0 }
+window_id=27532 rect=Rect { left: 503.0, top: 194.0, right: 1683.0, bottom: 914.0 }
+window_id=27513 rect=Rect { left: 216.0, top: 407.0, right: 1556.0, bottom: 878.0 }
+window_id=26784 rect=Rect { left: 2170.0, top: 192.0, right: 3521.0, bottom: 1068.0 }
+window_id=528 rect=Rect { left: 642.0, top: 98.0, right: 1070.0, bottom: 1051.0 }
+window_id=25942 rect=Rect { left: 903.0, top: 116.0, right: 1648.0, bottom: 582.0 }
+window_id=25934 rect=Rect { left: 298.0, top: 115.0, right: 1233.0, bottom: 851.0 }
+window_id=25681 rect=Rect { left: 376.0, top: 147.0, right: 706.0, bottom: 880.0 }
+window_id=9996 rect=Rect { left: 829.0, top: 230.0, right: 1984.0, bottom: 1045.0 }
+window_id=9995 rect=Rect { left: 727.0, top: 208.0, right: 1882.0, bottom: 1023.0 }
+window_id=995 rect=Rect { left: 399.0, top: 176.0, right: 1649.0, bottom: 976.0 }
+window_id=158 rect=Rect { left: 399.0, top: 217.0, right: 1619.0, bottom: 937.0 }
+frame_gap t=0.139 gap_ms=26.3 budget_ms=16.7
+window_query ms=11.8
+frame_gap t=0.684 gap_ms=76.8 budget_ms=16.7
+window_query ms=13.2
+frame_gap t=1.423 gap_ms=30.2 budget_ms=16.7
+frame_gap t=1.591 gap_ms=33.4 budget_ms=16.7
+window_query ms=9.7
+frame_gap t=1.823 gap_ms=26.4 budget_ms=16.7
+frame_gap t=2.192 gap_ms=32.9 budget_ms=16.7
+window_query ms=14.4
+frame_gap t=2.624 gap_ms=31.5 budget_ms=16.7
+window_query ms=8.7
+frame_gap t=2.824 gap_ms=26.1 budget_ms=16.7
+window_query ms=7.5
+frame_gap t=3.126 gap_ms=32.9 budget_ms=16.7
+frame_gap t=3.176 gap_ms=33.7 budget_ms=16.7
+window_query ms=6.1
+frame_gap t=3.293 gap_ms=33.7 budget_ms=16.7
+window_query ms=8.0
+frame_gap t=3.425 gap_ms=25.1 budget_ms=16.7
+window_query ms=4.7
+window_query ms=9.0
+frame_gap t=3.825 gap_ms=25.9 budget_ms=16.7
+window_query ms=8.7
+frame_gap t=4.025 gap_ms=25.8 budget_ms=16.7
+window_query ms=7.2
+window_query ms=8.7
+frame_gap t=4.527 gap_ms=33.5 budget_ms=16.7
+window_query ms=4.9
+window_query ms=4.5
+frame_gap t=4.994 gap_ms=33.7 budget_ms=16.7
+window_query ms=11.2
+frame_gap t=5.026 gap_ms=28.2 budget_ms=16.7
+frame_gap t=5.194 gap_ms=33.3 budget_ms=16.7
+frame_gap t=5.411 gap_ms=32.9 budget_ms=16.7
+window_query ms=4.4
+window_query ms=8.5
+frame_gap t=5.837 gap_ms=42.1 budget_ms=16.7
+window_query ms=8.3
+frame_gap t=6.027 gap_ms=25.1 budget_ms=16.7
+window_query ms=4.6
+frame_gap t=6.529 gap_ms=33.4 budget_ms=16.7
+window_query ms=9.2
+window_query ms=10.2
+frame_gap t=6.827 gap_ms=27.1 budget_ms=16.7
+window_query ms=4.1
+window_query ms=8.9
+frame_gap t=7.228 gap_ms=25.9 budget_ms=16.7
+frame_gap t=7.397 gap_ms=34.0 budget_ms=16.7
+window_query ms=9.4
+frame_gap t=7.628 gap_ms=25.2 budget_ms=16.7
+window_query ms=6.0
+window_query ms=4.6
+frame_gap t=8.097 gap_ms=33.9 budget_ms=16.7
+window_query ms=8.1
+window_query ms=9.8
+frame_gap t=8.629 gap_ms=26.4 budget_ms=16.7
+window_query ms=4.6
+frame_gap t=8.998 gap_ms=33.2 budget_ms=16.7
+window_query ms=8.8
+frame_gap t=9.029 gap_ms=25.7 budget_ms=16.7
+window_query ms=4.9
+frame_gap t=9.264 gap_ms=28.5 budget_ms=16.7
+window_query ms=4.2
+frame_gap t=9.413 gap_ms=25.5 budget_ms=16.7
+window_query ms=8.6
+frame_gap t=9.630 gap_ms=25.4 budget_ms=16.7
+window_query ms=11.2
+frame_gap t=9.830 gap_ms=27.9 budget_ms=16.7
+window_query ms=4.6
+window_query ms=10.5
+frame_gap t=10.230 gap_ms=27.1 budget_ms=16.7
+window_query ms=5.2
+frame_gap t=10.414 gap_ms=26.4 budget_ms=16.7
+frame_gap t=10.566 gap_ms=33.5 budget_ms=16.7
+window_query ms=4.5
+frame_gap t=10.682 gap_ms=33.0 budget_ms=16.7
+frame_gap t=10.766 gap_ms=33.2 budget_ms=16.7
+window_query ms=6.7
+frame_gap t=10.899 gap_ms=33.5 budget_ms=16.7
+window_query ms=7.6
+window_query ms=10.0
+frame_gap t=11.231 gap_ms=27.0 budget_ms=16.7
+frame_gap t=11.400 gap_ms=34.4 budget_ms=16.7
+window_query ms=5.8
+frame_gap t=11.415 gap_ms=27.1 budget_ms=16.7
+window_query ms=4.4
+window_query ms=9.5
+frame_gap t=11.832 gap_ms=26.4 budget_ms=16.7
+frame_gap t=11.967 gap_ms=33.2 budget_ms=16.7
+window_query ms=5.4
+frame_gap t=12.216 gap_ms=30.9 budget_ms=16.7
+window_query ms=4.2
+frame_gap t=12.567 gap_ms=33.4 budget_ms=16.7
+window_query ms=6.5
+frame_gap t=12.624 gap_ms=39.8 budget_ms=16.7
+frame_gap t=12.649 gap_ms=25.3 budget_ms=16.7
+window_query ms=4.6
+window_query ms=5.4
+window_query ms=4.8
+window_query ms=8.0
+window_query ms=4.8
+window_query ms=4.7
+window_query ms=5.9
+window_query ms=4.5
+window_query ms=4.9
+window_query ms=7.3
+frame_gap t=23.391 gap_ms=29.9 budget_ms=16.7
+window_query ms=4.6
+frame_gap t=25.595 gap_ms=46.5 budget_ms=16.7
+window_query ms=7.5
+frame_gap t=25.961 gap_ms=33.3 budget_ms=16.7
+window_query ms=9.1
+frame_gap t=26.227 gap_ms=25.7 budget_ms=16.7
+frame_gap t=26.432 gap_ms=36.7 budget_ms=16.7
+frame_gap t=26.460 gap_ms=30.1 budget_ms=16.7
+window_query ms=9.5
+frame_gap t=26.627 gap_ms=26.4 budget_ms=16.7
+window_query ms=4.4
+window_query ms=15.2
+frame_gap t=27.445 gap_ms=32.4 budget_ms=16.7
+frame_gap t=27.828 gap_ms=25.3 budget_ms=16.7
+window_query ms=9.0
+frame_gap t=28.262 gap_ms=25.3 budget_ms=16.7
+window_query ms=4.1
+window_query ms=4.3
+window_query ms=8.4
+frame_gap t=29.429 gap_ms=25.4 budget_ms=16.7
+window_query ms=7.4
+frame_gap t=29.630 gap_ms=28.1 budget_ms=16.7
+window_query ms=6.6
+window_query ms=5.3
+frame_gap t=31.815 gap_ms=27.6 budget_ms=16.7
+window_query ms=11.5
+frame_gap t=32.032 gap_ms=28.1 budget_ms=16.7
+window_query ms=9.4
+frame_gap t=32.215 gap_ms=26.1 budget_ms=16.7
+window_query ms=6.0
+window_query ms=5.2
+window_query ms=10.6
+frame_gap t=32.832 gap_ms=27.8 budget_ms=16.7
+window_query ms=5.4
+window_query ms=5.5
+frame_gap t=33.317 gap_ms=32.0 budget_ms=16.7
+window_query ms=6.8
+frame_gap t=33.751 gap_ms=29.8 budget_ms=16.7
+window_query ms=5.7
+window_query ms=5.1
+window_query ms=10.3
+frame_gap t=34.217 gap_ms=27.3 budget_ms=16.7
+window_query ms=6.5
+window_query ms=5.2
+frame_gap t=35.352 gap_ms=29.1 budget_ms=16.7
+window_query ms=8.9
+frame_gap t=35.618 gap_ms=25.9 budget_ms=16.7
+window_query ms=4.2
+frame_gap t=35.857 gap_ms=53.2 budget_ms=16.7
+frame_gap t=35.885 gap_ms=27.8 budget_ms=16.7
+window_query ms=4.1
+window_query ms=8.7
+frame_gap t=41.222 gap_ms=25.8 budget_ms=16.7
+window_query ms=9.4
+frame_gap t=41.423 gap_ms=26.7 budget_ms=16.7
+window_query ms=9.8
+frame_gap t=41.623 gap_ms=26.6 budget_ms=16.7
+window_query ms=8.9
+window_query ms=9.4
+frame_gap t=42.023 gap_ms=26.2 budget_ms=16.7
+window_query ms=9.8
+frame_gap t=42.223 gap_ms=26.6 budget_ms=16.7
+window_query ms=6.9
+window_query ms=6.2
+window_query ms=11.5
+frame_gap t=42.824 gap_ms=28.6 budget_ms=16.7
+window_query ms=7.6
+window_query ms=8.1
+window_query ms=8.1
+window_query ms=8.1
+window_query ms=11.1
+frame_gap t=44.025 gap_ms=28.4 budget_ms=16.7
+window_query ms=8.2
+window_query ms=7.3
+window_query ms=8.9
+frame_gap t=44.625 gap_ms=25.6 budget_ms=16.7
+window_query ms=8.1
+frame_gap t=44.825 gap_ms=26.7 budget_ms=16.7
+window_query ms=4.6
+window_query ms=11.0
+frame_gap t=45.426 gap_ms=27.6 budget_ms=16.7
+window_query ms=8.6
+frame_gap t=45.626 gap_ms=25.3 budget_ms=16.7
+window_query ms=8.7
+frame_gap t=45.826 gap_ms=25.5 budget_ms=16.7
+frame_gap t=45.878 gap_ms=33.3 budget_ms=16.7
+window_query ms=10.5
+frame_gap t=46.026 gap_ms=27.2 budget_ms=16.7
+frame_gap t=46.129 gap_ms=34.4 budget_ms=16.7
+window_query ms=8.7
+frame_gap t=46.227 gap_ms=25.8 budget_ms=16.7
+window_query ms=4.6
+window_query ms=8.6
+frame_gap t=46.627 gap_ms=25.4 budget_ms=16.7
+frame_gap t=46.795 gap_ms=31.4 budget_ms=16.7
+window_query ms=10.2
+frame_gap t=46.827 gap_ms=27.0 budget_ms=16.7
+window_query ms=4.7
+window_query ms=4.4
+window_query ms=4.7
+window_query ms=10.6
+frame_gap t=47.628 gap_ms=27.1 budget_ms=16.7
+frame_gap t=47.778 gap_ms=30.0 budget_ms=16.7
+window_query ms=9.2
+frame_gap t=47.828 gap_ms=26.2 budget_ms=16.7
+window_query ms=12.7
+frame_gap t=48.028 gap_ms=29.4 budget_ms=16.7
+window_query ms=9.8
+frame_gap t=48.228 gap_ms=26.9 budget_ms=16.7
+frame_gap t=48.296 gap_ms=33.2 budget_ms=16.7
+frame_gap t=48.379 gap_ms=32.6 budget_ms=16.7
+window_query ms=5.3
+window_query ms=10.2
+frame_gap t=48.628 gap_ms=27.0 budget_ms=16.7
+window_query ms=8.5
+frame_gap t=49.029 gap_ms=25.1 budget_ms=16.7
+window_query ms=10.7
+frame_gap t=49.429 gap_ms=27.7 budget_ms=16.7
+window_query ms=4.6
+window_query ms=9.9
+frame_gap t=49.829 gap_ms=26.3 budget_ms=16.7
+window_query ms=7.5
+window_query ms=11.9
+frame_gap t=50.230 gap_ms=28.6 budget_ms=16.7
+window_query ms=7.7
+window_query ms=10.7
+frame_gap t=50.630 gap_ms=27.5 budget_ms=16.7
+window_query ms=10.1
+frame_gap t=50.830 gap_ms=25.6 budget_ms=16.7
+frame_gap t=50.932 gap_ms=33.0 budget_ms=16.7
+frame_gap t=51.132 gap_ms=33.2 budget_ms=16.7
+window_query ms=9.9
+frame_gap t=51.231 gap_ms=27.3 budget_ms=16.7
+window_query ms=10.6
+frame_gap t=51.631 gap_ms=27.7 budget_ms=16.7
+window_query ms=9.4
+frame_gap t=51.831 gap_ms=26.3 budget_ms=16.7
+window_query ms=11.9
+frame_gap t=52.231 gap_ms=28.8 budget_ms=16.7
+window_query ms=5.8
+frame_gap t=52.440 gap_ms=39.7 budget_ms=16.7
+frame_gap t=52.465 gap_ms=25.3 budget_ms=16.7
+window_query ms=5.9
+window_query ms=5.0
+window_query ms=4.6
+frame_gap t=53.437 gap_ms=36.0 budget_ms=16.7
+frame_gap t=53.466 gap_ms=28.8 budget_ms=16.7
+window_query ms=7.6
+window_query ms=4.4
+window_query ms=5.0
+window_query ms=7.1
+window_query ms=7.4
+window_query ms=7.4
+window_query ms=4.1
+window_query ms=7.1
+window_query ms=5.6
+window_query ms=5.8
+frame_gap t=58.705 gap_ms=33.3 budget_ms=16.7
+window_query ms=4.1
+window_query ms=5.7
+frame_gap t=59.020 gap_ms=25.3 budget_ms=16.7
+window_query ms=5.1
+window_query ms=5.2
+window_query ms=4.3
+window_query ms=5.0
+window_query ms=9.4
+frame_gap t=60.021 gap_ms=26.2 budget_ms=16.7
+window_query ms=9.7
+frame_gap t=60.221 gap_ms=26.6 budget_ms=16.7
+window_query ms=6.0
+window_query ms=4.7
+window_query ms=7.0
+window_query ms=9.1
+frame_gap t=61.033 gap_ms=42.6 budget_ms=16.7
+window_query ms=8.6
+frame_gap t=61.222 gap_ms=26.7 budget_ms=16.7
+window_query ms=6.1
+window_query ms=6.1
+frame_gap t=61.658 gap_ms=27.9 budget_ms=16.7
+window_query ms=7.5
+window_query ms=7.8
+window_query ms=9.2
+frame_gap t=62.223 gap_ms=26.1 budget_ms=16.7
+window_query ms=4.5
+frame_gap t=62.560 gap_ms=35.5 budget_ms=16.7
+window_query ms=9.5
+frame_gap t=62.623 gap_ms=26.3 budget_ms=16.7
+frame_gap t=62.792 gap_ms=32.3 budget_ms=16.7
+window_query ms=7.7
+window_query ms=8.8
+frame_gap t=63.092 gap_ms=33.4 budget_ms=16.7
+window_query ms=10.7
+frame_gap t=63.224 gap_ms=27.5 budget_ms=16.7
+window_query ms=9.3
+frame_gap t=63.424 gap_ms=26.0 budget_ms=16.7
+window_query ms=5.5
+frame_gap t=63.631 gap_ms=38.8 budget_ms=16.7
+frame_gap t=63.658 gap_ms=26.5 budget_ms=16.7
+window_query ms=7.3
+window_query ms=8.9
+frame_gap t=64.025 gap_ms=25.7 budget_ms=16.7
+window_query ms=7.3
+window_query ms=8.3
+frame_gap t=64.425 gap_ms=25.1 budget_ms=16.7
+frame_gap t=64.560 gap_ms=33.4 budget_ms=16.7
+window_query ms=9.1
+frame_gap t=64.625 gap_ms=26.3 budget_ms=16.7
+window_query ms=8.5
+frame_gap t=64.825 gap_ms=26.4 budget_ms=16.7
+window_query ms=4.7
+frame_gap t=65.060 gap_ms=28.7 budget_ms=16.7
+window_query ms=9.4
+frame_gap t=65.226 gap_ms=26.9 budget_ms=16.7
+window_query ms=10.7
+frame_gap t=65.426 gap_ms=27.6 budget_ms=16.7
+window_query ms=9.7
+frame_gap t=65.826 gap_ms=27.4 budget_ms=16.7
+frame_gap t=65.994 gap_ms=31.7 budget_ms=16.7
+window_query ms=5.8
+frame_gap t=66.295 gap_ms=33.5 budget_ms=16.7
+frame_gap t=66.361 gap_ms=33.4 budget_ms=16.7
+window_query ms=6.8
+frame_gap t=66.563 gap_ms=34.5 budget_ms=16.7
+window_query ms=10.1
+frame_gap t=66.627 gap_ms=26.8 budget_ms=16.7
+frame_gap t=66.762 gap_ms=32.9 budget_ms=16.7
+window_query ms=7.7
+window_query ms=5.8
+frame_gap t=67.035 gap_ms=39.5 budget_ms=16.7
+frame_gap t=67.060 gap_ms=25.4 budget_ms=16.7
+window_query ms=6.0
+window_query ms=10.0
+frame_gap t=67.439 gap_ms=43.5 budget_ms=16.7
+window_query ms=4.3
+window_query ms=10.2
+frame_gap t=67.828 gap_ms=27.6 budget_ms=16.7
+window_query ms=13.9
+frame_gap t=68.028 gap_ms=31.0 budget_ms=16.7
+window_query ms=6.9
+window_query ms=4.7
+frame_gap t=68.496 gap_ms=32.6 budget_ms=16.7
+window_query ms=11.9
+frame_gap t=68.628 gap_ms=28.8 budget_ms=16.7
+window_query ms=10.7
+frame_gap t=68.829 gap_ms=27.7 budget_ms=16.7
+window_query ms=11.9
+frame_gap t=69.029 gap_ms=28.8 budget_ms=16.7
+window_query ms=11.0
+frame_gap t=69.229 gap_ms=28.0 budget_ms=16.7
+window_query ms=9.0
+frame_gap t=69.429 gap_ms=25.9 budget_ms=16.7
+window_query ms=7.2
+frame_gap t=69.613 gap_ms=26.7 budget_ms=16.7
+window_query ms=8.6
+frame_gap t=69.829 gap_ms=25.8 budget_ms=16.7
+finished frames=4112 pointer_polls=2094 hidden=false window_polls=350 fast_polls=0 frame_gaps=159

@@ -1,0 +1,49 @@
+# Standalone timing on Apple M2 Mac mini, macOS 15.7.3 (24G419), 2026-11-25.
+# swiftc -O winlist.swift && ./winlist   (300 calls, 33 ms apart, same options as the pet)
+
+    import CoreGraphics
+    import Foundation
+    
+    // Same options the pet uses: on-screen windows only, no desktop elements.
+    let options: CGWindowListOption = [.optionOnScreenOnly, .excludeDesktopElements]
+    var samples: [Double] = []
+    var count = 0
+    for _ in 0..<300 {
+        let start = DispatchTime.now().uptimeNanoseconds
+        let list = CGWindowListCopyWindowInfo(options, kCGNullWindowID) as? [[String: Any]] ?? []
+        let end = DispatchTime.now().uptimeNanoseconds
+        count = list.count
+        samples.append(Double(end - start) / 1_000_000)
+        usleep(33_000)
+    }
+    samples.sort()
+    func pct(_ p: Double) -> Double { samples[min(samples.count - 1, Int(Double(samples.count) * p))] }
+    print(String(format: "windows=%d p50=%.2fms p90=%.2fms p99=%.2fms max=%.2fms", count, pct(0.5), pct(0.9), pct(0.99), samples.last!))
+    print("over 8ms:", samples.filter { $0 > 8 }.count, "of", samples.count)
+
+windows=93 p50=3.30ms p90=8.72ms p99=26.88ms max=81.14ms
+over 8ms: 40 of 300
+
+# swiftc -O probe.swift && ./probe   (300 calls each, 2 ms apart, plain CLI process)
+
+    import AppKit
+    import CoreGraphics
+    let session = CGSessionCopyCurrentDictionary() as? [String: Any] ?? [:]
+    print("locked=\(session["CGSSessionScreenIsLocked"] ?? "nil") onConsole=\(session["kCGSSessionOnConsoleKey"] ?? "nil")")
+    print("capture_allowed=\(CGPreflightScreenCaptureAccess())")
+    let app = NSApplication.shared
+    func time(_ name: String, _ body: () -> Void) {
+        var samples: [Double] = []
+        for _ in 0..<300 { let s = DispatchTime.now().uptimeNanoseconds; body(); samples.append(Double(DispatchTime.now().uptimeNanoseconds - s) / 1e6); usleep(2000) }
+        samples.sort()
+        print(String(format: "%@ p50=%.3fms p99=%.3fms max=%.3fms", name, samples[150], samples[297], samples[299]))
+    }
+    time("presentationOptions") { _ = app.currentSystemPresentationOptions }
+    time("mouseLocation") { _ = NSEvent.mouseLocation }
+    time("frontmostApplication") { _ = NSWorkspace.shared.frontmostApplication?.processIdentifier }
+
+locked=nil onConsole=1
+capture_allowed=false
+presentationOptions p50=0.346ms p99=1.840ms max=14.754ms
+mouseLocation p50=0.004ms p99=0.177ms max=0.632ms
+frontmostApplication p50=0.007ms p99=0.397ms max=0.748ms

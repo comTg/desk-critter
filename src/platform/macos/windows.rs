@@ -1,5 +1,7 @@
+use super::OverlayEvent;
 use crate::motion::Point;
 use crate::world::{Rect, Window};
+use objc2::rc::autoreleasepool;
 use objc2_core_foundation::{
     CFArray, CFDictionary, CFNumber, CFRetained, CFString, CFType, CGRect,
 };
@@ -8,53 +10,161 @@ use objc2_core_graphics::{
     CGWindowListCopyWindowInfo, CGWindowListOption, kCGNullWindowID, kCGWindowAlpha,
     kCGWindowBounds, kCGWindowLayer, kCGWindowNumber, kCGWindowOwnerPID,
 };
-use std::time::{Duration, Instant};
+use std::{
+    io,
+    sync::{
+        Arc,
+        atomic::{AtomicU64, Ordering},
+        mpsc::{self, Receiver, RecvTimeoutError, Sender},
+    },
+    thread,
+    time::{Duration, Instant},
+};
+use winit::event_loop::EventLoopProxy;
 
 const BACKGROUND_PERIOD: Duration = Duration::from_millis(200);
 const ATTACHED_PERIOD: Duration = Duration::from_nanos(1_000_000_000 / 30);
+const SLOW_QUERY: Duration = Duration::from_millis(4);
 
-pub struct WindowTracker {
-    pub next: Instant,
-    pub snapshot: Vec<Window>,
-    pub polls: u64,
-    pub fast_polls: u64,
-    period: Duration,
-    report_first_poll: bool,
+enum Request {
+    Running(bool),
+    Attached(bool),
+    FrontWindow(i64),
 }
 
-impl WindowTracker {
-    pub fn new(now: Instant, report_first_poll: bool) -> Self {
-        Self {
-            next: now,
+#[derive(Default)]
+struct Counts {
+    polls: AtomicU64,
+    fast_polls: AtomicU64,
+}
+
+/// Window list queries wait on WindowServer, so they run on their own thread
+/// and the main thread only receives changed snapshots.
+pub struct WindowPoller {
+    requests: Sender<Request>,
+    counts: Arc<Counts>,
+    running: bool,
+    attached: bool,
+}
+
+impl WindowPoller {
+    pub fn spawn(
+        events: EventLoopProxy<OverlayEvent>,
+        track: bool,
+        report_first_poll: bool,
+        trace: bool,
+    ) -> io::Result<Self> {
+        let (requests, inbox) = mpsc::channel();
+        let counts = Arc::new(Counts::default());
+        let worker = Worker {
+            events,
+            counts: Arc::clone(&counts),
             snapshot: Vec::new(),
-            polls: 0,
-            fast_polls: 0,
-            period: BACKGROUND_PERIOD,
+            track,
             report_first_poll,
-        }
-    }
-
-    pub fn set_attached(&mut self, now: Instant, attached: bool) {
-        let period = if attached {
-            ATTACHED_PERIOD
-        } else {
-            BACKGROUND_PERIOD
+            trace,
         };
-        if period != self.period {
-            self.next = if attached {
-                self.next.min(now + period)
-            } else {
-                now + period
-            };
-            self.period = period;
+        thread::Builder::new()
+            .name("window-poller".into())
+            .spawn(move || worker.run(inbox))?;
+        Ok(Self {
+            requests,
+            counts,
+            running: false,
+            attached: false,
+        })
+    }
+
+    pub fn set_running(&mut self, running: bool) {
+        if running != self.running {
+            self.running = running;
+            let _ = self.requests.send(Request::Running(running));
         }
     }
 
-    pub fn poll_if_due(&mut self, now: Instant) -> bool {
-        if now < self.next {
-            return false;
+    pub fn set_attached(&mut self, attached: bool) {
+        if attached != self.attached {
+            self.attached = attached;
+            let _ = self.requests.send(Request::Attached(attached));
         }
-        let windows = visible_windows();
+    }
+
+    /// Replies with `OverlayEvent::FrontWindow`.
+    pub fn front_window(&self, pid: i64) {
+        let _ = self.requests.send(Request::FrontWindow(pid));
+    }
+
+    pub fn counts(&self) -> (u64, u64) {
+        (
+            self.counts.polls.load(Ordering::Relaxed),
+            self.counts.fast_polls.load(Ordering::Relaxed),
+        )
+    }
+}
+
+struct Worker {
+    events: EventLoopProxy<OverlayEvent>,
+    counts: Arc<Counts>,
+    snapshot: Vec<Window>,
+    track: bool,
+    report_first_poll: bool,
+    trace: bool,
+}
+
+impl Worker {
+    fn run(mut self, inbox: Receiver<Request>) {
+        let mut period = BACKGROUND_PERIOD;
+        let mut next: Option<Instant> = None;
+        loop {
+            let request = match next {
+                Some(due) => inbox.recv_timeout(due.saturating_duration_since(Instant::now())),
+                None => inbox.recv().map_err(|_| RecvTimeoutError::Disconnected),
+            };
+            let now = Instant::now();
+            let reply = match request {
+                Ok(Request::Running(running)) => {
+                    next = (self.track && running).then_some(now);
+                    None
+                }
+                Ok(Request::Attached(attached)) => {
+                    period = if attached {
+                        ATTACHED_PERIOD
+                    } else {
+                        BACKGROUND_PERIOD
+                    };
+                    next = next.map(|due| {
+                        if attached {
+                            due.min(now + period)
+                        } else {
+                            now + period
+                        }
+                    });
+                    None
+                }
+                Ok(Request::FrontWindow(pid)) => Some(OverlayEvent::FrontWindow(
+                    autoreleasepool(|_| front_window(pid)).map(|window| window.rect),
+                )),
+                Err(RecvTimeoutError::Timeout) => {
+                    next = next.map(|due| super::advance(due, period, now));
+                    self.poll(period).map(OverlayEvent::Windows)
+                }
+                Err(RecvTimeoutError::Disconnected) => return,
+            };
+            if let Some(event) = reply
+                && self.events.send_event(event).is_err()
+            {
+                return;
+            }
+        }
+    }
+
+    fn poll(&mut self, period: Duration) -> Option<Vec<Window>> {
+        let start = Instant::now();
+        let windows = autoreleasepool(|_| visible_windows());
+        let spent = start.elapsed();
+        if self.trace && spent > SLOW_QUERY {
+            println!("window_query ms={:.1}", spent.as_secs_f64() * 1000.0);
+        }
         if self.report_first_poll {
             println!(
                 "screen_capture_allowed={} foreign_windows={}",
@@ -66,14 +176,15 @@ impl WindowTracker {
             }
             self.report_first_poll = false;
         }
-        self.polls += 1;
-        self.fast_polls += u64::from(self.period == ATTACHED_PERIOD);
-        self.next = super::advance(self.next, self.period, now);
-        if windows == self.snapshot {
-            return false;
+        self.counts.polls.fetch_add(1, Ordering::Relaxed);
+        if period == ATTACHED_PERIOD {
+            self.counts.fast_polls.fetch_add(1, Ordering::Relaxed);
         }
-        self.snapshot = windows;
-        true
+        if windows == self.snapshot {
+            return None;
+        }
+        self.snapshot.clone_from(&windows);
+        Some(windows)
     }
 }
 

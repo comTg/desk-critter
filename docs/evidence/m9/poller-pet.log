@@ -1,0 +1,1352 @@
+seed=42 visible=Rect { left: 45.0, top: 25.0, right: 2048.0, bottom: 1152.0 } feet_bounds=Rect { left: 110.0, top: 173.0, right: 1983.0, bottom: 1152.0 }
+t=0.000 state=idle feet=1046.50,1152.00 support=screen:Top
+backend=Metal adapter=Apple M2 type=IntegratedGpu
+t=0.118 state=idle feet=1046.50,1152.00 support=screen:Top
+t=0.218 state=idle feet=1046.50,1152.00 support=screen:Top
+window_query ms=4.3
+t=0.318 state=idle feet=1046.50,1152.00 support=screen:Top
+t=0.418 state=idle feet=1046.50,1152.00 support=screen:Top
+t=0.518 state=idle feet=1046.50,1152.00 support=screen:Top
+t=0.618 state=idle feet=1046.50,1152.00 support=screen:Top
+t=0.718 state=idle feet=1046.50,1152.00 support=screen:Top
+t=0.818 state=idle feet=1046.50,1152.00 support=screen:Top
+t=0.918 state=idle feet=1046.50,1152.00 support=screen:Top
+t=1.018 state=idle feet=1046.50,1152.00 support=screen:Top
+t=1.118 state=walk feet=1046.50,1152.00 support=screen:Top
+t=1.219 state=walk feet=1042.30,1152.00 support=screen:Top
+window_query ms=5.4
+t=1.319 state=walk feet=1038.09,1152.00 support=screen:Top
+t=1.419 state=walk feet=1033.89,1152.00 support=screen:Top
+window_query ms=6.2
+t=1.519 state=walk feet=1029.69,1152.00 support=screen:Top
+t=1.619 state=walk feet=1025.48,1152.00 support=screen:Top
+window_query ms=5.1
+t=1.719 state=walk feet=1021.28,1152.00 support=screen:Top
+t=1.819 state=walk feet=1017.08,1152.00 support=screen:Top
+t=1.919 state=walk feet=1012.87,1152.00 support=screen:Top
+t=2.019 state=walk feet=1008.67,1152.00 support=screen:Top
+t=2.119 state=walk feet=1004.47,1152.00 support=screen:Top
+t=2.219 state=walk feet=1000.26,1152.00 support=screen:Top
+t=2.286 state=idle feet=997.75,1152.00 support=screen:Top
+t=2.386 state=idle feet=997.75,1152.00 support=screen:Top
+t=2.486 state=idle feet=997.75,1152.00 support=screen:Top
+t=2.586 state=idle feet=997.75,1152.00 support=screen:Top
+t=2.686 state=idle feet=997.75,1152.00 support=screen:Top
+t=2.787 state=idle feet=997.75,1152.00 support=screen:Top
+t=2.887 state=idle feet=997.75,1152.00 support=screen:Top
+t=2.987 state=idle feet=997.75,1152.00 support=screen:Top
+window_query ms=10.4
+t=3.087 state=idle feet=997.75,1152.00 support=screen:Top
+t=3.187 state=idle feet=997.75,1152.00 support=screen:Top
+t=3.287 state=idle feet=997.75,1152.00 support=screen:Top
+t=3.387 state=idle feet=997.75,1152.00 support=screen:Top
+t=3.487 state=idle feet=997.75,1152.00 support=screen:Top
+t=3.587 state=idle feet=997.75,1152.00 support=screen:Top
+t=3.687 state=idle feet=997.75,1152.00 support=screen:Top
+t=3.787 state=idle feet=997.75,1152.00 support=screen:Top
+t=3.887 state=idle feet=997.75,1152.00 support=screen:Top
+t=3.988 state=idle feet=997.75,1152.00 support=screen:Top
+t=4.088 state=idle feet=997.75,1152.00 support=screen:Top
+t=4.188 state=idle feet=997.75,1152.00 support=screen:Top
+t=4.288 state=idle feet=997.75,1152.00 support=screen:Top
+t=4.388 state=idle feet=997.75,1152.00 support=screen:Top
+t=4.488 state=idle feet=997.75,1152.00 support=screen:Top
+t=4.588 state=idle feet=997.75,1152.00 support=screen:Top
+t=4.688 state=idle feet=997.75,1152.00 support=screen:Top
+t=4.721 state=walk feet=997.75,1152.00 support=screen:Top
+t=4.822 state=walk feet=1001.96,1152.00 support=screen:Top
+t=4.922 state=walk feet=1006.16,1152.00 support=screen:Top
+t=5.022 state=walk feet=1010.36,1152.00 support=screen:Top
+t=5.122 state=walk feet=1014.57,1152.00 support=screen:Top
+t=5.222 state=walk feet=1018.77,1152.00 support=screen:Top
+t=5.322 state=walk feet=1022.97,1152.00 support=screen:Top
+t=5.422 state=walk feet=1027.18,1152.00 support=screen:Top
+t=5.522 state=walk feet=1031.38,1152.00 support=screen:Top
+t=5.622 state=walk feet=1035.58,1152.00 support=screen:Top
+t=5.722 state=walk feet=1039.79,1152.00 support=screen:Top
+t=5.822 state=walk feet=1043.99,1152.00 support=screen:Top
+t=5.922 state=walk feet=1048.19,1152.00 support=screen:Top
+t=6.023 state=walk feet=1052.40,1152.00 support=screen:Top
+t=6.123 state=walk feet=1056.60,1152.00 support=screen:Top
+t=6.223 state=walk feet=1060.80,1152.00 support=screen:Top
+t=6.323 state=walk feet=1065.01,1152.00 support=screen:Top
+t=6.423 state=walk feet=1069.21,1152.00 support=screen:Top
+t=6.523 state=walk feet=1073.42,1152.00 support=screen:Top
+t=6.623 state=walk feet=1077.62,1152.00 support=screen:Top
+t=6.723 state=walk feet=1081.82,1152.00 support=screen:Top
+t=6.823 state=walk feet=1086.03,1152.00 support=screen:Top
+t=6.923 state=walk feet=1090.23,1152.00 support=screen:Top
+t=7.023 state=walk feet=1094.43,1152.00 support=screen:Top
+t=7.123 state=walk feet=1098.64,1152.00 support=screen:Top
+t=7.223 state=walk feet=1102.84,1152.00 support=screen:Top
+window_query ms=8.7
+t=7.324 state=walk feet=1107.04,1152.00 support=screen:Top
+frame_gap t=7.458 gap_ms=49.2 budget_ms=16.7
+t=7.458 state=walk feet=1112.68,1152.00 support=screen:Top
+frame_gap t=7.474 gap_ms=32.2 budget_ms=16.7
+window_query ms=56.6
+t=7.540 state=idle feet=1115.94,1152.00 support=screen:Top
+t=7.641 state=idle feet=1115.94,1152.00 support=screen:Top
+t=7.741 state=idle feet=1115.94,1152.00 support=screen:Top
+frame_gap t=7.824 gap_ms=65.5 budget_ms=33.3
+window_query ms=4.1
+t=7.857 state=idle feet=1115.94,1152.00 support=screen:Top
+t=7.957 state=idle feet=1115.94,1152.00 support=screen:Top
+t=8.058 state=idle feet=1115.94,1152.00 support=screen:Top
+t=8.158 state=idle feet=1115.94,1152.00 support=screen:Top
+t=8.258 state=idle feet=1115.94,1152.00 support=screen:Top
+t=8.358 state=idle feet=1115.94,1152.00 support=screen:Top
+window_query ms=5.2
+t=8.458 state=idle feet=1115.94,1152.00 support=screen:Top
+t=8.558 state=idle feet=1115.94,1152.00 support=screen:Top
+t=8.658 state=idle feet=1115.94,1152.00 support=screen:Top
+t=8.758 state=idle feet=1115.94,1152.00 support=screen:Top
+t=8.858 state=idle feet=1115.94,1152.00 support=screen:Top
+t=8.958 state=idle feet=1115.94,1152.00 support=screen:Top
+t=9.058 state=idle feet=1115.94,1152.00 support=screen:Top
+t=9.158 state=idle feet=1115.94,1152.00 support=screen:Top
+t=9.259 state=idle feet=1115.94,1152.00 support=screen:Top
+t=9.359 state=idle feet=1115.94,1152.00 support=screen:Top
+window_query ms=6.0
+t=9.459 state=idle feet=1115.94,1152.00 support=screen:Top
+t=9.492 state=walk feet=1115.94,1152.00 support=screen:Top
+t=9.592 state=walk feet=1111.73,1152.00 support=screen:Top
+t=9.692 state=walk feet=1107.53,1152.00 support=screen:Top
+t=9.792 state=walk feet=1103.33,1152.00 support=screen:Top
+t=9.892 state=walk feet=1099.12,1152.00 support=screen:Top
+t=9.992 state=walk feet=1094.92,1152.00 support=screen:Top
+t=10.093 state=walk feet=1090.72,1152.00 support=screen:Top
+t=10.193 state=walk feet=1086.51,1152.00 support=screen:Top
+window_query ms=5.9
+t=10.293 state=walk feet=1082.31,1152.00 support=screen:Top
+t=10.393 state=walk feet=1078.11,1152.00 support=screen:Top
+t=10.493 state=walk feet=1073.90,1152.00 support=screen:Top
+t=10.593 state=walk feet=1069.70,1152.00 support=screen:Top
+window_query ms=4.4
+t=10.693 state=walk feet=1065.50,1152.00 support=screen:Top
+t=10.793 state=walk feet=1061.29,1152.00 support=screen:Top
+window_query ms=6.7
+t=10.893 state=walk feet=1057.09,1152.00 support=screen:Top
+t=10.993 state=walk feet=1052.89,1152.00 support=screen:Top
+window_query ms=7.6
+t=11.093 state=walk feet=1048.68,1152.00 support=screen:Top
+t=11.193 state=walk feet=1044.48,1152.00 support=screen:Top
+t=11.294 state=walk feet=1040.28,1152.00 support=screen:Top
+t=11.394 state=walk feet=1036.07,1152.00 support=screen:Top
+t=11.494 state=walk feet=1031.87,1152.00 support=screen:Top
+t=11.594 state=walk feet=1027.66,1152.00 support=screen:Top
+window_query ms=4.7
+t=11.694 state=walk feet=1023.46,1152.00 support=screen:Top
+t=11.794 state=walk feet=1019.26,1152.00 support=screen:Top
+t=11.894 state=walk feet=1015.05,1152.00 support=screen:Top
+t=11.994 state=walk feet=1010.85,1152.00 support=screen:Top
+window_query ms=7.1
+t=12.094 state=walk feet=1006.65,1152.00 support=screen:Top
+t=12.194 state=walk feet=1002.44,1152.00 support=screen:Top
+t=12.294 state=walk feet=998.24,1152.00 support=screen:Top
+t=12.394 state=walk feet=994.04,1152.00 support=screen:Top
+window_query ms=8.2
+t=12.494 state=walk feet=989.83,1152.00 support=screen:Top
+t=12.595 state=walk feet=985.63,1152.00 support=screen:Top
+window_query ms=6.5
+t=12.695 state=walk feet=981.43,1152.00 support=screen:Top
+t=12.795 state=walk feet=977.22,1152.00 support=screen:Top
+t=12.895 state=walk feet=973.02,1152.00 support=screen:Top
+frame_gap t=13.013 gap_ms=33.2 budget_ms=16.7
+t=13.013 state=walk feet=968.05,1152.00 support=screen:Top
+window_query ms=4.2
+t=13.128 state=walk feet=963.21,1152.00 support=screen:Top
+t=13.228 state=walk feet=959.01,1152.00 support=screen:Top
+window_query ms=11.0
+t=13.262 state=idle feet=957.86,1152.00 support=screen:Top
+t=13.362 state=idle feet=957.86,1152.00 support=screen:Top
+t=13.462 state=idle feet=957.86,1152.00 support=screen:Top
+t=13.562 state=idle feet=957.86,1152.00 support=screen:Top
+t=13.662 state=idle feet=957.86,1152.00 support=screen:Top
+t=13.762 state=idle feet=957.86,1152.00 support=screen:Top
+t=13.862 state=idle feet=957.86,1152.00 support=screen:Top
+t=13.962 state=idle feet=957.86,1152.00 support=screen:Top
+window_query ms=6.4
+t=14.062 state=idle feet=957.86,1152.00 support=screen:Top
+t=14.163 state=idle feet=957.86,1152.00 support=screen:Top
+window_query ms=7.8
+t=14.263 state=idle feet=957.86,1152.00 support=screen:Top
+t=14.363 state=idle feet=957.86,1152.00 support=screen:Top
+window_query ms=8.8
+t=14.463 state=idle feet=957.86,1152.00 support=screen:Top
+t=14.563 state=idle feet=957.86,1152.00 support=screen:Top
+window_query ms=7.0
+t=14.663 state=idle feet=957.86,1152.00 support=screen:Top
+t=14.763 state=idle feet=957.86,1152.00 support=screen:Top
+window_query ms=7.4
+t=14.863 state=idle feet=957.86,1152.00 support=screen:Top
+t=14.963 state=idle feet=957.86,1152.00 support=screen:Top
+t=15.030 state=walk feet=957.86,1152.00 support=screen:Top
+window_query ms=4.6
+t=15.130 state=walk feet=953.65,1152.00 support=screen:Top
+t=15.230 state=walk feet=949.45,1152.00 support=screen:Top
+window_query ms=6.0
+t=15.330 state=walk feet=945.25,1152.00 support=screen:Top
+t=15.430 state=walk feet=941.04,1152.00 support=screen:Top
+window_query ms=5.8
+t=15.530 state=walk feet=936.84,1152.00 support=screen:Top
+t=15.630 state=walk feet=932.64,1152.00 support=screen:Top
+window_query ms=4.8
+t=15.730 state=walk feet=928.43,1152.00 support=screen:Top
+t=15.831 state=walk feet=924.23,1152.00 support=screen:Top
+window_query ms=5.4
+t=15.931 state=walk feet=920.02,1152.00 support=screen:Top
+t=16.031 state=walk feet=915.82,1152.00 support=screen:Top
+window_query ms=5.2
+t=16.131 state=walk feet=911.62,1152.00 support=screen:Top
+t=16.231 state=walk feet=907.41,1152.00 support=screen:Top
+window_query ms=4.9
+t=16.331 state=walk feet=903.21,1152.00 support=screen:Top
+t=16.431 state=walk feet=899.01,1152.00 support=screen:Top
+window_query ms=7.1
+t=16.531 state=walk feet=894.80,1152.00 support=screen:Top
+t=16.565 state=idle feet=894.03,1152.00 support=screen:Top
+t=16.665 state=idle feet=894.03,1152.00 support=screen:Top
+t=16.765 state=idle feet=894.03,1152.00 support=screen:Top
+t=16.865 state=idle feet=894.03,1152.00 support=screen:Top
+t=16.965 state=idle feet=894.03,1152.00 support=screen:Top
+t=17.065 state=idle feet=894.03,1152.00 support=screen:Top
+t=17.165 state=idle feet=894.03,1152.00 support=screen:Top
+window_query ms=5.2
+t=17.265 state=idle feet=894.03,1152.00 support=screen:Top
+t=17.365 state=idle feet=894.03,1152.00 support=screen:Top
+t=17.465 state=idle feet=894.03,1152.00 support=screen:Top
+t=17.565 state=idle feet=894.03,1152.00 support=screen:Top
+t=17.665 state=idle feet=894.03,1152.00 support=screen:Top
+t=17.765 state=idle feet=894.03,1152.00 support=screen:Top
+t=17.866 state=idle feet=894.03,1152.00 support=screen:Top
+t=17.966 state=idle feet=894.03,1152.00 support=screen:Top
+t=18.066 state=idle feet=894.03,1152.00 support=screen:Top
+t=18.166 state=idle feet=894.03,1152.00 support=screen:Top
+t=18.266 state=idle feet=894.03,1152.00 support=screen:Top
+t=18.299 state=walk feet=894.03,1152.00 support=screen:Top
+t=18.399 state=walk feet=898.24,1152.00 support=screen:Top
+window_query ms=6.3
+t=18.499 state=walk feet=902.44,1152.00 support=screen:Top
+t=18.600 state=walk feet=906.64,1152.00 support=screen:Top
+t=18.700 state=walk feet=910.85,1152.00 support=screen:Top
+t=18.800 state=walk feet=915.05,1152.00 support=screen:Top
+t=18.900 state=walk feet=919.25,1152.00 support=screen:Top
+t=19.000 state=walk feet=923.46,1152.00 support=screen:Top
+t=19.100 state=walk feet=927.66,1152.00 support=screen:Top
+t=19.200 state=walk feet=931.87,1152.00 support=screen:Top
+window_query ms=5.4
+t=19.300 state=walk feet=936.07,1152.00 support=screen:Top
+t=19.400 state=walk feet=940.27,1152.00 support=screen:Top
+t=19.500 state=walk feet=944.48,1152.00 support=screen:Top
+t=19.600 state=walk feet=948.68,1152.00 support=screen:Top
+t=19.700 state=walk feet=952.88,1152.00 support=screen:Top
+t=19.801 state=walk feet=957.09,1152.00 support=screen:Top
+window_query ms=8.9
+t=19.901 state=walk feet=961.29,1152.00 support=screen:Top
+t=20.001 state=walk feet=965.49,1152.00 support=screen:Top
+t=20.101 state=walk feet=969.70,1152.00 support=screen:Top
+t=20.201 state=walk feet=973.90,1152.00 support=screen:Top
+window_query ms=5.5
+t=20.301 state=walk feet=978.10,1152.00 support=screen:Top
+t=20.401 state=walk feet=982.31,1152.00 support=screen:Top
+t=20.501 state=walk feet=986.51,1152.00 support=screen:Top
+t=20.601 state=walk feet=990.71,1152.00 support=screen:Top
+t=20.701 state=walk feet=994.92,1152.00 support=screen:Top
+t=20.801 state=walk feet=999.12,1152.00 support=screen:Top
+window_query ms=5.5
+t=20.901 state=walk feet=1003.32,1152.00 support=screen:Top
+t=21.001 state=walk feet=1007.53,1152.00 support=screen:Top
+window_query ms=4.8
+t=21.102 state=walk feet=1011.73,1152.00 support=screen:Top
+t=21.202 state=walk feet=1015.93,1152.00 support=screen:Top
+window_query ms=5.0
+t=21.302 state=walk feet=1020.14,1152.00 support=screen:Top
+t=21.402 state=walk feet=1024.34,1152.00 support=screen:Top
+window_query ms=14.2
+t=21.502 state=walk feet=1028.54,1152.00 support=screen:Top
+t=21.602 state=walk feet=1032.75,1152.00 support=screen:Top
+t=21.702 state=walk feet=1036.95,1152.00 support=screen:Top
+t=21.802 state=walk feet=1041.15,1152.00 support=screen:Top
+t=21.902 state=walk feet=1045.36,1152.00 support=screen:Top
+t=22.002 state=walk feet=1049.56,1152.00 support=screen:Top
+window_query ms=7.2
+t=22.102 state=walk feet=1053.77,1152.00 support=screen:Top
+t=22.202 state=walk feet=1057.97,1152.00 support=screen:Top
+t=22.303 state=walk feet=1062.17,1152.00 support=screen:Top
+t=22.403 state=walk feet=1066.38,1152.00 support=screen:Top
+t=22.503 state=walk feet=1070.58,1152.00 support=screen:Top
+t=22.603 state=walk feet=1074.78,1152.00 support=screen:Top
+t=22.703 state=walk feet=1078.99,1152.00 support=screen:Top
+t=22.803 state=walk feet=1083.19,1152.00 support=screen:Top
+t=22.903 state=walk feet=1087.39,1152.00 support=screen:Top
+t=23.003 state=walk feet=1091.60,1152.00 support=screen:Top
+t=23.103 state=walk feet=1095.80,1152.00 support=screen:Top
+frame_gap t=23.285 gap_ms=113.8 budget_ms=16.7
+t=23.285 state=walk feet=1102.80,1152.00 support=screen:Top
+window_query ms=56.5
+t=23.387 state=walk feet=1107.09,1152.00 support=screen:Top
+frame_gap t=23.460 gap_ms=54.4 budget_ms=16.7
+frame_gap t=23.487 gap_ms=27.4 budget_ms=16.7
+t=23.487 state=walk feet=1111.29,1152.00 support=screen:Top
+window_query ms=28.6
+t=23.587 state=walk feet=1115.50,1152.00 support=screen:Top
+t=23.687 state=walk feet=1119.70,1152.00 support=screen:Top
+t=23.787 state=walk feet=1123.90,1152.00 support=screen:Top
+t=23.887 state=walk feet=1128.11,1152.00 support=screen:Top
+frame_gap t=24.961 gap_ms=1005.3 budget_ms=16.7
+t=24.961 state=walk feet=1135.11,1152.00 support=screen:Top
+frame_gap t=24.988 gap_ms=27.6 budget_ms=16.7
+t=25.071 state=walk feet=1139.77,1152.00 support=screen:Top
+t=25.172 state=walk feet=1143.97,1152.00 support=screen:Top
+window_query ms=10.2
+t=25.272 state=walk feet=1148.18,1152.00 support=screen:Top
+t=25.372 state=walk feet=1152.38,1152.00 support=screen:Top
+t=25.422 state=idle feet=1154.22,1152.00 support=screen:Top
+t=25.522 state=idle feet=1154.22,1152.00 support=screen:Top
+t=25.622 state=idle feet=1154.22,1152.00 support=screen:Top
+t=25.739 state=idle feet=1154.22,1152.00 support=screen:Top
+t=25.839 state=idle feet=1154.22,1152.00 support=screen:Top
+t=25.939 state=idle feet=1154.22,1152.00 support=screen:Top
+t=26.039 state=idle feet=1154.22,1152.00 support=screen:Top
+t=26.139 state=idle feet=1154.22,1152.00 support=screen:Top
+t=26.239 state=idle feet=1154.22,1152.00 support=screen:Top
+window_query ms=11.4
+t=26.339 state=idle feet=1154.22,1152.00 support=screen:Top
+t=26.373 state=walk feet=1154.22,1152.00 support=screen:Top
+t=26.473 state=walk feet=1158.42,1152.00 support=screen:Top
+t=26.573 state=walk feet=1162.63,1152.00 support=screen:Top
+t=26.673 state=walk feet=1166.83,1152.00 support=screen:Top
+t=26.773 state=walk feet=1171.03,1152.00 support=screen:Top
+t=26.873 state=walk feet=1175.24,1152.00 support=screen:Top
+t=26.973 state=walk feet=1179.44,1152.00 support=screen:Top
+t=27.073 state=walk feet=1183.64,1152.00 support=screen:Top
+t=27.173 state=walk feet=1187.85,1152.00 support=screen:Top
+t=27.273 state=walk feet=1192.05,1152.00 support=screen:Top
+t=27.373 state=walk feet=1196.25,1152.00 support=screen:Top
+t=27.473 state=walk feet=1200.46,1152.00 support=screen:Top
+t=27.574 state=walk feet=1204.66,1152.00 support=screen:Top
+t=27.674 state=walk feet=1208.86,1152.00 support=screen:Top
+t=27.740 state=idle feet=1211.28,1152.00 support=screen:Top
+t=27.840 state=idle feet=1211.28,1152.00 support=screen:Top
+t=27.941 state=idle feet=1211.28,1152.00 support=screen:Top
+t=28.041 state=idle feet=1211.28,1152.00 support=screen:Top
+t=28.141 state=idle feet=1211.28,1152.00 support=screen:Top
+t=28.241 state=idle feet=1211.28,1152.00 support=screen:Top
+t=28.341 state=idle feet=1211.28,1152.00 support=screen:Top
+t=28.441 state=idle feet=1211.28,1152.00 support=screen:Top
+t=28.541 state=idle feet=1211.28,1152.00 support=screen:Top
+t=28.641 state=idle feet=1211.28,1152.00 support=screen:Top
+t=28.741 state=idle feet=1211.28,1152.00 support=screen:Top
+t=28.841 state=idle feet=1211.28,1152.00 support=screen:Top
+t=28.941 state=idle feet=1211.28,1152.00 support=screen:Top
+t=29.041 state=idle feet=1211.28,1152.00 support=screen:Top
+t=29.075 state=walk feet=1211.28,1152.00 support=screen:Top
+t=29.175 state=walk feet=1215.48,1152.00 support=screen:Top
+t=29.275 state=walk feet=1219.68,1152.00 support=screen:Top
+t=29.375 state=walk feet=1223.89,1152.00 support=screen:Top
+t=29.475 state=walk feet=1228.09,1152.00 support=screen:Top
+frame_gap t=29.593 gap_ms=34.1 budget_ms=16.7
+t=29.593 state=walk feet=1233.02,1152.00 support=screen:Top
+t=29.709 state=walk feet=1237.90,1152.00 support=screen:Top
+t=29.809 state=walk feet=1242.10,1152.00 support=screen:Top
+t=29.909 state=walk feet=1246.30,1152.00 support=screen:Top
+t=30.009 state=walk feet=1250.51,1152.00 support=screen:Top
+t=30.109 state=walk feet=1254.71,1152.00 support=screen:Top
+t=30.209 state=walk feet=1258.92,1152.00 support=screen:Top
+t=30.309 state=walk feet=1263.12,1152.00 support=screen:Top
+t=30.409 state=walk feet=1267.32,1152.00 support=screen:Top
+t=30.509 state=walk feet=1271.53,1152.00 support=screen:Top
+t=30.609 state=walk feet=1275.73,1152.00 support=screen:Top
+window_query ms=5.7
+t=30.709 state=walk feet=1279.93,1152.00 support=screen:Top
+t=30.810 state=walk feet=1284.14,1152.00 support=screen:Top
+window_query ms=6.5
+t=30.910 state=walk feet=1288.34,1152.00 support=screen:Top
+t=31.010 state=walk feet=1292.54,1152.00 support=screen:Top
+window_query ms=6.9
+t=31.110 state=walk feet=1296.75,1152.00 support=screen:Top
+t=31.210 state=walk feet=1300.95,1152.00 support=screen:Top
+t=31.310 state=walk feet=1305.15,1152.00 support=screen:Top
+t=31.410 state=walk feet=1309.36,1152.00 support=screen:Top
+t=31.510 state=walk feet=1313.56,1152.00 support=screen:Top
+t=31.610 state=walk feet=1317.76,1152.00 support=screen:Top
+t=31.710 state=walk feet=1321.97,1152.00 support=screen:Top
+t=31.810 state=walk feet=1326.17,1152.00 support=screen:Top
+window_query ms=5.8
+t=31.910 state=walk feet=1330.37,1152.00 support=screen:Top
+t=32.011 state=walk feet=1334.58,1152.00 support=screen:Top
+window_query ms=17.9
+frame_gap t=32.062 gap_ms=32.4 budget_ms=16.7
+t=32.111 state=walk feet=1338.78,1152.00 support=screen:Top
+t=32.211 state=walk feet=1342.98,1152.00 support=screen:Top
+t=32.311 state=walk feet=1347.19,1152.00 support=screen:Top
+t=32.411 state=walk feet=1351.39,1152.00 support=screen:Top
+window_query ms=5.8
+t=32.511 state=walk feet=1355.59,1152.00 support=screen:Top
+frame_gap t=32.617 gap_ms=37.7 budget_ms=16.7
+t=32.617 state=walk feet=1360.06,1152.00 support=screen:Top
+frame_gap t=32.644 gap_ms=27.1 budget_ms=16.7
+t=32.728 state=walk feet=1364.70,1152.00 support=screen:Top
+t=32.828 state=walk feet=1368.91,1152.00 support=screen:Top
+window_query ms=8.5
+t=32.928 state=walk feet=1373.11,1152.00 support=screen:Top
+t=33.028 state=walk feet=1377.31,1152.00 support=screen:Top
+t=33.128 state=walk feet=1381.52,1152.00 support=screen:Top
+t=33.228 state=walk feet=1385.72,1152.00 support=screen:Top
+window_query ms=7.0
+t=33.328 state=walk feet=1389.92,1152.00 support=screen:Top
+t=33.428 state=walk feet=1394.13,1152.00 support=screen:Top
+window_query ms=6.6
+t=33.528 state=walk feet=1398.33,1152.00 support=screen:Top
+t=33.629 state=walk feet=1402.53,1152.00 support=screen:Top
+window_query ms=9.0
+t=33.729 state=walk feet=1406.74,1152.00 support=screen:Top
+t=33.829 state=walk feet=1410.94,1152.00 support=screen:Top
+t=33.929 state=walk feet=1415.14,1152.00 support=screen:Top
+t=34.029 state=walk feet=1419.35,1152.00 support=screen:Top
+window_query ms=6.0
+t=34.129 state=walk feet=1423.55,1152.00 support=screen:Top
+t=34.229 state=walk feet=1427.75,1152.00 support=screen:Top
+t=34.329 state=walk feet=1431.96,1152.00 support=screen:Top
+t=34.429 state=walk feet=1436.16,1152.00 support=screen:Top
+window_query ms=6.8
+t=34.529 state=walk feet=1440.36,1152.00 support=screen:Top
+t=34.629 state=walk feet=1444.57,1152.00 support=screen:Top
+frame_gap t=34.681 gap_ms=26.9 budget_ms=16.7
+t=34.729 state=walk feet=1448.77,1152.00 support=screen:Top
+t=34.830 state=walk feet=1452.97,1152.00 support=screen:Top
+t=34.930 state=walk feet=1457.18,1152.00 support=screen:Top
+t=35.030 state=walk feet=1461.38,1152.00 support=screen:Top
+window_query ms=9.5
+t=35.130 state=walk feet=1465.58,1152.00 support=screen:Top
+t=35.196 state=idle feet=1467.92,1152.00 support=screen:Top
+window_query ms=4.4
+t=35.297 state=idle feet=1467.92,1152.00 support=screen:Top
+t=35.397 state=idle feet=1467.92,1152.00 support=screen:Top
+window_query ms=8.9
+frame_gap t=35.480 gap_ms=64.8 budget_ms=33.3
+t=35.513 state=idle feet=1467.92,1152.00 support=screen:Top
+t=35.613 state=idle feet=1467.92,1152.00 support=screen:Top
+window_query ms=10.2
+t=35.714 state=idle feet=1467.92,1152.00 support=screen:Top
+t=35.814 state=idle feet=1467.92,1152.00 support=screen:Top
+window_query ms=11.1
+t=35.914 state=idle feet=1467.92,1152.00 support=screen:Top
+t=36.014 state=idle feet=1467.92,1152.00 support=screen:Top
+t=36.114 state=idle feet=1467.92,1152.00 support=screen:Top
+t=36.214 state=idle feet=1467.92,1152.00 support=screen:Top
+window_query ms=10.7
+t=36.314 state=idle feet=1467.92,1152.00 support=screen:Top
+t=36.414 state=idle feet=1467.92,1152.00 support=screen:Top
+t=36.514 state=idle feet=1467.92,1152.00 support=screen:Top
+t=36.614 state=idle feet=1467.92,1152.00 support=screen:Top
+window_query ms=8.7
+t=36.714 state=idle feet=1467.92,1152.00 support=screen:Top
+t=36.814 state=idle feet=1467.92,1152.00 support=screen:Top
+window_query ms=13.3
+t=36.915 state=idle feet=1467.92,1152.00 support=screen:Top
+t=37.015 state=idle feet=1467.92,1152.00 support=screen:Top
+t=37.115 state=idle feet=1467.92,1152.00 support=screen:Top
+t=37.215 state=idle feet=1467.92,1152.00 support=screen:Top
+window_query ms=16.7
+t=37.282 state=walk feet=1467.92,1152.00 support=screen:Top
+t=37.382 state=walk feet=1472.12,1152.00 support=screen:Top
+window_query ms=12.7
+t=37.482 state=walk feet=1476.33,1152.00 support=screen:Top
+t=37.582 state=walk feet=1480.53,1152.00 support=screen:Top
+window_query ms=8.4
+t=37.682 state=walk feet=1484.73,1152.00 support=screen:Top
+t=37.782 state=walk feet=1488.94,1152.00 support=screen:Top
+t=37.882 state=walk feet=1493.14,1152.00 support=screen:Top
+t=37.982 state=walk feet=1497.34,1152.00 support=screen:Top
+window_query ms=5.5
+t=38.082 state=walk feet=1501.55,1152.00 support=screen:Top
+t=38.182 state=walk feet=1505.75,1152.00 support=screen:Top
+window_query ms=9.7
+t=38.282 state=walk feet=1509.95,1152.00 support=screen:Top
+t=38.382 state=walk feet=1514.16,1152.00 support=screen:Top
+window_query ms=10.1
+t=38.483 state=walk feet=1518.36,1152.00 support=screen:Top
+t=38.583 state=walk feet=1522.56,1152.00 support=screen:Top
+t=38.683 state=walk feet=1526.77,1152.00 support=screen:Top
+t=38.783 state=walk feet=1530.97,1152.00 support=screen:Top
+t=38.883 state=walk feet=1535.17,1152.00 support=screen:Top
+t=38.983 state=walk feet=1539.38,1152.00 support=screen:Top
+t=39.083 state=walk feet=1543.58,1152.00 support=screen:Top
+t=39.183 state=walk feet=1547.78,1152.00 support=screen:Top
+t=39.283 state=walk feet=1551.99,1152.00 support=screen:Top
+t=39.383 state=walk feet=1556.19,1152.00 support=screen:Top
+t=39.483 state=walk feet=1560.40,1152.00 support=screen:Top
+t=39.583 state=walk feet=1564.60,1152.00 support=screen:Top
+t=39.684 state=walk feet=1568.80,1152.00 support=screen:Top
+t=39.784 state=walk feet=1573.01,1152.00 support=screen:Top
+t=39.884 state=walk feet=1577.21,1152.00 support=screen:Top
+t=39.984 state=walk feet=1581.41,1152.00 support=screen:Top
+t=40.084 state=walk feet=1585.62,1152.00 support=screen:Top
+t=40.184 state=walk feet=1589.82,1152.00 support=screen:Top
+t=40.284 state=walk feet=1594.02,1152.00 support=screen:Top
+t=40.384 state=walk feet=1598.23,1152.00 support=screen:Top
+window_query ms=13.6
+t=40.484 state=walk feet=1602.43,1152.00 support=screen:Top
+t=40.584 state=walk feet=1606.63,1152.00 support=screen:Top
+window_query ms=5.0
+t=40.684 state=walk feet=1610.84,1152.00 support=screen:Top
+t=40.784 state=walk feet=1615.04,1152.00 support=screen:Top
+t=40.884 state=walk feet=1619.24,1152.00 support=screen:Top
+t=40.985 state=walk feet=1623.45,1152.00 support=screen:Top
+t=41.085 state=walk feet=1627.65,1152.00 support=screen:Top
+t=41.185 state=walk feet=1631.85,1152.00 support=screen:Top
+t=41.285 state=walk feet=1636.06,1152.00 support=screen:Top
+t=41.385 state=walk feet=1640.26,1152.00 support=screen:Top
+t=41.485 state=walk feet=1644.46,1152.00 support=screen:Top
+t=41.585 state=walk feet=1648.67,1152.00 support=screen:Top
+t=41.685 state=walk feet=1652.87,1152.00 support=screen:Top
+t=41.785 state=idle feet=1656.75,1152.00 support=screen:Top
+t=41.885 state=idle feet=1656.75,1152.00 support=screen:Top
+t=41.985 state=idle feet=1656.75,1152.00 support=screen:Top
+t=42.085 state=idle feet=1656.75,1152.00 support=screen:Top
+t=42.186 state=idle feet=1656.75,1152.00 support=screen:Top
+t=42.286 state=idle feet=1656.75,1152.00 support=screen:Top
+t=42.386 state=idle feet=1656.75,1152.00 support=screen:Top
+t=42.486 state=idle feet=1656.75,1152.00 support=screen:Top
+t=42.586 state=idle feet=1656.75,1152.00 support=screen:Top
+t=42.686 state=idle feet=1656.75,1152.00 support=screen:Top
+t=42.786 state=idle feet=1656.75,1152.00 support=screen:Top
+t=42.886 state=idle feet=1656.75,1152.00 support=screen:Top
+t=42.986 state=idle feet=1656.75,1152.00 support=screen:Top
+t=43.086 state=idle feet=1656.75,1152.00 support=screen:Top
+t=43.186 state=idle feet=1656.75,1152.00 support=screen:Top
+t=43.286 state=idle feet=1656.75,1152.00 support=screen:Top
+t=43.387 state=idle feet=1656.75,1152.00 support=screen:Top
+t=43.487 state=idle feet=1656.75,1152.00 support=screen:Top
+t=43.587 state=idle feet=1656.75,1152.00 support=screen:Top
+t=43.687 state=idle feet=1656.75,1152.00 support=screen:Top
+t=43.787 state=idle feet=1656.75,1152.00 support=screen:Top
+t=43.887 state=idle feet=1656.75,1152.00 support=screen:Top
+t=43.987 state=idle feet=1656.75,1152.00 support=screen:Top
+t=44.054 state=walk feet=1656.75,1152.00 support=screen:Top
+t=44.154 state=walk feet=1652.55,1152.00 support=screen:Top
+t=44.254 state=walk feet=1648.34,1152.00 support=screen:Top
+t=44.354 state=walk feet=1644.14,1152.00 support=screen:Top
+window_query ms=4.0
+t=44.454 state=walk feet=1639.94,1152.00 support=screen:Top
+t=44.554 state=walk feet=1635.73,1152.00 support=screen:Top
+window_query ms=13.6
+t=44.654 state=walk feet=1631.53,1152.00 support=screen:Top
+t=44.754 state=walk feet=1627.33,1152.00 support=screen:Top
+t=44.854 state=walk feet=1623.12,1152.00 support=screen:Top
+t=44.955 state=walk feet=1618.92,1152.00 support=screen:Top
+t=45.055 state=walk feet=1614.72,1152.00 support=screen:Top
+t=45.155 state=walk feet=1610.51,1152.00 support=screen:Top
+t=45.255 state=walk feet=1606.31,1152.00 support=screen:Top
+t=45.355 state=idle feet=1602.26,1152.00 support=screen:Top
+t=45.455 state=idle feet=1602.26,1152.00 support=screen:Top
+t=45.555 state=idle feet=1602.26,1152.00 support=screen:Top
+t=45.655 state=idle feet=1602.26,1152.00 support=screen:Top
+t=45.755 state=idle feet=1602.26,1152.00 support=screen:Top
+t=45.855 state=idle feet=1602.26,1152.00 support=screen:Top
+t=45.955 state=idle feet=1602.26,1152.00 support=screen:Top
+t=46.055 state=idle feet=1602.26,1152.00 support=screen:Top
+t=46.155 state=idle feet=1602.26,1152.00 support=screen:Top
+t=46.256 state=idle feet=1602.26,1152.00 support=screen:Top
+t=46.356 state=idle feet=1602.26,1152.00 support=screen:Top
+t=46.456 state=idle feet=1602.26,1152.00 support=screen:Top
+t=46.556 state=idle feet=1602.26,1152.00 support=screen:Top
+t=46.656 state=walk feet=1602.26,1152.00 support=screen:Top
+t=46.756 state=walk feet=1598.05,1152.00 support=screen:Top
+t=46.856 state=walk feet=1593.85,1152.00 support=screen:Top
+t=46.956 state=walk feet=1589.64,1152.00 support=screen:Top
+t=47.056 state=walk feet=1585.44,1152.00 support=screen:Top
+t=47.156 state=walk feet=1581.24,1152.00 support=screen:Top
+t=47.256 state=walk feet=1577.03,1152.00 support=screen:Top
+t=47.356 state=walk feet=1572.83,1152.00 support=screen:Top
+t=47.457 state=walk feet=1568.63,1152.00 support=screen:Top
+t=47.557 state=walk feet=1564.42,1152.00 support=screen:Top
+t=47.657 state=walk feet=1560.22,1152.00 support=screen:Top
+t=47.757 state=walk feet=1556.02,1152.00 support=screen:Top
+t=47.857 state=walk feet=1551.81,1152.00 support=screen:Top
+t=47.957 state=walk feet=1547.61,1152.00 support=screen:Top
+t=48.057 state=walk feet=1543.41,1152.00 support=screen:Top
+t=48.157 state=walk feet=1539.20,1152.00 support=screen:Top
+t=48.257 state=walk feet=1535.00,1152.00 support=screen:Top
+t=48.357 state=walk feet=1530.80,1152.00 support=screen:Top
+t=48.457 state=walk feet=1526.59,1152.00 support=screen:Top
+t=48.557 state=walk feet=1522.39,1152.00 support=screen:Top
+t=48.658 state=walk feet=1518.19,1152.00 support=screen:Top
+t=48.758 state=walk feet=1513.98,1152.00 support=screen:Top
+t=48.858 state=walk feet=1509.78,1152.00 support=screen:Top
+t=48.958 state=walk feet=1505.58,1152.00 support=screen:Top
+t=49.058 state=walk feet=1501.37,1152.00 support=screen:Top
+t=49.158 state=walk feet=1497.17,1152.00 support=screen:Top
+t=49.258 state=walk feet=1492.97,1152.00 support=screen:Top
+t=49.358 state=walk feet=1488.76,1152.00 support=screen:Top
+t=49.458 state=walk feet=1484.56,1152.00 support=screen:Top
+t=49.558 state=walk feet=1480.35,1152.00 support=screen:Top
+t=49.658 state=walk feet=1476.15,1152.00 support=screen:Top
+window_query ms=5.1
+window_query ms=5.7
+frame_gap t=50.698 gap_ms=1004.5 budget_ms=16.7
+t=50.698 state=walk feet=1470.55,1152.00 support=screen:Top
+frame_gap t=50.726 gap_ms=28.4 budget_ms=16.7
+t=50.809 state=walk feet=1465.86,1152.00 support=screen:Top
+t=50.909 state=walk feet=1461.65,1152.00 support=screen:Top
+t=51.009 state=walk feet=1457.45,1152.00 support=screen:Top
+t=51.110 state=walk feet=1453.24,1152.00 support=screen:Top
+t=51.210 state=walk feet=1449.04,1152.00 support=screen:Top
+t=51.310 state=walk feet=1444.84,1152.00 support=screen:Top
+t=51.410 state=walk feet=1440.63,1152.00 support=screen:Top
+t=51.427 state=idle feet=1440.30,1152.00 support=screen:Top
+t=51.527 state=idle feet=1440.30,1152.00 support=screen:Top
+t=51.627 state=idle feet=1440.30,1152.00 support=screen:Top
+t=51.727 state=idle feet=1440.30,1152.00 support=screen:Top
+t=51.827 state=idle feet=1440.30,1152.00 support=screen:Top
+window_query ms=4.5
+t=51.927 state=idle feet=1440.30,1152.00 support=screen:Top
+t=52.027 state=idle feet=1440.30,1152.00 support=screen:Top
+window_query ms=9.8
+t=52.127 state=idle feet=1440.30,1152.00 support=screen:Top
+t=52.227 state=idle feet=1440.30,1152.00 support=screen:Top
+window_query ms=5.4
+t=52.327 state=idle feet=1440.30,1152.00 support=screen:Top
+t=52.427 state=idle feet=1440.30,1152.00 support=screen:Top
+t=52.528 state=walk feet=1440.30,1152.00 support=screen:Top
+t=52.628 state=walk feet=1444.50,1152.00 support=screen:Top
+t=52.728 state=walk feet=1448.70,1152.00 support=screen:Top
+t=52.828 state=walk feet=1452.91,1152.00 support=screen:Top
+t=52.928 state=walk feet=1457.11,1152.00 support=screen:Top
+t=53.028 state=walk feet=1461.31,1152.00 support=screen:Top
+t=53.128 state=walk feet=1465.52,1152.00 support=screen:Top
+t=53.228 state=walk feet=1469.72,1152.00 support=screen:Top
+t=53.328 state=walk feet=1473.92,1152.00 support=screen:Top
+t=53.428 state=walk feet=1478.13,1152.00 support=screen:Top
+window_query ms=4.2
+t=53.528 state=walk feet=1482.33,1152.00 support=screen:Top
+t=53.628 state=walk feet=1486.53,1152.00 support=screen:Top
+t=53.729 state=walk feet=1490.74,1152.00 support=screen:Top
+t=53.829 state=walk feet=1494.94,1152.00 support=screen:Top
+t=53.929 state=walk feet=1499.15,1152.00 support=screen:Top
+t=54.029 state=walk feet=1503.35,1152.00 support=screen:Top
+window_query ms=8.6
+t=54.129 state=walk feet=1507.55,1152.00 support=screen:Top
+t=54.229 state=walk feet=1511.76,1152.00 support=screen:Top
+t=54.329 state=walk feet=1515.96,1152.00 support=screen:Top
+t=54.429 state=walk feet=1520.16,1152.00 support=screen:Top
+window_query ms=7.6
+t=54.529 state=walk feet=1524.37,1152.00 support=screen:Top
+t=54.629 state=walk feet=1528.57,1152.00 support=screen:Top
+t=54.729 state=walk feet=1532.77,1152.00 support=screen:Top
+t=54.829 state=walk feet=1536.98,1152.00 support=screen:Top
+window_query ms=10.2
+t=54.930 state=walk feet=1541.18,1152.00 support=screen:Top
+t=55.030 state=walk feet=1545.38,1152.00 support=screen:Top
+window_query ms=7.1
+t=55.130 state=walk feet=1549.59,1152.00 support=screen:Top
+t=55.230 state=walk feet=1553.79,1152.00 support=screen:Top
+window_query ms=6.2
+t=55.330 state=walk feet=1557.99,1152.00 support=screen:Top
+t=55.430 state=walk feet=1562.20,1152.00 support=screen:Top
+window_query ms=9.8
+t=55.530 state=walk feet=1566.40,1152.00 support=screen:Top
+t=55.630 state=walk feet=1570.60,1152.00 support=screen:Top
+t=55.730 state=walk feet=1574.81,1152.00 support=screen:Top
+t=55.830 state=walk feet=1579.01,1152.00 support=screen:Top
+t=55.930 state=walk feet=1583.21,1152.00 support=screen:Top
+t=56.030 state=walk feet=1587.42,1152.00 support=screen:Top
+window_query ms=6.4
+t=56.130 state=walk feet=1591.62,1152.00 support=screen:Top
+t=56.231 state=walk feet=1595.82,1152.00 support=screen:Top
+t=56.331 state=walk feet=1600.03,1152.00 support=screen:Top
+t=56.431 state=walk feet=1604.23,1152.00 support=screen:Top
+window_query ms=15.4
+t=56.531 state=walk feet=1608.43,1152.00 support=screen:Top
+t=56.631 state=walk feet=1612.64,1152.00 support=screen:Top
+window_query ms=4.4
+t=56.731 state=walk feet=1616.84,1152.00 support=screen:Top
+t=56.831 state=walk feet=1621.05,1152.00 support=screen:Top
+window_query ms=8.3
+t=56.931 state=walk feet=1625.25,1152.00 support=screen:Top
+t=57.031 state=walk feet=1629.45,1152.00 support=screen:Top
+t=57.131 state=walk feet=1633.66,1152.00 support=screen:Top
+t=57.148 state=idle feet=1634.00,1152.00 support=screen:Top
+window_query ms=11.1
+t=57.248 state=idle feet=1634.00,1152.00 support=screen:Top
+t=57.348 state=idle feet=1634.00,1152.00 support=screen:Top
+window_query ms=6.1
+t=57.465 state=idle feet=1634.00,1152.00 support=screen:Top
+t=57.565 state=idle feet=1634.00,1152.00 support=screen:Top
+window_query ms=10.1
+t=57.665 state=idle feet=1634.00,1152.00 support=screen:Top
+t=57.765 state=idle feet=1634.00,1152.00 support=screen:Top
+t=57.865 state=idle feet=1634.00,1152.00 support=screen:Top
+t=57.965 state=idle feet=1634.00,1152.00 support=screen:Top
+t=58.065 state=idle feet=1634.00,1152.00 support=screen:Top
+t=58.165 state=idle feet=1634.00,1152.00 support=screen:Top
+window_query ms=4.2
+t=58.266 state=idle feet=1634.00,1152.00 support=screen:Top
+t=58.366 state=idle feet=1634.00,1152.00 support=screen:Top
+window_query ms=8.3
+t=58.466 state=idle feet=1634.00,1152.00 support=screen:Top
+t=58.566 state=walk feet=1634.00,1152.00 support=screen:Top
+window_query ms=12.0
+t=58.666 state=walk feet=1629.80,1152.00 support=screen:Top
+t=58.766 state=walk feet=1625.60,1152.00 support=screen:Top
+t=58.866 state=walk feet=1621.39,1152.00 support=screen:Top
+t=58.966 state=walk feet=1617.19,1152.00 support=screen:Top
+t=59.066 state=walk feet=1612.99,1152.00 support=screen:Top
+t=59.166 state=walk feet=1608.78,1152.00 support=screen:Top
+t=59.266 state=walk feet=1604.58,1152.00 support=screen:Top
+t=59.366 state=walk feet=1600.38,1152.00 support=screen:Top
+t=59.467 state=walk feet=1596.17,1152.00 support=screen:Top
+t=59.567 state=walk feet=1591.97,1152.00 support=screen:Top
+t=59.667 state=walk feet=1587.77,1152.00 support=screen:Top
+t=59.767 state=walk feet=1583.56,1152.00 support=screen:Top
+window_query ms=10.2
+t=59.867 state=walk feet=1579.36,1152.00 support=screen:Top
+t=59.967 state=walk feet=1575.16,1152.00 support=screen:Top
+t=60.067 state=walk feet=1570.95,1152.00 support=screen:Top
+t=60.167 state=walk feet=1566.75,1152.00 support=screen:Top
+t=60.267 state=walk feet=1562.55,1152.00 support=screen:Top
+t=60.367 state=walk feet=1558.34,1152.00 support=screen:Top
+t=60.467 state=walk feet=1554.14,1152.00 support=screen:Top
+t=60.567 state=walk feet=1549.94,1152.00 support=screen:Top
+t=60.668 state=walk feet=1545.73,1152.00 support=screen:Top
+t=60.768 state=walk feet=1541.53,1152.00 support=screen:Top
+t=60.868 state=walk feet=1537.32,1152.00 support=screen:Top
+t=60.968 state=walk feet=1533.12,1152.00 support=screen:Top
+t=61.068 state=walk feet=1528.92,1152.00 support=screen:Top
+t=61.168 state=walk feet=1524.71,1152.00 support=screen:Top
+t=61.268 state=walk feet=1520.51,1152.00 support=screen:Top
+t=61.368 state=walk feet=1516.31,1152.00 support=screen:Top
+t=61.468 state=walk feet=1512.10,1152.00 support=screen:Top
+t=61.568 state=walk feet=1507.90,1152.00 support=screen:Top
+t=61.668 state=walk feet=1503.70,1152.00 support=screen:Top
+t=61.768 state=walk feet=1499.49,1152.00 support=screen:Top
+t=61.869 state=walk feet=1495.29,1152.00 support=screen:Top
+t=61.969 state=walk feet=1491.09,1152.00 support=screen:Top
+frame_gap t=61.985 gap_ms=26.7 budget_ms=16.7
+t=62.069 state=walk feet=1486.88,1152.00 support=screen:Top
+t=62.169 state=walk feet=1482.68,1152.00 support=screen:Top
+t=62.269 state=walk feet=1478.48,1152.00 support=screen:Top
+t=62.286 state=idle feet=1477.88,1152.00 support=screen:Top
+t=62.386 state=idle feet=1477.88,1152.00 support=screen:Top
+window_query ms=14.5
+t=62.486 state=idle feet=1477.88,1152.00 support=screen:Top
+t=62.602 state=idle feet=1477.88,1152.00 support=screen:Top
+t=62.703 state=idle feet=1477.88,1152.00 support=screen:Top
+t=62.803 state=idle feet=1477.88,1152.00 support=screen:Top
+t=62.903 state=idle feet=1477.88,1152.00 support=screen:Top
+t=63.003 state=idle feet=1477.88,1152.00 support=screen:Top
+t=63.103 state=idle feet=1477.88,1152.00 support=screen:Top
+t=63.203 state=idle feet=1477.88,1152.00 support=screen:Top
+t=63.303 state=idle feet=1477.88,1152.00 support=screen:Top
+t=63.403 state=idle feet=1477.88,1152.00 support=screen:Top
+t=63.503 state=idle feet=1477.88,1152.00 support=screen:Top
+t=63.603 state=idle feet=1477.88,1152.00 support=screen:Top
+t=63.703 state=idle feet=1477.88,1152.00 support=screen:Top
+t=63.803 state=idle feet=1477.88,1152.00 support=screen:Top
+t=63.904 state=idle feet=1477.88,1152.00 support=screen:Top
+t=64.004 state=idle feet=1477.88,1152.00 support=screen:Top
+t=64.104 state=idle feet=1477.88,1152.00 support=screen:Top
+t=64.204 state=idle feet=1477.88,1152.00 support=screen:Top
+t=64.304 state=idle feet=1477.88,1152.00 support=screen:Top
+t=64.404 state=idle feet=1477.88,1152.00 support=screen:Top
+t=64.504 state=idle feet=1477.88,1152.00 support=screen:Top
+t=64.604 state=idle feet=1477.88,1152.00 support=screen:Top
+t=64.704 state=idle feet=1477.88,1152.00 support=screen:Top
+t=64.804 state=idle feet=1477.88,1152.00 support=screen:Top
+t=64.904 state=walk feet=1477.88,1152.00 support=screen:Top
+t=65.004 state=walk feet=1473.68,1152.00 support=screen:Top
+t=65.105 state=walk feet=1469.48,1152.00 support=screen:Top
+t=65.205 state=walk feet=1465.27,1152.00 support=screen:Top
+t=65.305 state=walk feet=1461.07,1152.00 support=screen:Top
+t=65.405 state=walk feet=1456.87,1152.00 support=screen:Top
+t=65.505 state=walk feet=1452.66,1152.00 support=screen:Top
+t=65.605 state=walk feet=1448.46,1152.00 support=screen:Top
+t=65.705 state=walk feet=1444.26,1152.00 support=screen:Top
+t=65.805 state=walk feet=1440.05,1152.00 support=screen:Top
+t=65.905 state=walk feet=1435.85,1152.00 support=screen:Top
+t=66.005 state=walk feet=1431.65,1152.00 support=screen:Top
+t=66.105 state=walk feet=1427.44,1152.00 support=screen:Top
+t=66.205 state=walk feet=1423.24,1152.00 support=screen:Top
+t=66.306 state=walk feet=1419.04,1152.00 support=screen:Top
+t=66.406 state=walk feet=1414.83,1152.00 support=screen:Top
+t=66.506 state=walk feet=1410.63,1152.00 support=screen:Top
+t=66.606 state=walk feet=1406.43,1152.00 support=screen:Top
+t=66.706 state=idle feet=1402.39,1152.00 support=screen:Top
+t=66.806 state=idle feet=1402.39,1152.00 support=screen:Top
+t=66.906 state=idle feet=1402.39,1152.00 support=screen:Top
+t=67.006 state=idle feet=1402.39,1152.00 support=screen:Top
+t=67.106 state=idle feet=1402.39,1152.00 support=screen:Top
+t=67.206 state=idle feet=1402.39,1152.00 support=screen:Top
+t=67.306 state=idle feet=1402.39,1152.00 support=screen:Top
+t=67.406 state=idle feet=1402.39,1152.00 support=screen:Top
+t=67.507 state=idle feet=1402.39,1152.00 support=screen:Top
+t=67.607 state=idle feet=1402.39,1152.00 support=screen:Top
+t=67.707 state=idle feet=1402.39,1152.00 support=screen:Top
+t=67.807 state=idle feet=1402.39,1152.00 support=screen:Top
+t=67.907 state=idle feet=1402.39,1152.00 support=screen:Top
+t=68.007 state=idle feet=1402.39,1152.00 support=screen:Top
+t=68.107 state=walk feet=1402.39,1152.00 support=screen:Top
+t=68.207 state=walk feet=1406.59,1152.00 support=screen:Top
+t=68.307 state=walk feet=1410.80,1152.00 support=screen:Top
+t=68.407 state=walk feet=1415.00,1152.00 support=screen:Top
+t=68.507 state=walk feet=1419.20,1152.00 support=screen:Top
+t=68.607 state=walk feet=1423.41,1152.00 support=screen:Top
+t=68.707 state=walk feet=1427.61,1152.00 support=screen:Top
+t=68.808 state=walk feet=1431.81,1152.00 support=screen:Top
+t=68.908 state=walk feet=1436.02,1152.00 support=screen:Top
+t=69.008 state=walk feet=1440.22,1152.00 support=screen:Top
+t=69.108 state=walk feet=1444.42,1152.00 support=screen:Top
+t=69.208 state=walk feet=1448.63,1152.00 support=screen:Top
+window_query ms=5.1
+t=69.308 state=walk feet=1452.83,1152.00 support=screen:Top
+t=69.408 state=walk feet=1457.03,1152.00 support=screen:Top
+window_query ms=7.2
+t=69.508 state=walk feet=1461.24,1152.00 support=screen:Top
+t=69.608 state=walk feet=1465.44,1152.00 support=screen:Top
+t=69.708 state=walk feet=1469.65,1152.00 support=screen:Top
+t=69.808 state=walk feet=1473.85,1152.00 support=screen:Top
+t=69.908 state=walk feet=1478.05,1152.00 support=screen:Top
+t=70.009 state=walk feet=1482.26,1152.00 support=screen:Top
+t=70.109 state=walk feet=1486.46,1152.00 support=screen:Top
+t=70.209 state=walk feet=1490.66,1152.00 support=screen:Top
+t=70.309 state=walk feet=1494.87,1152.00 support=screen:Top
+t=70.409 state=walk feet=1499.07,1152.00 support=screen:Top
+window_query ms=9.0
+t=70.509 state=walk feet=1503.27,1152.00 support=screen:Top
+t=70.609 state=walk feet=1507.48,1152.00 support=screen:Top
+window_query ms=6.3
+t=70.709 state=walk feet=1511.68,1152.00 support=screen:Top
+t=70.809 state=walk feet=1515.88,1152.00 support=screen:Top
+t=70.909 state=walk feet=1520.09,1152.00 support=screen:Top
+t=71.009 state=walk feet=1524.29,1152.00 support=screen:Top
+t=71.109 state=walk feet=1528.49,1152.00 support=screen:Top
+t=71.210 state=walk feet=1532.70,1152.00 support=screen:Top
+window_query ms=5.5
+t=71.310 state=walk feet=1536.90,1152.00 support=screen:Top
+t=71.410 state=walk feet=1541.10,1152.00 support=screen:Top
+t=71.510 state=walk feet=1545.31,1152.00 support=screen:Top
+t=71.610 state=walk feet=1549.51,1152.00 support=screen:Top
+window_query ms=13.4
+t=71.710 state=walk feet=1553.71,1152.00 support=screen:Top
+t=71.810 state=walk feet=1557.92,1152.00 support=screen:Top
+window_query ms=7.8
+t=71.910 state=walk feet=1562.12,1152.00 support=screen:Top
+t=72.010 state=walk feet=1566.32,1152.00 support=screen:Top
+window_query ms=8.1
+t=72.110 state=walk feet=1570.53,1152.00 support=screen:Top
+t=72.210 state=walk feet=1574.73,1152.00 support=screen:Top
+window_query ms=5.8
+t=72.310 state=walk feet=1578.93,1152.00 support=screen:Top
+t=72.411 state=walk feet=1583.14,1152.00 support=screen:Top
+window_query ms=6.9
+t=72.511 state=walk feet=1587.34,1152.00 support=screen:Top
+t=72.611 state=walk feet=1591.55,1152.00 support=screen:Top
+window_query ms=5.9
+t=72.711 state=walk feet=1595.75,1152.00 support=screen:Top
+t=72.811 state=idle feet=1599.64,1152.00 support=screen:Top
+t=72.911 state=idle feet=1599.64,1152.00 support=screen:Top
+t=73.011 state=idle feet=1599.64,1152.00 support=screen:Top
+t=73.111 state=idle feet=1599.64,1152.00 support=screen:Top
+t=73.211 state=idle feet=1599.64,1152.00 support=screen:Top
+t=73.311 state=idle feet=1599.64,1152.00 support=screen:Top
+t=73.411 state=idle feet=1599.64,1152.00 support=screen:Top
+window_query ms=7.4
+t=73.511 state=idle feet=1599.64,1152.00 support=screen:Top
+t=73.612 state=idle feet=1599.64,1152.00 support=screen:Top
+window_query ms=9.2
+t=73.712 state=idle feet=1599.64,1152.00 support=screen:Top
+t=73.812 state=idle feet=1599.64,1152.00 support=screen:Top
+window_query ms=5.2
+t=73.912 state=idle feet=1599.64,1152.00 support=screen:Top
+t=74.012 state=idle feet=1599.64,1152.00 support=screen:Top
+t=74.112 state=idle feet=1599.64,1152.00 support=screen:Top
+t=74.212 state=idle feet=1599.64,1152.00 support=screen:Top
+window_query ms=7.8
+t=74.312 state=idle feet=1599.64,1152.00 support=screen:Top
+t=74.412 state=idle feet=1599.64,1152.00 support=screen:Top
+window_query ms=6.5
+t=74.512 state=idle feet=1599.64,1152.00 support=screen:Top
+t=74.612 state=idle feet=1599.64,1152.00 support=screen:Top
+t=74.646 state=sit feet=1599.64,1152.00 support=screen:Top
+window_query ms=9.1
+t=74.746 state=sit feet=1599.64,1152.00 support=screen:Top
+t=74.846 state=sit feet=1599.64,1152.00 support=screen:Top
+t=74.946 state=sit feet=1599.64,1152.00 support=screen:Top
+t=75.046 state=sit feet=1599.64,1152.00 support=screen:Top
+window_query ms=7.0
+t=75.146 state=sit feet=1599.64,1152.00 support=screen:Top
+t=75.246 state=sit feet=1599.64,1152.00 support=screen:Top
+window_query ms=6.6
+t=75.346 state=sit feet=1599.64,1152.00 support=screen:Top
+t=75.446 state=sit feet=1599.64,1152.00 support=screen:Top
+t=75.547 state=sit feet=1599.64,1152.00 support=screen:Top
+window_query ms=7.4
+t=75.647 state=sit feet=1599.64,1152.00 support=screen:Top
+t=75.747 state=sit feet=1599.64,1152.00 support=screen:Top
+t=75.847 state=sit feet=1599.64,1152.00 support=screen:Top
+t=75.948 state=sit feet=1599.64,1152.00 support=screen:Top
+window_query ms=8.3
+t=76.148 state=sit feet=1599.64,1152.00 support=screen:Top
+window_query ms=8.1
+t=76.347 state=sit feet=1599.64,1152.00 support=screen:Top
+t=76.447 state=sit feet=1599.64,1152.00 support=screen:Top
+t=76.547 state=sit feet=1599.64,1152.00 support=screen:Top
+window_query ms=6.9
+t=76.647 state=sit feet=1599.64,1152.00 support=screen:Top
+t=76.748 state=sit feet=1599.64,1152.00 support=screen:Top
+window_query ms=6.1
+t=76.947 state=sit feet=1599.64,1152.00 support=screen:Top
+t=77.047 state=sit feet=1599.64,1152.00 support=screen:Top
+t=77.148 state=sit feet=1599.64,1152.00 support=screen:Top
+window_query ms=8.5
+t=77.347 state=sit feet=1599.64,1152.00 support=screen:Top
+window_query ms=4.2
+t=77.547 state=sit feet=1599.64,1152.00 support=screen:Top
+window_query ms=10.3
+t=77.647 state=sit feet=1599.64,1152.00 support=screen:Top
+t=77.747 state=sit feet=1599.64,1152.00 support=screen:Top
+window_query ms=7.9
+t=77.947 state=sit feet=1599.64,1152.00 support=screen:Top
+t=78.147 state=sit feet=1599.64,1152.00 support=screen:Top
+t=78.348 state=sit feet=1599.64,1152.00 support=screen:Top
+window_query ms=4.9
+t=78.547 state=sit feet=1599.64,1152.00 support=screen:Top
+t=78.647 state=sit feet=1599.64,1152.00 support=screen:Top
+window_query ms=8.5
+t=78.847 state=idle feet=1599.64,1152.00 support=screen:Top
+t=78.949 state=idle feet=1599.64,1152.00 support=screen:Top
+t=79.049 state=idle feet=1599.64,1152.00 support=screen:Top
+t=79.149 state=idle feet=1599.64,1152.00 support=screen:Top
+t=79.250 state=idle feet=1599.64,1152.00 support=screen:Top
+t=79.350 state=idle feet=1599.64,1152.00 support=screen:Top
+t=79.450 state=idle feet=1599.64,1152.00 support=screen:Top
+t=79.550 state=idle feet=1599.64,1152.00 support=screen:Top
+t=79.650 state=idle feet=1599.64,1152.00 support=screen:Top
+t=79.750 state=idle feet=1599.64,1152.00 support=screen:Top
+t=79.850 state=idle feet=1599.64,1152.00 support=screen:Top
+t=79.950 state=idle feet=1599.64,1152.00 support=screen:Top
+t=80.050 state=idle feet=1599.64,1152.00 support=screen:Top
+t=80.150 state=walk feet=1599.64,1152.00 support=screen:Top
+t=80.250 state=walk feet=1603.85,1152.00 support=screen:Top
+t=80.350 state=walk feet=1608.05,1152.00 support=screen:Top
+t=80.451 state=walk feet=1612.26,1152.00 support=screen:Top
+t=80.551 state=walk feet=1616.46,1152.00 support=screen:Top
+t=80.651 state=walk feet=1620.66,1152.00 support=screen:Top
+t=80.751 state=walk feet=1624.87,1152.00 support=screen:Top
+t=80.851 state=walk feet=1629.07,1152.00 support=screen:Top
+t=80.951 state=walk feet=1633.27,1152.00 support=screen:Top
+t=81.051 state=walk feet=1637.48,1152.00 support=screen:Top
+t=81.151 state=walk feet=1641.68,1152.00 support=screen:Top
+t=81.251 state=walk feet=1645.88,1152.00 support=screen:Top
+t=81.351 state=idle feet=1649.97,1152.00 support=screen:Top
+t=81.451 state=idle feet=1649.97,1152.00 support=screen:Top
+t=81.551 state=idle feet=1649.97,1152.00 support=screen:Top
+t=81.652 state=idle feet=1649.97,1152.00 support=screen:Top
+t=81.752 state=idle feet=1649.97,1152.00 support=screen:Top
+t=81.852 state=idle feet=1649.97,1152.00 support=screen:Top
+t=81.952 state=idle feet=1649.97,1152.00 support=screen:Top
+t=82.052 state=idle feet=1649.97,1152.00 support=screen:Top
+t=82.152 state=idle feet=1649.97,1152.00 support=screen:Top
+t=82.252 state=idle feet=1649.97,1152.00 support=screen:Top
+t=82.352 state=idle feet=1649.97,1152.00 support=screen:Top
+t=82.452 state=idle feet=1649.97,1152.00 support=screen:Top
+t=82.552 state=idle feet=1649.97,1152.00 support=screen:Top
+t=82.652 state=idle feet=1649.97,1152.00 support=screen:Top
+t=82.752 state=idle feet=1649.97,1152.00 support=screen:Top
+t=82.786 state=walk feet=1649.97,1152.00 support=screen:Top
+t=82.886 state=walk feet=1654.17,1152.00 support=screen:Top
+t=82.986 state=walk feet=1658.38,1152.00 support=screen:Top
+t=83.086 state=walk feet=1662.58,1152.00 support=screen:Top
+t=83.186 state=walk feet=1666.78,1152.00 support=screen:Top
+t=83.286 state=walk feet=1670.99,1152.00 support=screen:Top
+t=83.386 state=walk feet=1675.19,1152.00 support=screen:Top
+t=83.486 state=walk feet=1679.39,1152.00 support=screen:Top
+t=83.586 state=walk feet=1683.60,1152.00 support=screen:Top
+t=83.687 state=walk feet=1687.80,1152.00 support=screen:Top
+t=83.787 state=walk feet=1692.00,1152.00 support=screen:Top
+t=83.887 state=walk feet=1696.21,1152.00 support=screen:Top
+t=83.987 state=walk feet=1700.41,1152.00 support=screen:Top
+t=84.087 state=walk feet=1704.61,1152.00 support=screen:Top
+t=84.187 state=walk feet=1708.82,1152.00 support=screen:Top
+t=84.287 state=walk feet=1713.02,1152.00 support=screen:Top
+t=84.387 state=walk feet=1717.22,1152.00 support=screen:Top
+t=84.487 state=walk feet=1721.43,1152.00 support=screen:Top
+t=84.587 state=walk feet=1725.63,1152.00 support=screen:Top
+t=84.687 state=walk feet=1729.83,1152.00 support=screen:Top
+t=84.787 state=walk feet=1734.04,1152.00 support=screen:Top
+t=84.888 state=walk feet=1738.24,1152.00 support=screen:Top
+t=84.988 state=walk feet=1742.44,1152.00 support=screen:Top
+t=85.088 state=walk feet=1746.65,1152.00 support=screen:Top
+t=85.188 state=walk feet=1750.85,1152.00 support=screen:Top
+t=85.288 state=walk feet=1755.06,1152.00 support=screen:Top
+t=85.388 state=walk feet=1759.26,1152.00 support=screen:Top
+t=85.438 state=idle feet=1760.93,1152.00 support=screen:Top
+t=85.538 state=idle feet=1760.93,1152.00 support=screen:Top
+t=85.638 state=idle feet=1760.93,1152.00 support=screen:Top
+t=85.755 state=idle feet=1760.93,1152.00 support=screen:Top
+t=85.855 state=idle feet=1760.93,1152.00 support=screen:Top
+t=85.955 state=idle feet=1760.93,1152.00 support=screen:Top
+t=86.055 state=idle feet=1760.93,1152.00 support=screen:Top
+t=86.155 state=idle feet=1760.93,1152.00 support=screen:Top
+t=86.255 state=idle feet=1760.93,1152.00 support=screen:Top
+t=86.355 state=idle feet=1760.93,1152.00 support=screen:Top
+t=86.455 state=idle feet=1760.93,1152.00 support=screen:Top
+t=86.556 state=idle feet=1760.93,1152.00 support=screen:Top
+t=86.656 state=idle feet=1760.93,1152.00 support=screen:Top
+t=86.756 state=idle feet=1760.93,1152.00 support=screen:Top
+t=86.856 state=idle feet=1760.93,1152.00 support=screen:Top
+t=86.956 state=idle feet=1760.93,1152.00 support=screen:Top
+t=87.056 state=idle feet=1760.93,1152.00 support=screen:Top
+t=87.156 state=idle feet=1760.93,1152.00 support=screen:Top
+t=87.256 state=idle feet=1760.93,1152.00 support=screen:Top
+t=87.356 state=idle feet=1760.93,1152.00 support=screen:Top
+t=87.456 state=idle feet=1760.93,1152.00 support=screen:Top
+window_query ms=8.6
+t=87.556 state=idle feet=1760.93,1152.00 support=screen:Top
+t=87.656 state=idle feet=1760.93,1152.00 support=screen:Top
+t=87.757 state=idle feet=1760.93,1152.00 support=screen:Top
+t=87.857 state=idle feet=1760.93,1152.00 support=screen:Top
+t=87.890 state=sit feet=1760.93,1152.00 support=screen:Top
+t=87.990 state=sit feet=1760.93,1152.00 support=screen:Top
+t=88.090 state=sit feet=1760.93,1152.00 support=screen:Top
+t=88.190 state=sit feet=1760.93,1152.00 support=screen:Top
+t=88.290 state=sit feet=1760.93,1152.00 support=screen:Top
+t=88.390 state=sit feet=1760.93,1152.00 support=screen:Top
+t=88.490 state=sit feet=1760.93,1152.00 support=screen:Top
+t=88.591 state=sit feet=1760.93,1152.00 support=screen:Top
+t=88.691 state=sit feet=1760.93,1152.00 support=screen:Top
+t=88.791 state=sit feet=1760.93,1152.00 support=screen:Top
+window_query ms=4.7
+t=88.891 state=sit feet=1760.93,1152.00 support=screen:Top
+t=88.992 state=sit feet=1760.93,1152.00 support=screen:Top
+t=89.092 state=sit feet=1760.93,1152.00 support=screen:Top
+t=89.192 state=sit feet=1760.93,1152.00 support=screen:Top
+t=89.292 state=sit feet=1760.93,1152.00 support=screen:Top
+t=89.392 state=sit feet=1760.93,1152.00 support=screen:Top
+window_query ms=4.7
+t=89.492 state=sit feet=1760.93,1152.00 support=screen:Top
+t=89.592 state=sit feet=1760.93,1152.00 support=screen:Top
+t=89.692 state=sit feet=1760.93,1152.00 support=screen:Top
+t=89.892 state=sit feet=1760.93,1152.00 support=screen:Top
+t=89.992 state=sit feet=1760.93,1152.00 support=screen:Top
+t=90.092 state=sit feet=1760.93,1152.00 support=screen:Top
+t=90.192 state=sit feet=1760.93,1152.00 support=screen:Top
+t=90.292 state=sit feet=1760.93,1152.00 support=screen:Top
+t=90.492 state=sit feet=1760.93,1152.00 support=screen:Top
+t=90.592 state=sit feet=1760.93,1152.00 support=screen:Top
+t=90.791 state=sit feet=1760.93,1152.00 support=screen:Top
+t=90.892 state=sit feet=1760.93,1152.00 support=screen:Top
+t=91.092 state=sit feet=1760.93,1152.00 support=screen:Top
+t=91.192 state=sit feet=1760.93,1152.00 support=screen:Top
+t=91.392 state=sit feet=1760.93,1152.00 support=screen:Top
+t=91.492 state=sit feet=1760.93,1152.00 support=screen:Top
+t=91.692 state=sit feet=1760.93,1152.00 support=screen:Top
+t=91.891 state=sit feet=1760.93,1152.00 support=screen:Top
+t=91.992 state=sit feet=1760.93,1152.00 support=screen:Top
+window_query ms=5.5
+t=92.192 state=sit feet=1760.93,1152.00 support=screen:Top
+window_query ms=4.7
+t=92.391 state=sit feet=1760.93,1152.00 support=screen:Top
+window_query ms=7.1
+t=92.492 state=sit feet=1760.93,1152.00 support=screen:Top
+window_query ms=10.1
+t=92.692 state=sit feet=1760.93,1152.00 support=screen:Top
+window_query ms=32.8
+t=92.891 state=sit feet=1760.93,1152.00 support=screen:Top
+t=93.091 state=sit feet=1760.93,1152.00 support=screen:Top
+t=93.192 state=sit feet=1760.93,1152.00 support=screen:Top
+window_query ms=4.3
+t=93.391 state=sit feet=1760.93,1152.00 support=screen:Top
+t=93.492 state=sit feet=1760.93,1152.00 support=screen:Top
+t=93.691 state=sit feet=1760.93,1152.00 support=screen:Top
+t=93.792 state=sit feet=1760.93,1152.00 support=screen:Top
+window_query ms=4.5
+t=93.892 state=sit feet=1760.93,1152.00 support=screen:Top
+t=94.092 state=sit feet=1760.93,1152.00 support=screen:Top
+t=94.192 state=sit feet=1760.93,1152.00 support=screen:Top
+t=94.391 state=sit feet=1760.93,1152.00 support=screen:Top
+t=94.492 state=sit feet=1760.93,1152.00 support=screen:Top
+t=94.691 state=sit feet=1760.93,1152.00 support=screen:Top
+t=94.791 state=sit feet=1760.93,1152.00 support=screen:Top
+t=94.892 state=sit feet=1760.93,1152.00 support=screen:Top
+t=94.992 state=sit feet=1760.93,1152.00 support=screen:Top
+t=95.092 state=sit feet=1760.93,1152.00 support=screen:Top
+window_query ms=21.4
+t=95.292 state=sit feet=1760.93,1152.00 support=screen:Top
+t=95.392 state=sit feet=1760.93,1152.00 support=screen:Top
+window_query ms=5.4
+t=95.492 state=sit feet=1760.93,1152.00 support=screen:Top
+t=95.592 state=sit feet=1760.93,1152.00 support=screen:Top
+t=95.692 state=sit feet=1760.93,1152.00 support=screen:Top
+t=95.892 state=sit feet=1760.93,1152.00 support=screen:Top
+t=95.991 state=idle feet=1760.93,1152.00 support=screen:Top
+window_query ms=5.3
+t=96.097 state=idle feet=1760.93,1152.00 support=screen:Top
+t=96.197 state=idle feet=1760.93,1152.00 support=screen:Top
+t=96.297 state=idle feet=1760.93,1152.00 support=screen:Top
+t=96.397 state=idle feet=1760.93,1152.00 support=screen:Top
+window_query ms=5.1
+t=96.497 state=idle feet=1760.93,1152.00 support=screen:Top
+t=96.597 state=idle feet=1760.93,1152.00 support=screen:Top
+t=96.697 state=idle feet=1760.93,1152.00 support=screen:Top
+t=96.797 state=idle feet=1760.93,1152.00 support=screen:Top
+t=96.897 state=idle feet=1760.93,1152.00 support=screen:Top
+t=96.998 state=idle feet=1760.93,1152.00 support=screen:Top
+t=97.098 state=idle feet=1760.93,1152.00 support=screen:Top
+t=97.198 state=idle feet=1760.93,1152.00 support=screen:Top
+t=97.298 state=idle feet=1760.93,1152.00 support=screen:Top
+t=97.398 state=idle feet=1760.93,1152.00 support=screen:Top
+t=97.498 state=idle feet=1760.93,1152.00 support=screen:Top
+t=97.598 state=idle feet=1760.93,1152.00 support=screen:Top
+t=97.698 state=idle feet=1760.93,1152.00 support=screen:Top
+t=97.798 state=idle feet=1760.93,1152.00 support=screen:Top
+t=97.898 state=idle feet=1760.93,1152.00 support=screen:Top
+t=97.998 state=idle feet=1760.93,1152.00 support=screen:Top
+t=98.065 state=walk feet=1760.93,1152.00 support=screen:Top
+t=98.165 state=walk feet=1765.14,1152.00 support=screen:Top
+window_query ms=11.3
+t=98.265 state=walk feet=1769.34,1152.00 support=screen:Top
+t=98.365 state=walk feet=1773.54,1152.00 support=screen:Top
+t=98.465 state=walk feet=1777.75,1152.00 support=screen:Top
+t=98.565 state=walk feet=1781.95,1152.00 support=screen:Top
+t=98.666 state=walk feet=1786.15,1152.00 support=screen:Top
+t=98.766 state=walk feet=1790.36,1152.00 support=screen:Top
+t=98.866 state=walk feet=1794.56,1152.00 support=screen:Top
+t=98.966 state=walk feet=1798.76,1152.00 support=screen:Top
+t=99.066 state=walk feet=1802.97,1152.00 support=screen:Top
+t=99.166 state=walk feet=1807.17,1152.00 support=screen:Top
+t=99.266 state=walk feet=1811.37,1152.00 support=screen:Top
+t=99.366 state=walk feet=1815.58,1152.00 support=screen:Top
+t=99.466 state=walk feet=1819.78,1152.00 support=screen:Top
+t=99.566 state=walk feet=1823.98,1152.00 support=screen:Top
+window_query ms=4.1
+t=99.666 state=walk feet=1828.19,1152.00 support=screen:Top
+t=99.766 state=walk feet=1832.39,1152.00 support=screen:Top
+t=99.867 state=walk feet=1836.59,1152.00 support=screen:Top
+t=99.967 state=walk feet=1840.80,1152.00 support=screen:Top
+t=100.067 state=walk feet=1845.00,1152.00 support=screen:Top
+t=100.167 state=walk feet=1849.20,1152.00 support=screen:Top
+window_query ms=7.7
+t=100.267 state=walk feet=1853.41,1152.00 support=screen:Top
+t=100.367 state=walk feet=1857.61,1152.00 support=screen:Top
+t=100.467 state=walk feet=1861.81,1152.00 support=screen:Top
+t=100.567 state=walk feet=1866.02,1152.00 support=screen:Top
+t=100.667 state=walk feet=1870.22,1152.00 support=screen:Top
+t=100.767 state=walk feet=1874.43,1152.00 support=screen:Top
+t=100.867 state=walk feet=1878.63,1152.00 support=screen:Top
+t=100.967 state=walk feet=1882.83,1152.00 support=screen:Top
+t=101.068 state=walk feet=1887.04,1152.00 support=screen:Top
+t=101.168 state=walk feet=1891.24,1152.00 support=screen:Top
+t=101.268 state=walk feet=1895.44,1152.00 support=screen:Top
+t=101.368 state=walk feet=1899.65,1152.00 support=screen:Top
+t=101.468 state=walk feet=1903.85,1152.00 support=screen:Top
+t=101.568 state=walk feet=1908.05,1152.00 support=screen:Top
+t=101.668 state=walk feet=1912.26,1152.00 support=screen:Top
+t=101.768 state=walk feet=1916.46,1152.00 support=screen:Top
+t=101.868 state=walk feet=1920.66,1152.00 support=screen:Top
+t=101.968 state=walk feet=1924.87,1152.00 support=screen:Top
+t=102.068 state=walk feet=1929.07,1152.00 support=screen:Top
+window_query ms=40.0
+t=102.168 state=walk feet=1933.27,1152.00 support=screen:Top
+t=102.269 state=walk feet=1937.48,1152.00 support=screen:Top
+t=102.369 state=walk feet=1941.68,1152.00 support=screen:Top
+t=102.469 state=walk feet=1945.88,1152.00 support=screen:Top
+t=102.569 state=walk feet=1950.09,1152.00 support=screen:Top
+t=102.669 state=walk feet=1954.29,1152.00 support=screen:Top
+t=102.769 state=walk feet=1958.49,1152.00 support=screen:Top
+t=102.869 state=walk feet=1962.70,1152.00 support=screen:Top
+t=102.969 state=walk feet=1966.90,1152.00 support=screen:Top
+t=103.069 state=walk feet=1971.10,1152.00 support=screen:Top
+t=103.169 state=walk feet=1975.31,1152.00 support=screen:Top
+window_query ms=5.0
+t=103.269 state=walk feet=1979.51,1152.00 support=screen:Top
+t=103.353 state=climb feet=1983.00,1152.00 support=screen:Right
+t=103.453 state=climb feet=1983.00,1138.49 support=screen:Right
+t=103.553 state=climb feet=1983.00,1124.98 support=screen:Right
+t=103.653 state=climb feet=1983.00,1111.47 support=screen:Right
+t=103.753 state=climb feet=1983.00,1097.96 support=screen:Right
+t=103.853 state=climb feet=1983.00,1084.44 support=screen:Right
+t=103.953 state=climb feet=1983.00,1070.93 support=screen:Right
+t=104.053 state=climb feet=1983.00,1057.42 support=screen:Right
+t=104.153 state=climb feet=1983.00,1043.91 support=screen:Right
+t=104.253 state=climb feet=1983.00,1030.40 support=screen:Right
+t=104.354 state=climb feet=1983.00,1016.89 support=screen:Right
+t=104.454 state=climb feet=1983.00,1003.38 support=screen:Right
+t=104.554 state=climb feet=1983.00,989.87 support=screen:Right
+t=104.654 state=climb feet=1983.00,976.36 support=screen:Right
+t=104.754 state=climb feet=1983.00,962.84 support=screen:Right
+t=104.854 state=climb feet=1983.00,949.33 support=screen:Right
+t=104.954 state=climb feet=1983.00,935.82 support=screen:Right
+frame_gap t=105.034 gap_ms=79.6 budget_ms=16.7
+t=105.054 state=climb feet=1983.00,922.31 support=screen:Right
+frame_gap t=105.088 gap_ms=33.9 budget_ms=16.7
+window_query ms=61.6
+t=105.154 state=climb feet=1983.00,908.80 support=screen:Right
+t=105.254 state=climb feet=1983.00,895.29 support=screen:Right
+t=105.354 state=climb feet=1983.00,881.78 support=screen:Right
+t=105.454 state=climb feet=1983.00,868.27 support=screen:Right
+t=105.555 state=climb feet=1983.00,854.76 support=screen:Right
+t=105.655 state=climb feet=1983.00,841.24 support=screen:Right
+t=105.755 state=climb feet=1983.00,827.73 support=screen:Right
+t=105.855 state=climb feet=1983.00,814.22 support=screen:Right
+t=105.955 state=climb feet=1983.00,800.71 support=screen:Right
+window_query ms=51.3
+frame_gap t=107.035 gap_ms=1010.7 budget_ms=16.7
+t=107.035 state=climb feet=1983.00,778.20 support=screen:Right
+window_query ms=14.5
+t=107.139 state=climb feet=1983.00,764.13 support=screen:Right
+t=107.239 state=climb feet=1983.00,750.61 support=screen:Right
+t=107.339 state=climb feet=1983.00,737.10 support=screen:Right
+t=107.439 state=climb feet=1983.00,723.59 support=screen:Right
+t=107.540 state=climb feet=1983.00,710.08 support=screen:Right
+t=107.640 state=climb feet=1983.00,696.57 support=screen:Right
+t=107.740 state=climb feet=1983.00,683.06 support=screen:Right
+window_query ms=4.0
+t=107.840 state=climb feet=1983.00,669.55 support=screen:Right
+t=107.940 state=climb feet=1983.00,656.04 support=screen:Right
+t=108.040 state=climb feet=1983.00,642.53 support=screen:Right
+t=108.140 state=climb feet=1983.00,629.01 support=screen:Right
+t=108.240 state=climb feet=1983.00,615.50 support=screen:Right
+t=108.340 state=climb feet=1983.00,601.99 support=screen:Right
+t=108.440 state=climb feet=1983.00,588.48 support=screen:Right
+t=108.540 state=climb feet=1983.00,574.97 support=screen:Right
+t=108.640 state=climb feet=1983.00,561.46 support=screen:Right
+t=108.741 state=climb feet=1983.00,547.95 support=screen:Right
+t=108.841 state=climb feet=1983.00,534.44 support=screen:Right
+t=108.941 state=climb feet=1983.00,520.93 support=screen:Right
+t=109.041 state=climb feet=1983.00,507.41 support=screen:Right
+t=109.141 state=climb feet=1983.00,493.90 support=screen:Right
+t=109.241 state=climb feet=1983.00,480.39 support=screen:Right
+t=109.341 state=climb feet=1983.00,466.88 support=screen:Right
+t=109.441 state=climb feet=1983.00,453.37 support=screen:Right
+t=109.541 state=climb feet=1983.00,439.86 support=screen:Right
+t=109.641 state=climb feet=1983.00,426.35 support=screen:Right
+t=109.741 state=climb feet=1983.00,412.84 support=screen:Right
+t=109.841 state=climb feet=1983.00,399.33 support=screen:Right
+t=109.941 state=climb feet=1983.00,385.81 support=screen:Right
+t=110.042 state=climb feet=1983.00,372.30 support=screen:Right
+t=110.142 state=climb feet=1983.00,358.79 support=screen:Right
+t=110.242 state=climb feet=1983.00,345.28 support=screen:Right
+t=110.342 state=climb feet=1983.00,331.77 support=screen:Right
+t=110.442 state=climb feet=1983.00,318.26 support=screen:Right
+t=110.542 state=climb feet=1983.00,304.75 support=screen:Right
+t=110.642 state=climb feet=1983.00,291.24 support=screen:Right
+t=110.742 state=climb feet=1983.00,277.73 support=screen:Right
+t=110.842 state=climb feet=1983.00,264.21 support=screen:Right
+t=110.942 state=climb feet=1983.00,250.70 support=screen:Right
+t=111.042 state=climb feet=1983.00,237.19 support=screen:Right
+frame_gap t=111.170 gap_ms=77.0 budget_ms=16.7
+t=111.170 state=climb feet=1983.00,220.03 support=screen:Right
+t=111.276 state=climb feet=1983.00,205.67 support=screen:Right
+window_query ms=49.7
+t=111.376 state=climb feet=1983.00,192.16 support=screen:Right
+t=111.476 state=climb feet=1983.00,178.64 support=screen:Right
+t=111.526 state=fall feet=1983.00,173.00 support=-
+t=111.626 state=fall feet=1968.49,178.91 support=-
+t=111.726 state=fall feet=1953.98,196.64 support=-
+t=111.826 state=fall feet=1939.46,226.19 support=-
+t=111.926 state=fall feet=1924.95,267.56 support=-
+t=112.027 state=fall feet=1910.44,320.74 support=-
+t=112.127 state=fall feet=1895.93,385.75 support=-
+t=112.227 state=fall feet=1881.42,462.58 support=-
+window_query ms=7.0
+t=112.327 state=fall feet=1866.90,551.22 support=-
+t=112.427 state=fall feet=1852.39,651.69 support=-
+window_query ms=6.3
+t=112.527 state=fall feet=1837.88,763.97 support=-
+t=112.627 state=fall feet=1823.37,888.07 support=-
+window_query ms=4.1
+t=112.727 state=fall feet=1808.86,1024.00 support=-
+t=112.827 state=land feet=1796.22,1152.00 support=screen:Top
+t=112.927 state=land feet=1796.22,1152.00 support=screen:Top
+t=113.027 state=land feet=1796.22,1152.00 support=screen:Top
+window_query ms=5.7
+t=113.144 state=land feet=1796.22,1152.00 support=screen:Top
+t=113.244 state=land feet=1796.22,1152.00 support=screen:Top
+t=113.344 state=land feet=1796.22,1152.00 support=screen:Top
+t=113.444 state=land feet=1796.22,1152.00 support=screen:Top
+window_query ms=9.2
+t=113.478 state=idle feet=1796.22,1152.00 support=screen:Top
+t=113.578 state=idle feet=1796.22,1152.00 support=screen:Top
+window_query ms=5.3
+t=113.678 state=idle feet=1796.22,1152.00 support=screen:Top
+t=113.778 state=idle feet=1796.22,1152.00 support=screen:Top
+t=113.878 state=idle feet=1796.22,1152.00 support=screen:Top
+t=113.978 state=idle feet=1796.22,1152.00 support=screen:Top
+t=114.078 state=idle feet=1796.22,1152.00 support=screen:Top
+t=114.178 state=idle feet=1796.22,1152.00 support=screen:Top
+t=114.278 state=idle feet=1796.22,1152.00 support=screen:Top
+t=114.378 state=idle feet=1796.22,1152.00 support=screen:Top
+window_query ms=4.5
+t=114.479 state=idle feet=1796.22,1152.00 support=screen:Top
+t=114.579 state=idle feet=1796.22,1152.00 support=screen:Top
+t=114.679 state=idle feet=1796.22,1152.00 support=screen:Top
+t=114.779 state=idle feet=1796.22,1152.00 support=screen:Top
+window_query ms=5.2
+t=114.879 state=idle feet=1796.22,1152.00 support=screen:Top
+t=114.979 state=idle feet=1796.22,1152.00 support=screen:Top
+window_query ms=11.8
+t=115.079 state=idle feet=1796.22,1152.00 support=screen:Top
+t=115.179 state=idle feet=1796.22,1152.00 support=screen:Top
+t=115.279 state=idle feet=1796.22,1152.00 support=screen:Top
+t=115.379 state=idle feet=1796.22,1152.00 support=screen:Top
+t=115.479 state=idle feet=1796.22,1152.00 support=screen:Top
+t=115.579 state=idle feet=1796.22,1152.00 support=screen:Top
+t=115.680 state=idle feet=1796.22,1152.00 support=screen:Top
+t=115.780 state=walk feet=1796.22,1152.00 support=screen:Top
+frame_gap t=115.796 gap_ms=33.4 budget_ms=16.7
+t=115.880 state=walk feet=1792.02,1152.00 support=screen:Top
+t=115.980 state=walk feet=1787.81,1152.00 support=screen:Top
+window_query ms=7.2
+t=116.080 state=walk feet=1783.61,1152.00 support=screen:Top
+t=116.180 state=walk feet=1779.40,1152.00 support=screen:Top
+t=116.280 state=walk feet=1775.20,1152.00 support=screen:Top
+t=116.380 state=walk feet=1771.00,1152.00 support=screen:Top
+window_query ms=5.5
+t=116.480 state=walk feet=1766.79,1152.00 support=screen:Top
+t=116.580 state=walk feet=1762.59,1152.00 support=screen:Top
+t=116.680 state=walk feet=1758.39,1152.00 support=screen:Top
+t=116.780 state=walk feet=1754.18,1152.00 support=screen:Top
+window_query ms=4.4
+t=116.881 state=walk feet=1749.98,1152.00 support=screen:Top
+t=116.981 state=walk feet=1745.78,1152.00 support=screen:Top
+t=117.081 state=walk feet=1741.57,1152.00 support=screen:Top
+t=117.181 state=walk feet=1737.37,1152.00 support=screen:Top
+t=117.281 state=walk feet=1733.17,1152.00 support=screen:Top
+t=117.381 state=walk feet=1728.96,1152.00 support=screen:Top
+window_query ms=4.0
+t=117.481 state=walk feet=1724.76,1152.00 support=screen:Top
+t=117.581 state=walk feet=1720.56,1152.00 support=screen:Top
+t=117.681 state=walk feet=1716.35,1152.00 support=screen:Top
+t=117.781 state=walk feet=1712.15,1152.00 support=screen:Top
+window_query ms=7.3
+t=117.881 state=walk feet=1707.95,1152.00 support=screen:Top
+t=117.981 state=walk feet=1703.74,1152.00 support=screen:Top
+window_query ms=5.4
+t=118.082 state=walk feet=1699.54,1152.00 support=screen:Top
+t=118.182 state=walk feet=1695.34,1152.00 support=screen:Top
+t=118.282 state=walk feet=1691.13,1152.00 support=screen:Top
+t=118.382 state=walk feet=1686.93,1152.00 support=screen:Top
+t=118.482 state=walk feet=1682.73,1152.00 support=screen:Top
+t=118.582 state=walk feet=1678.52,1152.00 support=screen:Top
+t=118.682 state=walk feet=1674.32,1152.00 support=screen:Top
+t=118.782 state=walk feet=1670.12,1152.00 support=screen:Top
+window_query ms=8.8
+t=118.882 state=walk feet=1665.91,1152.00 support=screen:Top
+t=118.982 state=walk feet=1661.71,1152.00 support=screen:Top
+t=119.082 state=walk feet=1657.50,1152.00 support=screen:Top
+t=119.182 state=walk feet=1653.30,1152.00 support=screen:Top
+window_query ms=5.2
+t=119.283 state=walk feet=1649.10,1152.00 support=screen:Top
+t=119.383 state=walk feet=1644.89,1152.00 support=screen:Top
+window_query ms=6.1
+t=119.483 state=walk feet=1640.69,1152.00 support=screen:Top
+t=119.583 state=walk feet=1636.49,1152.00 support=screen:Top
+t=119.683 state=walk feet=1632.28,1152.00 support=screen:Top
+t=119.783 state=walk feet=1628.08,1152.00 support=screen:Top
+window_query ms=12.0
+window_query ms=9.8
+window_query ms=9.2
+finished frames=5369 pointer_polls=3496 hidden=false window_polls=604 fast_polls=0 frame_gaps=23

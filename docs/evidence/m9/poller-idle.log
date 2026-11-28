@@ -1,0 +1,3 @@
+backend=Metal adapter=Apple M2 type=IntegratedGpu
+frame_gap t=0.359 gap_ms=95.8 budget_ms=33.3
+finished frames=2095 pointer_polls=2098 hidden=false window_polls=0 fast_polls=0 frame_gaps=1

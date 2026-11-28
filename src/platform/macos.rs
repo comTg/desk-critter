@@ -10,10 +10,10 @@ use super::tray::{Command, Tray};
 use crate::animation::{Animator, MAX_JOINTS};
 use crate::behavior::{Input, State};
 use crate::model::{Asset, Pet};
-use crate::motion::{Mode, Point, Track};
+use crate::motion::{HELD_RATE, Mode, Point, Track};
 use crate::render::{Renderer, Viewport};
 use crate::settings::{Activity, Settings};
-use crate::world::{GROUND, Rect};
+use crate::world::{GROUND, Rect, Window};
 use glam::Mat4;
 use objc2::{
     DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, rc::Retained, sel,
@@ -38,7 +38,7 @@ use std::{
     time::{Duration, Instant},
 };
 use tray_icon::menu::ContextMenu;
-use windows::WindowTracker;
+use windows::WindowPoller;
 use winit::{
     application::ApplicationHandler,
     event::WindowEvent,
@@ -48,6 +48,8 @@ use winit::{
 };
 
 type SharedOverlay = RefCell<Option<Overlay>>;
+
+const SLOW_DRAW: Duration = Duration::from_millis(40);
 
 pub fn run() -> AppResult<()> {
     let Some(options) = Options::parse()? else {
@@ -77,7 +79,6 @@ pub fn run() -> AppResult<()> {
     app.error.map_or(Ok(()), Err)
 }
 
-#[derive(Clone, Copy)]
 enum OverlayEvent {
     Down(NSPoint),
     Up(NSPoint),
@@ -86,6 +87,8 @@ enum OverlayEvent {
     Power(bool),
     Displays,
     SpaceChanged,
+    Windows(Vec<Window>),
+    FrontWindow(Option<Rect>),
     RenderFailed(&'static str),
 }
 
@@ -267,6 +270,13 @@ impl ApplicationHandler<OverlayEvent> for App {
                 // WindowServer bounds settle after the Space activation notification.
                 overlay.probe_fullscreen_at = Some(now + Duration::from_millis(250));
             }
+            OverlayEvent::Windows(windows) => overlay.set_windows(windows, now),
+            OverlayEvent::FrontWindow(rect) => {
+                let mtm = MainThreadMarker::new().expect("AppKit main thread");
+                overlay.geometry_fullscreen = overlay.fullscreen_checks()
+                    && rect.is_some_and(|rect| lifecycle::covers_display(mtm, rect));
+                overlay.update_visibility(now);
+            }
             OverlayEvent::Down(location) if overlay.active() => overlay.pointer_down(location),
             OverlayEvent::Up(location) if overlay.active() => overlay.pointer_up(location),
             OverlayEvent::Context(location)
@@ -322,7 +332,7 @@ impl ApplicationHandler<OverlayEvent> for App {
                 .probe_fullscreen_at
                 .is_some_and(|deadline| now >= deadline);
             if probe_due {
-                overlay.read_fullscreen_geometry();
+                overlay.request_fullscreen_geometry();
             }
             if probe_due || now >= overlay.next_lifecycle {
                 overlay.update_visibility(now);
@@ -354,7 +364,6 @@ impl ApplicationHandler<OverlayEvent> for App {
                 deadline,
                 (!overlay.uses_display_link()).then_some(overlay.next_frame),
                 Some(overlay.next_pointer),
-                overlay.tracking.as_ref().map(|tracking| tracking.next),
             ]
             .into_iter()
             .flatten()
@@ -403,13 +412,16 @@ struct Overlay {
     fullscreen: bool,
     main_top: f64,
     refresh_hz: u32,
+    link_rate: u32,
+    held: bool,
     track: Track,
     center: Point,
     viewport: Point,
     last_still_frame: Option<(Point, f64)>,
     drag: Option<Drag>,
     simulation: Option<Simulation>,
-    tracking: Option<WindowTracker>,
+    poller: WindowPoller,
+    window_snapshot: Vec<Window>,
     yaw: f32,
     presented_yaw: f32,
     mode: Mode,
@@ -419,6 +431,10 @@ struct Overlay {
     hidden: bool,
     frames: u64,
     polls: u64,
+    trace: bool,
+    last_present: Option<Instant>,
+    frame_budget: Duration,
+    frame_gaps: u64,
 }
 
 impl Overlay {
@@ -499,6 +515,15 @@ impl Overlay {
         let layer = CAMetalLayer::new();
         layer.setOpaque(false);
         layer.setContentsScale(scale);
+        // A reposition commits the panel move and its frame in one transaction.
+        // Switching this per frame left the queued direct present stuck for ~1 s.
+        layer.setPresentsWithTransaction(true);
+        let poller = WindowPoller::spawn(
+            view_state.events.clone(),
+            mode == Mode::Pet || options.probe_windows,
+            options.probe_windows,
+            options.trace,
+        )?;
         let view = PointerView::new(mtm, view_state, NSRect::new(NSPoint::ZERO, size));
         view.setLayer(Some(&layer));
         view.setWantsLayer(true);
@@ -540,7 +565,6 @@ impl Overlay {
         let display_link = if objc2::available!(macos = 14.0) {
             // SAFETY: this selector is declared above on PointerView and accepts a CADisplayLink.
             let link = unsafe { panel.displayLinkWithTarget_selector(&view, sel!(displayFrame:)) };
-            set_link_rate(&link, refresh_hz);
             link.setPaused(true);
             // SAFETY: attach the link to the main run loop with the AppKit common modes constant.
             unsafe { link.addToRunLoop_forMode(&NSRunLoop::mainRunLoop(), NSRunLoopCommonModes) };
@@ -576,14 +600,16 @@ impl Overlay {
             fullscreen: false,
             main_top,
             refresh_hz,
+            link_rate: 0,
+            held: mode == Mode::Still,
             track,
             center,
             viewport,
             last_still_frame: None,
             drag: None,
             simulation,
-            tracking: (mode == Mode::Pet || options.probe_windows)
-                .then(|| WindowTracker::new(now, options.probe_windows)),
+            poller,
+            window_snapshot: Vec::new(),
             yaw,
             presented_yaw: yaw,
             mode,
@@ -593,6 +619,10 @@ impl Overlay {
             hidden: true,
             frames: 0,
             polls: 0,
+            trace: options.trace,
+            last_present: None,
+            frame_budget: Duration::ZERO,
+            frame_gaps: 0,
         };
         overlay.read_fullscreen_geometry();
         overlay.update_visibility(now);
@@ -608,28 +638,37 @@ impl Overlay {
                 .is_some_and(|sim| sim.critter.state.animated_at_refresh_rate())
     }
 
+    fn frame_rate(&self) -> u32 {
+        let moving = self.refresh_rate_motion() || self.animator.is_fading();
+        self.mode.frame_rate(self.refresh_hz, moving, self.held)
+    }
+
+    // The held tier steps behavior on a timer because nothing is presented.
     fn uses_display_link(&self) -> bool {
-        self.active() && self.display_link.is_some() && self.refresh_rate_motion()
+        self.active() && self.display_link.is_some() && self.frame_rate() > HELD_RATE
     }
 
     fn sync_display_link(&mut self) {
+        let rate = self.uses_display_link().then(|| self.frame_rate());
         if let Some(link) = &self.display_link {
-            let should_pause = !self.active() || !self.refresh_rate_motion();
-            if link.isPaused() != should_pause {
-                link.setPaused(should_pause);
+            if let Some(rate) = rate
+                && rate != self.link_rate
+            {
+                set_link_rate(link, rate);
+                self.link_rate = rate;
+            }
+            if link.isPaused() != rate.is_none() {
+                link.setPaused(rate.is_none());
                 self.next_frame = Instant::now();
             }
         }
     }
 
     fn report_activity(&self, event: &str) {
-        let (polled, attached) = self
-            .tracking
-            .as_ref()
-            .map_or((0, 0), |tracking| (tracking.polls, tracking.fast_polls));
+        let (polled, attached) = self.poller.counts();
         println!(
-            "{event} frames={} pointer_polls={} hidden={} window_polls={polled} fast_polls={attached}",
-            self.frames, self.polls, self.hidden
+            "{event} frames={} pointer_polls={} hidden={} window_polls={polled} fast_polls={attached} frame_gaps={}",
+            self.frames, self.polls, self.hidden, self.frame_gaps
         );
     }
 
@@ -653,10 +692,34 @@ impl Overlay {
             && !self.asleep
     }
 
+    // Blocks on WindowServer, so only at startup and from the menu.
     fn read_fullscreen_geometry(&mut self) {
         self.probe_fullscreen_at = None;
         self.geometry_fullscreen = self.fullscreen_checks()
             && lifecycle::fullscreen_geometry(MainThreadMarker::new().expect("AppKit main thread"));
+    }
+
+    // The poller answers with OverlayEvent::FrontWindow.
+    fn request_fullscreen_geometry(&mut self) {
+        self.probe_fullscreen_at = None;
+        match self
+            .fullscreen_checks()
+            .then(lifecycle::frontmost_pid)
+            .flatten()
+        {
+            Some(pid) => self.poller.front_window(pid),
+            None => self.geometry_fullscreen = false,
+        }
+    }
+
+    fn set_windows(&mut self, windows: Vec<Window>, now: Instant) {
+        self.window_snapshot = windows;
+        if self.mode == Mode::Pet
+            && let Some(sim) = &mut self.simulation
+        {
+            sim.update_world(sim.screen, &self.window_snapshot, self.settings.size.scale());
+            self.next_frame = now;
+        }
     }
 
     fn update_visibility(&mut self, now: Instant) {
@@ -680,9 +743,6 @@ impl Overlay {
                 self.stopped_time += now - stopped_at;
                 self.next_frame = now;
                 self.next_pointer = now;
-                if let Some(tracking) = &mut self.tracking {
-                    tracking.next = now;
-                }
             }
         } else {
             if self.drag.take().is_some()
@@ -692,9 +752,11 @@ impl Overlay {
             }
             if self.stopped_at.is_none() {
                 self.stopped_at = Some(now);
+                self.last_present = None;
                 self.panel.setIgnoresMouseEvents(true);
             }
         }
+        self.poller.set_running(self.active());
         self.sync_display_link();
         if fullscreen != self.fullscreen {
             self.fullscreen = fullscreen;
@@ -772,11 +834,11 @@ impl Overlay {
         self.viewport = viewport_size(self.mode, &self.track, size, self.pet.height_points);
         if let Some(sim) = &mut self.simulation {
             let grounded = sim.critter.support() == Some(GROUND);
-            let windows = self
-                .tracking
-                .as_ref()
-                .filter(|_| self.mode == Mode::Pet)
-                .map_or(&[][..], |tracker| tracker.snapshot.as_slice());
+            let windows = if self.mode == Mode::Pet {
+                self.window_snapshot.as_slice()
+            } else {
+                &[]
+            };
             sim.update_world(rect, windows, size);
             if recover
                 || feet.is_some()
@@ -859,6 +921,20 @@ impl Overlay {
     }
 
     fn present(&mut self, elapsed: f64) -> Result<(), &'static str> {
+        let now = Instant::now();
+        if let Some(gap) = self.last_present.map(|last| now - last)
+            && gap > self.frame_budget * 3 / 2
+        {
+            self.frame_gaps += 1;
+            if self.trace {
+                println!(
+                    "frame_gap t={elapsed:.3} gap_ms={:.1} budget_ms={:.1}",
+                    gap.as_secs_f64() * 1000.0,
+                    self.frame_budget.as_secs_f64() * 1000.0
+                );
+            }
+        }
+        self.last_present = Some(now);
         let elapsed = elapsed.max(self.pose_time);
         let activity = self.settings.activity;
         let size = self.settings.size.scale();
@@ -925,41 +1001,22 @@ impl Overlay {
         if self.draw(elapsed, freeze_after)? {
             self.frames += 1;
         }
+        self.held = freeze_after;
+        self.frame_budget = Duration::from_secs(1) / self.frame_rate();
         self.sync_display_link();
-        if let Some(tracking) = &mut self.tracking {
-            let attached = self.simulation.as_ref().is_some_and(|sim| {
-                sim.critter
-                    .support()
-                    .is_some_and(|surface| surface.window.is_some())
-            });
-            tracking.set_attached(Instant::now(), attached);
-        }
+        let attached = self.simulation.as_ref().is_some_and(|sim| {
+            sim.critter
+                .support()
+                .is_some_and(|surface| surface.window.is_some())
+        });
+        self.poller.set_attached(attached);
         Ok(())
     }
 
     fn tick(&mut self, now: Instant) -> AppResult<()> {
-        if let Some(tracking) = &mut self.tracking
-            && tracking.poll_if_due(now)
-            && self.mode == Mode::Pet
-            && let Some(sim) = &mut self.simulation
-        {
-            sim.update_world(sim.screen, &tracking.snapshot, self.settings.size.scale());
-            self.next_frame = now;
-        }
         if !self.uses_display_link() && now >= self.next_frame {
             self.present(self.elapsed(now))?;
-            let active = self.refresh_rate_motion() || self.animator.is_fading();
-            let period = if !active
-                && self
-                    .simulation
-                    .as_ref()
-                    .is_some_and(|sim| matches!(sim.critter.state, State::Sit(_)))
-            {
-                Mode::Still.frame_period(self.refresh_hz, false)
-            } else {
-                self.mode.frame_period(self.refresh_hz, active)
-            };
-            self.next_frame = advance(self.next_frame, period, now);
+            self.next_frame = advance(self.next_frame, self.frame_budget, now);
         }
         if now >= self.next_pointer {
             let captures =
@@ -991,6 +1048,7 @@ impl Overlay {
                 return Ok(false);
             }
         }
+        let started = Instant::now();
         let size = self.settings.size.scale();
         let margin = edge_margin(self.pet.height_points, size);
         let far_edge = self.viewport - margin;
@@ -999,21 +1057,14 @@ impl Overlay {
             || local.y < margin.y
             || local.y > far_edge.y;
         if reposition {
+            if self.trace {
+                println!("reposition t={elapsed:.3}");
+            }
+            // Present for the new origin, then move the panel in the same commit.
             CATransaction::begin();
             CATransaction::setDisableActions(true);
-            self.layer.setPresentsWithTransaction(true);
-            self.reposition(scale);
-            origin = self.panel_origin();
-            scale = self.panel.backingScaleFactor();
-            if let Some(screen) = self.panel.screen() {
-                let hz = screen.maximumFramesPerSecond().max(1) as u32;
-                if self.refresh_hz != hz {
-                    self.refresh_hz = hz;
-                    if let Some(link) = &self.display_link {
-                        set_link_rate(link, hz);
-                    }
-                }
-            }
+            scale = self.scale_at(self.center).unwrap_or(scale);
+            origin = centered_origin(self.center, self.viewport, scale);
         }
         if self.layer.contentsScale() != scale {
             self.layer.setContentsScale(scale);
@@ -1043,13 +1094,38 @@ impl Overlay {
                 self.still_pose_time = Some(sample_time);
             }
         }
+        // If the scale guess missed, the panel's real scale differs next frame and forces a redraw.
         self.last_still_frame = (self.still_pose_time.is_some() && matches!(result, Ok(true)))
             .then_some((local, scale));
         if reposition {
+            self.reposition(scale);
             CATransaction::commit();
-            self.layer.setPresentsWithTransaction(false);
+            if let Some(screen) = self.panel.screen() {
+                // The next display link sync applies the new tier rate.
+                self.refresh_hz = screen.maximumFramesPerSecond().max(1) as u32;
+            }
+        }
+        let spent = started.elapsed();
+        if self.trace && spent > SLOW_DRAW {
+            println!(
+                "slow_draw t={elapsed:.3} ms={:.1} reposition={reposition} drawn={result:?}",
+                spent.as_secs_f64() * 1000.0
+            );
         }
         result
+    }
+
+    // AppKit assigns the panel to the display holding most of it, which holds its center here.
+    fn scale_at(&self, center: Point) -> Option<f64> {
+        let point = NSPoint::new(center.x, self.main_top - center.y);
+        NSScreen::screens(MainThreadMarker::new().expect("AppKit main thread"))
+            .iter()
+            .find(|screen| {
+                let frame = screen.frame();
+                (frame.min().x..frame.max().x).contains(&point.x)
+                    && (frame.min().y..frame.max().y).contains(&point.y)
+            })
+            .map(|screen| screen.backingScaleFactor())
     }
 
     fn hits(&self, cursor: Point) -> bool {
@@ -1132,8 +1208,8 @@ impl Drop for Overlay {
     }
 }
 
-fn set_link_rate(link: &CADisplayLink, refresh_hz: u32) {
-    let hz = refresh_hz.min(60) as f32;
+fn set_link_rate(link: &CADisplayLink, rate: u32) {
+    let hz = rate as f32;
     link.setPreferredFrameRateRange(CAFrameRateRange {
         minimum: hz,
         maximum: hz,

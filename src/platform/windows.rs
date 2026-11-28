@@ -793,17 +793,7 @@ impl Overlay {
             }
         }
         if now >= self.next_frame {
-            let moving = self.present(now)?;
-            let period = if !moving
-                && self
-                    .simulation
-                    .as_ref()
-                    .is_some_and(|sim| matches!(sim.critter.state, State::Sit(_)))
-            {
-                Mode::Still.frame_period(self.refresh_hz, false)
-            } else {
-                self.mode.frame_period(self.refresh_hz, moving)
-            };
+            let period = self.present(now)?;
             self.next_frame = advance(self.next_frame, period, now);
         }
         if now >= self.next_pointer {
@@ -815,7 +805,7 @@ impl Overlay {
         Ok(())
     }
 
-    fn present(&mut self, now: Instant) -> Result<bool, &'static str> {
+    fn present(&mut self, now: Instant) -> Result<Duration, &'static str> {
         let elapsed = self.elapsed(now);
         let activity = self.settings.activity;
         let size = self.settings.size.scale();
@@ -880,12 +870,13 @@ impl Overlay {
         );
         self.pose_time = elapsed;
         self.draw(elapsed, freeze)?;
-        Ok(self.drag.is_some()
+        let moving = self.drag.is_some()
             || self.animator.is_fading()
             || self
                 .simulation
                 .as_ref()
-                .is_some_and(|sim| sim.critter.state.animated_at_refresh_rate()))
+                .is_some_and(|sim| sim.critter.state.animated_at_refresh_rate());
+        Ok(Duration::from_secs(1) / self.mode.frame_rate(self.refresh_hz, moving, freeze))
     }
 
     fn reposition(&mut self, center: Point) {
