@@ -2,6 +2,21 @@
 
 测试环境为 Apple M2 Mac mini（arm64）、macOS 15.7.3（24G419）、Rust 1.95.0。主屏和副屏均为 60 Hz，逻辑分辨率 2048×1152，背板缩放 2×。Release 使用 LTO、单编译单元、`panic = "abort"` 和 strip。表中 MB 按 1,000,000 字节换算。
 
+2026-11-29 改写过一次提交历史，只替换了作者和提交者的邮箱，各提交的文件内容和时间不变，提交号全部变了。本文正文已改用新提交号；`docs/evidence/` 下的原始记录保留旧号，按下表对照。
+
+| 旧提交号 | 新提交号 | 提交 |
+| --- | --- | --- |
+| `0239370` | `68bb185` | M1 macOS 透明窗口 |
+| `90ff13f` | `9dd4ff0` | M4 骨骼动画与三视图 |
+| `184666a` | `34a441b` | M5 桌面行为与 M6 窗口感知 |
+| `446ceb7` | `ea575a4` | M5、M6 解锁后复核 |
+| `20fe802` | `955979c` | M7 生命周期与 M8 打包 |
+| `1e567e4` | `953f569` | M3 奶娃模型 |
+| `78e3acc` | `31cfbfb` | 奶娃站姿与行走调整 |
+| `d5262da` | `b96cb43` | M9 macOS 流畅度修复 |
+| `6b697b6` | `bebf432` | M10 攀爬 |
+| `7cff422` | `8572872` | M10.5 共用帧逻辑 |
+
 ## M0 工程骨架
 
 `cargo run` 在本机打开普通 winit 窗口，由 Metal 清成纯色。首帧曾因窗口尚处于遮挡状态而被 wgpu 跳过，窗口转为可见时重新请求绘制。四条构建检查均通过。[M0 窗口截图](evidence/m0/clear-color.png)
@@ -142,7 +157,7 @@ python3 tools/generate-placeholder.py --check
 
 在同一台 Apple M2 Mac mini、macOS 15.7.3（24G419）和 Rust 1.95.0 下测量。用 `stat -f '%z'` 读二进制体积，每档依次运行 M1 存档构建和 M4 构建，以 `footprint -f bytes <pid>` 在启动后约 5、10、15 秒读取 `phys_footprint`，再按同一采样时点比较。测量时应用可见，未运行录屏。
 
-| 项目 | M1（`0239370`） | M4 | 增量 |
+| 项目 | M1（`68bb185`） | M4 | 增量 |
 | --- | ---: | ---: | ---: |
 | release 二进制 | 3,222,880 字节 | 3,718,976 字节 | +496,096 字节 |
 | 静止内存 | 16.25–16.35 MB | 15.47–15.57 MB | −0.79 MB |
@@ -394,7 +409,7 @@ release 用空设置文件运行 `--seed 42 --trace --duration 90`。DX12 正常
 
 ### 体积
 
-在本机分别构建 `d5262da` 和本分支的 `cargo build --release --locked`。`x86_64-pc-windows-msvc` 二进制由 4,796,928 字节变为 4,817,408 字节，增加 20,480 字节，未新增依赖。SHA-256 为 `4BA56723E62B452140469FA6923B15DF5FDC58FD10DA42E9185F1E810B52AD02`。实机运行用的是阴影淡出容差修正前的构建，两者只差 `fade_shadow` 一处判断，体积相同。
+在本机分别构建 `b96cb43` 和本分支的 `cargo build --release --locked`。`x86_64-pc-windows-msvc` 二进制由 4,796,928 字节变为 4,817,408 字节，增加 20,480 字节，未新增依赖。SHA-256 为 `4BA56723E62B452140469FA6923B15DF5FDC58FD10DA42E9185F1E810B52AD02`。实机运行用的是阴影淡出容差修正前的构建，两者只差 `fade_shadow` 一处判断，体积相同。
 
 ### 构建检查
 
@@ -402,11 +417,11 @@ release 用空设置文件运行 `--seed 42 --trace --duration 90`。DX12 正常
 
 ## M10.5 共用帧逻辑与构建检查
 
-2026-11-29 在 M10 用的同一台 Windows 机器上做：AMD Ryzen 5 5600、NVIDIA GeForce RTX 5070、Windows 11 专业版 10.0.26200、Rust 1.96.0（`stable-x86_64-pc-windows-msvc`），Windows SDK 10.0.18362.0 装在 `D:\Windows Kits\10`。Release 参数不变。改前指 M10 的提交 `6b697b6`，改后是叠在它上面的本步改动。
+2026-11-29 在 M10 用的同一台 Windows 机器上做：AMD Ryzen 5 5600、NVIDIA GeForce RTX 5070、Windows 11 专业版 10.0.26200、Rust 1.96.0（`stable-x86_64-pc-windows-msvc`），Windows SDK 10.0.18362.0 装在 `D:\Windows Kits\10`。Release 参数不变。改前指 M10 的提交 `bebf432`，改后是叠在它上面的本步改动。
 
 ### 构建检查
 
-改前，在普通 PowerShell 里 `cargo build` 失败：`build.rs` 启动不了 `rc.exe`。把 SDK 的 `rc.exe` 加进 PATH 后，又因找不到 `winuser.h` 失败，加载 `vcvars64.bat` 后才通过。这是在 `d5262da` 上测的，`6b697b6` 的 `build.rs` 与它相同。
+改前，在普通 PowerShell 里 `cargo build` 失败：`build.rs` 启动不了 `rc.exe`。把 SDK 的 `rc.exe` 加进 PATH 后，又因找不到 `winuser.h` 失败，加载 `vcvars64.bat` 后才通过。这是在 `b96cb43` 上测的，`bebf432` 的 `build.rs` 与它相同。
 
 改后，在不加载 Visual Studio 开发环境的 PowerShell 里依次通过：
 
@@ -426,7 +441,7 @@ cargo clippy --locked --target aarch64-apple-darwin --all-targets -- -D warnings
 
 | 构建 | release 字节数 |
 | --- | ---: |
-| 改前（`6b697b6`） | 4,817,408 |
+| 改前（`bebf432`） | 4,817,408 |
 | 改后 | 4,817,920 |
 
 用 `(Get-Item target\release\desk-critter.exe).Length` 读取，增加 512 字节，未新增依赖。这是 MSVC 本机构建，和打包用的 GNU 交叉构建不是同一个产物。
@@ -444,13 +459,13 @@ cargo clippy --locked --target aarch64-apple-darwin --all-targets -- -D warnings
 
 ### 帧数随远程会话变化
 
-上面的对照是在远程桌面会话 `rdp-tcp#0` 里跑的。同一个 `6b697b6` 构建跑同一条 8 秒的 `desktop` 命令，一次提交 249 帧、指针轮询 240 次；几分钟后改后构建和 `d5262da` 构建各跑一次，分别是 88 帧和 87 帧，约 11 帧/秒，和 M10 记录的锁屏读数一致。静止模式下指针轮询始终是 30 次/秒，所以变慢的是上屏，不是事件循环。远程会话里帧数只能在交替运行的两版之间比。慢下来的具体触发条件（会话断开、锁屏还是远程窗口不在前台）没有定位。
+上面的对照是在远程桌面会话 `rdp-tcp#0` 里跑的。同一个 `bebf432` 构建跑同一条 8 秒的 `desktop` 命令，一次提交 249 帧、指针轮询 240 次；几分钟后改后构建和 `b96cb43` 构建各跑一次，分别是 88 帧和 87 帧，约 11 帧/秒，和 M10 记录的锁屏读数一致。静止模式下指针轮询始终是 30 次/秒，所以变慢的是上屏，不是事件循环。远程会话里帧数只能在交替运行的两版之间比。慢下来的具体触发条件（会话断开、锁屏还是远程窗口不在前台）没有定位。
 
 ### 本地会话下的帧数
 
 同一天改回本地会话（`query user` 显示 `console`，远程显示适配器已不在）后重跑。主显示器 3840×2160、144 Hz，可用区域为 1920×1032 逻辑点。每条命令都带 `--trace --config <空文件>`。
 
-| 命令 | 时长 | 改前（`6b697b6`） | 改后 | 对应档位 |
+| 命令 | 时长 | 改前（`bebf432`） | 改后 | 对应档位 |
 | --- | ---: | ---: | ---: | --- |
 | `--mode desktop --seed 42`，第一轮 | 8 秒 | 372 帧 | 373 帧 | 行走 60、原地 30 混合 |
 | `--mode desktop --seed 42`，第二轮 | 8 秒 | 373 帧 | 372 帧 | 同上 |
