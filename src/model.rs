@@ -1,7 +1,7 @@
 use crate::animation::{
-    Action, Clip, Interpolation, Joint, MAX_JOINTS, Node, Property, Rig, Track, Transform,
+    Action, Animator, Clip, Interpolation, Joint, MAX_JOINTS, Node, Property, Rig, Track, Transform,
 };
-use crate::behavior::DEFAULT_WALK_SPEED;
+use crate::behavior::{Body, DEFAULT_CLIMB_SPEED, DEFAULT_WALK_SPEED};
 use crate::motion::{PET_HEIGHT, Point};
 use bytemuck::{Pod, Zeroable};
 use glam::{Mat4, Quat, Vec2, Vec3, Vec4};
@@ -35,6 +35,9 @@ struct Capsule {
 struct PetConfig {
     height_points: f32,
     walk_speed: f64,
+    climb_speed: f64,
+    #[serde(default)]
+    grip_joints: Vec<String>,
     walk_yaw_degrees: Option<f32>,
     #[serde(default)]
     matcap_fill: f32,
@@ -57,7 +60,7 @@ pub struct Pet {
     pub origin: Vec3,
     pub points_per_unit: f32,
     pub height_points: f32,
-    pub walk_speed: f64,
+    pub body: Body,
     pub walk_yaw: f32,
     pub matcap_fill: f32,
     pub shadow_half_width: f32,
@@ -219,16 +222,28 @@ impl Asset {
         if !(0.0..=1.0).contains(&matcap_fill) {
             return Err("pet.toml matcap-fill must be between 0 and 1".into());
         }
-        let (origin, height_points, walk_speed, capsules, actions) = if let Some(config) = config {
+        let joint_index = |name: &str| {
+            skin.joints()
+                .position(|node| node.name() == Some(name))
+                .ok_or_else(|| format!("pet.toml references missing joint {name}"))
+        };
+        let (origin, height_points, speeds, grip, capsules, actions) = if let Some(config) = config
+        {
             let origin = Vec3::from(config.foot_origin);
+            let speeds = (config.walk_speed, config.climb_speed);
+            let positive = |value: f64| value.is_finite() && value > 0.0;
             if !origin.is_finite()
-                || !config.height_points.is_finite()
-                || config.height_points <= 0.0
-                || !config.walk_speed.is_finite()
-                || config.walk_speed <= 0.0
+                || !positive(f64::from(config.height_points))
+                || !positive(speeds.0)
+                || !positive(speeds.1)
             {
-                return Err("pet.toml has an invalid origin, height or walk speed".into());
+                return Err("pet.toml has an invalid origin, height, walk or climb speed".into());
             }
+            let grip = config
+                .grip_joints
+                .iter()
+                .map(|name| joint_index(name))
+                .collect::<Result<Vec<_>, _>>()?;
             if config.animations.len() != STATES.len() || config.hit_capsules.is_empty() {
                 return Err(
                     "pet.toml needs seven state mappings and at least one hit capsule".into(),
@@ -244,12 +259,7 @@ impl Asset {
             }
             let mut capsules = Vec::with_capacity(config.hit_capsules.len());
             for capsule in config.hit_capsules {
-                let joint = skin
-                    .joints()
-                    .position(|node| node.name() == Some(&capsule.joint))
-                    .ok_or_else(|| {
-                        format!("pet.toml references missing joint {}", capsule.joint)
-                    })?;
+                let joint = joint_index(&capsule.joint)?;
                 let bottom = Vec3::from(capsule.from);
                 let top = Vec3::from(capsule.to);
                 if !bottom.is_finite()
@@ -271,7 +281,8 @@ impl Asset {
             (
                 origin,
                 config.height_points,
-                config.walk_speed,
+                speeds,
+                grip,
                 capsules,
                 Some(actions),
             )
@@ -279,7 +290,8 @@ impl Asset {
             (
                 Vec3::new(bounds.center().x, bounds.min.y, bounds.center().z),
                 PET_HEIGHT,
-                DEFAULT_WALK_SPEED,
+                (DEFAULT_WALK_SPEED, DEFAULT_CLIMB_SPEED),
+                Vec::new(),
                 fit_capsules(&vertices, joint_count),
                 None,
             )
@@ -287,17 +299,35 @@ impl Asset {
         let points_per_unit = height_points / height;
         let diameter = bounds.max - bounds.min;
         let shadow_half_width = diameter.x.max(diameter.z) * points_per_unit * 0.66;
+        let rig = Rig {
+            nodes,
+            joints,
+            clips,
+        };
+        let climb = match actions {
+            Some(actions) => STATES
+                .iter()
+                .position(|state| *state == "climb")
+                .map(|index| actions[index]),
+            None => rig.clips.iter().position(|clip| clip.name == "climb"),
+        };
+        let (front, grip_top) = climb.map_or((0.0, height), |clip| {
+            measure_climb(&rig, clip, &vertices, origin, &grip)
+        });
+        let points = |units: f32| f64::from(units * points_per_unit);
         Ok(Self {
             pet: Pet {
-                rig: Rig {
-                    nodes,
-                    joints,
-                    clips,
-                },
+                rig,
                 origin,
                 points_per_unit,
                 height_points,
-                walk_speed,
+                body: Body {
+                    walk_speed: speeds.0,
+                    climb_speed: speeds.1,
+                    wall_gap: points(front),
+                    grip_reach: points(grip_top),
+                    length: points(diameter.x),
+                },
                 walk_yaw,
                 matcap_fill,
                 shadow_half_width,
@@ -544,6 +574,73 @@ impl Bounds {
     }
 }
 
+/// Times through a clip: each authored key and `per_key - 1` points between neighbors.
+fn sample_times(clip: &Clip, per_key: usize) -> Vec<f32> {
+    let mut keys: Vec<f32> = clip
+        .tracks
+        .iter()
+        .flat_map(|track| track.times.iter().copied())
+        .chain([0.0, clip.duration])
+        .collect();
+    keys.sort_by(f32::total_cmp);
+    keys.dedup();
+    let mut times: Vec<f32> = keys
+        .windows(2)
+        .flat_map(|pair| {
+            (0..per_key)
+                .map(move |step| pair[0] + (pair[1] - pair[0]) * step as f32 / per_key as f32)
+        })
+        .collect();
+    times.extend(keys.last());
+    times
+}
+
+fn skinned(palette: &[Mat4; MAX_JOINTS], vertex: &Vertex) -> Vec3 {
+    vertex
+        .joints
+        .iter()
+        .zip(vertex.weights)
+        .map(|(&joint, weight)| {
+            palette[usize::from(joint)].transform_point3(vertex.position.into()) * weight
+        })
+        .sum()
+}
+
+fn dominant_joint(vertex: &Vertex) -> usize {
+    usize::from(vertex.joints[Vec4::from(vertex.weights).max_position()])
+}
+
+/// The front-most point of the climb clip and the highest point of the gripping joints
+/// (of the whole model when none are named), in model units from the foot origin.
+fn measure_climb(
+    rig: &Rig,
+    clip: usize,
+    vertices: &[Vertex],
+    origin: Vec3,
+    grip: &[usize],
+) -> (f32, f32) {
+    let mut animator = Animator::new(
+        rig,
+        Action {
+            clip,
+            repeat: false,
+        },
+    );
+    let mut front = f32::MIN;
+    let mut top = f32::MIN;
+    for time in sample_times(&rig.clips[clip], 4) {
+        let palette = animator.sample(rig, f64::from(time));
+        for vertex in vertices {
+            let point = skinned(palette, vertex) - origin;
+            front = front.max(point.z);
+            if grip.is_empty() || grip.contains(&dominant_joint(vertex)) {
+                top = top.max(point.y);
+            }
+        }
+    }
+    (front, top)
+}
+
 fn fit_capsules(vertices: &[Vertex], joint_count: usize) -> Vec<Capsule> {
     // Preview-only proxies follow the dominant joints. The final pet can carry
     // authored capsules suited to its silhouettes and exposed limbs.
@@ -600,6 +697,122 @@ mod tests {
                 assert!(start.abs_diff_eq(end, 1e-6), "{name} must loop");
             } else {
                 assert!(end.abs_diff_eq(animator.sample(&pet.rig, 5.0)[2], 1e-6));
+            }
+        }
+    }
+
+    fn naiwa_hands() -> [usize; 2] {
+        let glb = gltf::Gltf::from_slice(include_bytes!("../assets/pets/naiwa/model.glb")).unwrap();
+        let skin = glb.skins().next().unwrap();
+        ["hand.L", "hand.R"].map(|name| skin.joints().position(|n| n.name() == Some(name)).unwrap())
+    }
+
+    #[test]
+    fn naiwa_climbs_with_its_front_at_the_wall_and_its_hands_at_the_top() {
+        let Asset { pet, vertices, .. } = Asset::load(None).unwrap();
+        let climb = pet.action("climb", true);
+        let hands = naiwa_hands();
+        let mut animator = Animator::new(&pet.rig, climb);
+        let mut grip_top = f32::MIN;
+        let mut gaps = Vec::new();
+        // Twice as dense as the load-time measurement.
+        for time in sample_times(&pet.rig.clips[climb.clip], 8) {
+            let palette = *animator.sample(&pet.rig, f64::from(time));
+            let mut front = f32::MIN;
+            for vertex in &vertices {
+                let point = (skinned(&palette, vertex) - pet.origin) * pet.points_per_unit;
+                front = front.max(point.z);
+                if hands.contains(&dominant_joint(vertex)) {
+                    grip_top = grip_top.max(point.y);
+                }
+            }
+            gaps.push(pet.body.wall_gap as f32 - front);
+        }
+        let (closest, farthest) = gaps.iter().fold((f32::MAX, f32::MIN), |(a, b), &gap| {
+            (a.min(gap), b.max(gap))
+        });
+        println!(
+            "wall_gap={:.2} front_to_wall min={closest:.3} max={farthest:.3} grip_reach={:.2} length={:.2}",
+            pet.body.wall_gap, pet.body.grip_reach, pet.body.length
+        );
+        assert!(
+            closest >= 0.0,
+            "the front reaches past the wall by {closest}"
+        );
+        assert!(
+            farthest <= 1.0,
+            "the front stays {farthest} points off the wall"
+        );
+        assert!((grip_top - pet.body.grip_reach as f32).abs() < 0.05);
+        // The hands, not the head, define the reach.
+        assert!(pet.body.grip_reach < f64::from(pet.height_points) * 0.95);
+        assert!(pet.body.length > pet.body.wall_gap);
+    }
+
+    #[test]
+    fn naiwa_climb_speed_holds_the_gripping_hand_through_its_contact() {
+        let Asset { pet, vertices, .. } = Asset::load(None).unwrap();
+        let climb = pet.action("climb", true);
+        let clip = &pet.rig.clips[climb.clip];
+        let mut times = sample_times(clip, 4);
+        // A loop: the last sample repeats the first.
+        times.pop();
+        let count = times.len();
+        let mut animator = Animator::new(&pet.rig, climb);
+        let mut heights = [vec![], vec![]];
+        for &time in &times {
+            let palette = *animator.sample(&pet.rig, f64::from(time));
+            for (hand, joint) in naiwa_hands().into_iter().enumerate() {
+                let skin: Vec<_> = vertices
+                    .iter()
+                    .filter(|vertex| dominant_joint(vertex) == joint)
+                    .map(|vertex| skinned(&palette, vertex).y)
+                    .collect();
+                heights[hand]
+                    .push(skin.iter().sum::<f32>() / skin.len() as f32 * pet.points_per_unit);
+            }
+        }
+        let since = |from: usize, to: usize| {
+            let time = times[to] - times[from];
+            if time < 0.0 {
+                time + clip.duration
+            } else {
+                time
+            }
+        };
+        let speed = pet.body.climb_speed as f32;
+        for (hand, height) in heights.iter().enumerate() {
+            let extreme = |better: fn(f32, f32) -> bool| {
+                (0..count).fold(0, |best, i| {
+                    if better(height[i], height[best]) {
+                        i
+                    } else {
+                        best
+                    }
+                })
+            };
+            // Contact: from the hand's highest point relative to the body down to its lowest.
+            let grip = extreme(|a, b| a > b);
+            let release = extreme(|a, b| a < b);
+            let contact = since(grip, release);
+            let drop = height[grip] - height[release];
+            assert!(
+                (drop / contact - speed).abs() < 0.1,
+                "hand {hand}: {drop} points in {contact}s against climb-speed {speed}"
+            );
+            for size in [0.75_f32, 1.0, 1.25] {
+                // Played at 1/size, the clip spans `size` times the time and distance.
+                let mut slip = 0.0_f32;
+                let mut i = grip;
+                while i != release {
+                    i = (i + 1) % count;
+                    let held = size * (speed * since(grip, i) + height[i] - height[grip]);
+                    slip = slip.max(held.abs());
+                }
+                println!(
+                    "climb_slip hand={hand} size={size} contact={contact:.3}s drop={drop:.2} max_slip={slip:.2}"
+                );
+                assert!(slip < 6.0 * size, "hand {hand} slips {slip} points");
             }
         }
     }
@@ -676,7 +889,7 @@ mod tests {
                         }
                     }
                     center *= pet.points_per_unit * scale as f32 / sole.len() as f32;
-                    let x = cos * center.x + sin * center.z + (pet.walk_speed * time) as f32;
+                    let x = cos * center.x + sin * center.z + (pet.body.walk_speed * time) as f32;
                     let planted = *first_x.get_or_insert(x);
                     assert!(
                         (x - planted).abs() < 0.5,
@@ -706,7 +919,8 @@ mod tests {
         assert!((4..=MAX_JOINTS).contains(&pet.rig.joints.len()));
         assert_eq!(pet.rig.clips.len(), STATES.len());
         assert_eq!(pet.origin, Vec3::ZERO);
-        assert_ne!(pet.walk_speed, DEFAULT_WALK_SPEED);
+        assert_ne!(pet.body.walk_speed, DEFAULT_WALK_SPEED);
+        assert_ne!(pet.body.climb_speed, DEFAULT_CLIMB_SPEED);
         assert!(pet.matcap_fill > 0.0);
 
         for (index, state) in STATES.into_iter().enumerate() {

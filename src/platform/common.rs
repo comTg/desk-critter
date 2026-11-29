@@ -189,6 +189,7 @@ pub struct Simulation {
     pub critter: Critter,
     pub elapsed: f64,
     pub state_since: f64,
+    shadow: f32,
     height: f32,
     next_trace: f64,
     trace: bool,
@@ -204,7 +205,7 @@ impl Simulation {
         });
         let world = World::with_size(screen, &[], 1.0, pet.height_points);
         let mut critter = Critter::new(&world, seed);
-        critter.walk_speed = pet.walk_speed;
+        critter.body = pet.body;
         if options.trace {
             println!(
                 "seed={seed} visible={screen:?} feet_bounds={:?}",
@@ -218,6 +219,7 @@ impl Simulation {
             critter,
             elapsed: 0.0,
             state_since: 0.0,
+            shadow: critter.state.shadow(),
             height: pet.height_points,
             next_trace: 0.1,
             trace: options.trace,
@@ -225,20 +227,28 @@ impl Simulation {
     }
 
     pub fn facing_yaw(&self, pet: &Pet) -> f32 {
-        let angle = if matches!(self.critter.state, State::Walk { .. }) {
-            pet.walk_yaw
-        } else {
-            0.68
-        };
-        self.critter.facing * angle
+        self.critter.yaw(pet.walk_yaw)
     }
 
+    /// Walking and climbing clips slow down on a larger pet so planted feet and hands keep
+    /// still against the desktop at the same speed in points.
     pub fn playback_rate(&self, size: f64) -> f64 {
-        if matches!(self.critter.state, State::Walk { .. }) {
+        if matches!(self.critter.state, State::Walk { .. } | State::Climb(_)) {
             1.0 / size
         } else {
             1.0
         }
+    }
+
+    pub fn shadow(&self) -> f32 {
+        self.shadow
+    }
+
+    /// A finished sit, with its shadow settled, keeps the same picture until something changes.
+    pub fn holds_pose(&self, elapsed: f64, clip_seconds: f64) -> bool {
+        matches!(self.critter.state, State::Sit(_))
+            && elapsed - self.state_since >= clip_seconds
+            && self.shadow == self.critter.state.shadow()
     }
 
     pub fn trace_enabled(&self) -> bool {
@@ -265,6 +275,8 @@ impl Simulation {
                 cursor,
             )
         };
+        self.shadow =
+            behavior::fade_shadow(self.shadow, self.critter.state, elapsed - self.elapsed);
         self.elapsed = elapsed;
         let changed = self.critter.state.name() != previous.state.name();
         if changed {
@@ -376,5 +388,143 @@ pub fn viewport_size(mode: Mode, track: &Track, scale: f64, height: f32) -> Poin
         )
     } else {
         Point::new(side, side)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::animation::Animator;
+    use crate::model::{Asset, Vertex};
+    use glam::{Mat4, Vec3};
+
+    fn options() -> Options {
+        Options {
+            mode: Mode::Pet,
+            model: None,
+            config: None,
+            seed: Some(42),
+            trace: false,
+            probe_windows: false,
+            hide_after: None,
+            duration: None,
+        }
+    }
+
+    fn skinned(palette: &[Mat4], vertex: &Vertex) -> Vec3 {
+        vertex
+            .joints
+            .iter()
+            .zip(vertex.weights)
+            .map(|(&joint, weight)| {
+                palette[usize::from(joint)].transform_point3(vertex.position.into()) * weight
+            })
+            .sum()
+    }
+
+    /// Walks Naiwa up to a window's left side and climbs it the way the platforms present it:
+    /// yaw turning at most 10 radians a second and clips cross-fading. Every frame, the
+    /// rendered model's front stays outside the window; once side-on it touches the edge.
+    #[test]
+    fn rendered_climber_touches_the_window_edge_without_reaching_into_it() {
+        let Asset { pet, vertices, .. } = Asset::load(None).unwrap();
+        let screen = Rect {
+            left: 0.0,
+            top: 24.0,
+            right: 1_440.0,
+            bottom: 900.0,
+        };
+        let window = Window {
+            id: 3,
+            rect: Rect::from_origin_size(Point::new(500.0, 420.0), Point::new(300.0, 520.0)),
+        };
+        for size in [0.75, 1.0, 1.25] {
+            let mut sim = Simulation::new(screen, &options(), &pet);
+            sim.update_world(screen, &[window], size);
+            let gap = pet.body.wall_gap * size;
+            sim.critter.feet.x = window.rect.left - gap - 90.0;
+            sim.critter.state = State::Walk {
+                target: window.rect.left - gap,
+                wall: Some(SurfaceId {
+                    window: Some(window.id),
+                    edge: crate::world::Edge::Left,
+                }),
+            };
+            let mut yaw = sim.facing_yaw(&pet);
+            let mut animator = Animator::new(&pet.rig, pet.action("walk", true));
+            let mut closest = f64::MAX;
+            let mut side_on = 0;
+            for frame in 1..=360 {
+                let elapsed = f64::from(frame) / 60.0;
+                sim.advance(elapsed, Input::Free, Activity::Free, Point::default());
+                yaw += (sim.facing_yaw(&pet) - yaw).clamp(-10.0 / 60.0, 10.0 / 60.0);
+                let (name, repeat) = sim.critter.state.animation();
+                animator.select(&pet.rig, pet.action(name, repeat), elapsed, None);
+                animator.set_rate(sim.playback_rate(size), elapsed);
+                if !matches!(sim.critter.state, State::Climb(_)) {
+                    if side_on > 0 {
+                        break;
+                    }
+                    continue;
+                }
+                let palette = animator.sample(&pet.rig, elapsed);
+                let (sin, cos) = yaw.sin_cos();
+                let front = vertices
+                    .iter()
+                    .map(|vertex| {
+                        let point = skinned(palette, vertex) - pet.origin;
+                        cos * point.x + sin * point.z
+                    })
+                    .fold(f32::MIN, f32::max);
+                let front = sim.critter.feet.x + f64::from(front * pet.points_per_unit) * size;
+                assert!(
+                    front <= window.rect.left + 1e-3,
+                    "size {size}: front at {front} reaches into the window at frame {frame}"
+                );
+                closest = closest.min(window.rect.left - front);
+                let settled = yaw == sim.facing_yaw(&pet) && !animator.is_fading();
+                if settled {
+                    side_on += 1;
+                    assert!(
+                        window.rect.left - front <= size + 1e-3,
+                        "size {size}: front {front} is off the window edge at frame {frame}"
+                    );
+                }
+            }
+            assert!(
+                side_on > 60,
+                "size {size}: climbed side-on for {side_on} frames"
+            );
+            assert!(closest < size, "size {size}: closest {closest}");
+        }
+    }
+
+    #[test]
+    fn shadow_fades_out_on_the_wall_and_holding_waits_for_it() {
+        let Asset { pet, .. } = Asset::load(None).unwrap();
+        let screen = Rect {
+            left: 0.0,
+            top: 24.0,
+            right: 1_440.0,
+            bottom: 900.0,
+        };
+        let mut sim = Simulation::new(screen, &options(), &pet);
+        assert_eq!(sim.shadow(), 1.0);
+        let lifted = Input::Hold(sim.critter.feet - Point::new(0.0, 100.0));
+        sim.advance(0.05, lifted, Activity::Free, Point::default());
+        assert!(sim.shadow() > 0.0 && sim.shadow() < 1.0);
+        sim.advance(0.2, lifted, Activity::Free, Point::default());
+        assert_eq!(sim.shadow(), 0.0);
+        // A sit that begins while the shadow is still fading in is not frozen yet.
+        let feet = sim.critter.feet;
+        sim.critter.relocate(&sim.world, feet, true);
+        sim.critter.state = State::Sit(5.0);
+        sim.advance(0.25, Input::Free, Activity::Free, Point::default());
+        assert!(!sim.holds_pose(10.0, 0.0));
+        sim.advance(0.5, Input::Free, Activity::Free, Point::default());
+        assert!(sim.holds_pose(10.0, 0.0));
+        assert_eq!(sim.playback_rate(1.25), 1.0);
+        sim.critter.state = State::Climb(screen.top);
+        assert_eq!(sim.playback_rate(1.25), 0.8);
     }
 }

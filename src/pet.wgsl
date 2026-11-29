@@ -5,6 +5,7 @@ struct Scene {
     shadow_extent_and_foot_offset: vec2<f32>,
     origin_and_scale: vec4<f32>,
     matcap_fill: f32,
+    shadow_opacity: f32,
 }
 
 struct Skeleton {
@@ -92,6 +93,6 @@ fn shadow_vertex(@builtin(vertex_index) index: u32) -> ShadowVertex {
 
 @fragment
 fn shadow_fragment(in: ShadowVertex) -> @location(0) vec4<f32> {
-    let alpha = 0.29 * (1.0 - smoothstep(0.0, 1.0, dot(in.offset, in.offset)));
+    let alpha = 0.29 * scene.shadow_opacity * (1.0 - smoothstep(0.0, 1.0, dot(in.offset, in.offset)));
     return vec4<f32>(vec3<f32>(0.06, 0.045, 0.035) * alpha, alpha);
 }

@@ -8,7 +8,7 @@ use super::common::{
 };
 use super::tray::{Command, Tray};
 use crate::animation::{Animator, MAX_JOINTS};
-use crate::behavior::{Input, State};
+use crate::behavior::Input;
 use crate::model::{Asset, Pet};
 use crate::motion::{HELD_RATE, Mode, Point, Track};
 use crate::render::{Renderer, Viewport};
@@ -717,7 +717,11 @@ impl Overlay {
         if self.mode == Mode::Pet
             && let Some(sim) = &mut self.simulation
         {
-            sim.update_world(sim.screen, &self.window_snapshot, self.settings.size.scale());
+            sim.update_world(
+                sim.screen,
+                &self.window_snapshot,
+                self.settings.size.scale(),
+            );
             self.next_frame = now;
         }
     }
@@ -981,8 +985,7 @@ impl Overlay {
             }
         };
         let freeze_after = self.simulation.as_ref().is_some_and(|sim| {
-            matches!(sim.critter.state, State::Sit(_))
-                && elapsed - sim.state_since >= f64::from(self.pet.rig.clips[action.clip].duration)
+            sim.holds_pose(elapsed, f64::from(self.pet.rig.clips[action.clip].duration))
         }) || (self.mode == Mode::Still && self.drag.is_none());
         let was_held = if self.drag.is_some() || !freeze_after {
             self.still_pose_time.take()
@@ -1082,6 +1085,7 @@ impl Overlay {
                     .simulation
                     .as_ref()
                     .map(|sim| screen_clip(sim.screen, origin, self.viewport, scale)),
+                shadow: self.simulation.as_ref().map_or(1.0, Simulation::shadow),
             },
             self.yaw,
             &self.pet,

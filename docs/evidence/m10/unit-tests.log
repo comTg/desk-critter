@@ -1,0 +1,45 @@
+# cargo test --locked -- --nocapture --test-threads 1
+# Windows 11 Pro 10.0.26200, AMD Ryzen 5 5600, Rust 1.96.0 x86_64-pc-windows-msvc
+test animation::tests::fade_advances_both_clips_and_can_be_interrupted_without_a_jump ... ok
+test animation::tests::hierarchy_composes_parent_local_then_inverse_bind ... ok
+test animation::tests::interpolates_quaternions_by_the_short_arc_and_normalizes_cubic_keys ... ok
+test animation::tests::samples_step_linear_and_time_scaled_cubic_against_hand_calculation ... ok
+test behavior::tests::a_climber_beside_a_moving_window_follows_it_with_the_same_gap ... ok
+test behavior::tests::a_covered_or_crowded_top_drops_the_climber_outward ... ok
+test behavior::tests::climbing_faces_the_wall_side_on_and_keeps_the_body_outside_it ... ok
+test behavior::tests::falling_and_throwing_land_on_ground ... ok
+test behavior::tests::following_a_cursor_on_the_next_display_reaches_the_edge ... ok
+test behavior::tests::jumping_up_to_a_wall_attaches_at_the_wall_gap ... ok
+test behavior::tests::jumps_from_a_window_top_reach_another_window_or_the_ground_but_never_return ... ok
+test behavior::tests::seeded_ten_minute_simulation_stays_inside_and_keeps_changing_behavior ... ok
+test behavior::tests::seeded_ten_minutes_among_windows_always_leave_window_tops ... seed 42: 26 window tops, longest stay 34.4s, 23 window climbs
+seed 7: 20 window tops, longest stay 19.8s, 15 window climbs
+seed 11: 15 window tops, longest stay 47.2s, 14 window climbs
+test behavior::tests::shadow_shows_only_on_horizontal_supports_and_fades_in_a_short_time ... ok
+test behavior::tests::stay_put_keeps_the_ground_position_and_allows_a_released_pet_to_land ... ok
+test behavior::tests::supports_follow_window_translation_and_detach_when_lost_or_too_fast ... ok
+test behavior::tests::the_climb_ends_when_the_hands_reach_the_top ... ok
+test behavior::tests::walking_up_to_a_wall_climbing_and_hopping_onto_the_top_are_continuous ... ok
+test behavior::tests::walks_inward_near_edge_or_connects_to_wall ... ok
+test model::tests::bundled_naiwa_meets_asset_budget_and_plays_all_state_mappings ... ok
+test model::tests::generated_glb_uses_three_joints_and_plays_all_seven_actions ... ok
+test model::tests::naiwa_climb_speed_holds_the_gripping_hand_through_its_contact ... climb_slip hand=0 size=0.75 contact=0.417s drop=39.89 max_slip=3.95
+climb_slip hand=0 size=1 contact=0.417s drop=39.89 max_slip=5.26
+climb_slip hand=0 size=1.25 contact=0.417s drop=39.89 max_slip=6.58
+climb_slip hand=1 size=0.75 contact=0.417s drop=39.90 max_slip=3.95
+climb_slip hand=1 size=1 contact=0.417s drop=39.90 max_slip=5.27
+climb_slip hand=1 size=1.25 contact=0.417s drop=39.90 max_slip=6.59
+test model::tests::naiwa_climbs_with_its_front_at_the_wall_and_its_hands_at_the_top ... wall_gap=52.88 front_to_wall min=0.000 max=0.766 grip_reach=130.44 length=101.36
+test model::tests::naiwa_keeps_both_arms_against_the_belly_from_idle_through_walk ... ok
+test model::tests::naiwa_planted_sole_stays_on_the_ground_as_the_desktop_moves ... ok
+test model::tests::rejects_non_glb_data ... ok
+test motion::tests::aligned_origin_and_remainder_preserve_fractional_motion ... ok
+test motion::tests::frame_tiers_follow_refresh_and_prioritize_dragging ... ok
+test motion::tests::sitting_down_animates_until_the_pose_is_held ... ok
+test motion::tests::track_wraps_and_maintains_speed_through_turns ... ok
+test platform::common::tests::rendered_climber_touches_the_window_edge_without_reaching_into_it ... ok
+test platform::common::tests::shadow_fades_out_on_the_wall_and_holding_waits_for_it ... ok
+test settings::tests::settings_round_trip_and_supply_defaults_for_omitted_fields ... ok
+test world::tests::clips_top_headroom_and_sides_against_only_windows_above_it ... ok
+test world::tests::maximized_top_has_no_headroom_and_edges_clip_to_usable_screen ... ok
+test result: ok. 35 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.74s

@@ -1,5 +1,10 @@
 height-points = 140.0
 walk-speed = 42.0
+# Matches the current climb clip: the gripping hand drops 39.9 points relative to the
+# body over its half-cycle of contact (0.417 s), so it holds still against the wall.
+climb-speed = 95.8
+# The climb ends when these joints' skin reaches the top of the wall.
+grip-joints = ["hand.L", "hand.R"]
 walk-yaw-degrees = 66.0
 matcap-fill = 0.24
 # Bind mesh coordinates in glTF axes (X right, Y up, +Z toward the face).

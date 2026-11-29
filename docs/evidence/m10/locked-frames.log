@@ -1,0 +1,5 @@
+# desk-critter --config <empty> --seed 42 --mode 200 --trace --duration 20, session locked
+before (d5262da): 
+finished frames=216 pointer_polls=215 hidden=false window_polls=0
+after  (M10):    
+finished frames=216 pointer_polls=215 hidden=false window_polls=0

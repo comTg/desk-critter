@@ -20,7 +20,8 @@ struct Scene {
     shadow_extent_and_foot_offset: [f32; 2],
     origin_and_scale: [f32; 4],
     matcap_fill: f32,
-    _padding: [f32; 3],
+    shadow_opacity: f32,
+    _padding: [f32; 2],
 }
 
 pub struct Viewport {
@@ -29,6 +30,8 @@ pub struct Viewport {
     pub center: Point,
     pub pet_scale: f32,
     pub clip: Option<[u32; 4]>,
+    /// The foot shadow's opacity, 0 to 1.
+    pub shadow: f32,
 }
 
 pub struct Renderer<'window> {
@@ -203,6 +206,7 @@ impl<'window> Renderer<'window> {
             center,
             pet_scale,
             clip,
+            shadow,
         } = viewport;
         if size != [self.config.width, self.config.height] {
             self.config.width = size[0];
@@ -238,7 +242,8 @@ impl<'window> Renderer<'window> {
                 .extend(pet.points_per_unit * pet_scale)
                 .to_array(),
             matcap_fill: pet.matcap_fill,
-            _padding: [0.0; 3],
+            shadow_opacity: shadow.clamp(0.0, 1.0),
+            _padding: [0.0; 2],
         };
         let mut palette = [[0.0; 16]; MAX_JOINTS];
         for (dst, matrix) in palette.iter_mut().zip(matrices) {
@@ -276,9 +281,11 @@ impl<'window> Renderer<'window> {
             if let Some([x, y, width, height]) = clip {
                 pass.set_scissor_rect(x, y, width, height);
             }
-            pass.set_pipeline(&self.shadow_pipeline);
-            pass.set_bind_group(0, &self.shadow_bindings, &[]);
-            pass.draw(0..4, 0..1);
+            if shadow > 0.0 {
+                pass.set_pipeline(&self.shadow_pipeline);
+                pass.set_bind_group(0, &self.shadow_bindings, &[]);
+                pass.draw(0..4, 0..1);
+            }
             pass.set_pipeline(&self.pet_pipeline);
             pass.set_bind_group(0, &self.pet_bindings, &[]);
             pass.set_vertex_buffer(0, self.vertices.slice(..));

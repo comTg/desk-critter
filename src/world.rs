@@ -102,6 +102,8 @@ impl Surface {
 pub struct World {
     pub bounds: Rect,
     pub surfaces: Vec<Surface>,
+    /// The pet size the bounds were built for; pet measurements scale with it.
+    pub size: f64,
 }
 
 impl World {
@@ -158,7 +160,11 @@ impl World {
                 append(&mut surfaces, &spans, window, edge, x);
             }
         }
-        Self { bounds, surfaces }
+        Self {
+            bounds,
+            surfaces,
+            size,
+        }
     }
 
     pub fn at(&self, id: SurfaceId, point: Point) -> Option<Surface> {
