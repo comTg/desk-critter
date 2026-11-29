@@ -1,0 +1,529 @@
+use super::common::{
+    Drag, Options, PREVIEW_YAW, Simulation, demo_action, edge_margin, make_track, neighbor,
+    render_center, screen_at, viewport_size,
+};
+use crate::animation::Animator;
+use crate::behavior::Input;
+use crate::model::Pet;
+use crate::motion::{Mode, Point, Track};
+use crate::settings::Activity;
+use crate::world::{GROUND, Rect, Window};
+use std::{collections::VecDeque, time::Instant};
+
+/// The pet as both platforms present it: behavior, pose and drag state, in the
+/// desktop units of the display it is on. Nothing here touches a window or the GPU.
+pub struct Actor {
+    pub pet: Pet,
+    pub animator: Animator,
+    pub simulation: Option<Simulation>,
+    pub drag: Option<Drag>,
+    pub mode: Mode,
+    pub track: Track,
+    pub center: Point,
+    pub viewport: Point,
+    pub yaw: f32,
+    pub pose_time: f64,
+    /// The animation time of the frame on screen while the pose is held.
+    pub still_pose_time: Option<f64>,
+    last_demo_clip: Option<usize>,
+}
+
+impl Actor {
+    pub fn new(pet: Pet, options: &Options, screen: Rect, size: f64) -> Self {
+        let mode = options.mode;
+        let mut simulation = matches!(mode, Mode::Pet | Mode::Desktop)
+            .then(|| Simulation::new(screen, options, &pet));
+        if let Some(sim) = &mut simulation {
+            sim.update_world(screen, &[], size);
+            sim.critter.relocate(&sim.world, sim.critter.feet, true);
+        }
+        let track = make_track(screen);
+        let center = if matches!(mode, Mode::Walk(_)) {
+            track.position(0.0)
+        } else if let Some(sim) = &simulation {
+            render_center(sim.critter.feet, size, pet.height_points)
+        } else {
+            track.center
+        };
+        let viewport = viewport_size(mode, &track, size, pet.height_points);
+        let action = match mode {
+            Mode::Demo => demo_action(&pet, 0.0),
+            Mode::Walk(_) => pet.action("walk", true),
+            _ => pet.action("idle", true),
+        };
+        let animator = Animator::new(&pet.rig, action);
+        let yaw = simulation
+            .as_ref()
+            .map_or(PREVIEW_YAW, |sim| sim.facing_yaw(&pet));
+        Self {
+            pet,
+            animator,
+            simulation,
+            drag: None,
+            mode,
+            track,
+            center,
+            viewport,
+            yaw,
+            pose_time: 0.0,
+            still_pose_time: (mode == Mode::Still).then_some(0.0),
+            last_demo_clip: None,
+        }
+    }
+
+    /// Where the first window is centered: on the whole diagnostic track, or on the pet.
+    pub fn focus(&self) -> Point {
+        if matches!(self.mode, Mode::Walk(_)) {
+            self.track.center
+        } else {
+            self.center
+        }
+    }
+
+    /// Advances behavior and animation to `elapsed` seconds. `cursor` is given
+    /// while dragging or following. Returns whether the pose is now held, as
+    /// after a finished sit, so the frame on screen can stay.
+    pub fn step(
+        &mut self,
+        now: Instant,
+        elapsed: f64,
+        cursor: Option<Point>,
+        activity: Activity,
+        size: f64,
+    ) -> bool {
+        let action = if let Some(sim) = &mut self.simulation {
+            let input = if let (Some(drag), Some(cursor)) = (&mut self.drag, cursor) {
+                drag.sample(now, cursor);
+                Input::Hold(cursor - drag.offset)
+            } else {
+                Input::Free
+            };
+            sim.advance(elapsed, input, activity, cursor.unwrap_or_default());
+            self.center = render_center(sim.critter.feet, size, self.pet.height_points);
+            let target = sim.facing_yaw(&self.pet);
+            let turn = (elapsed - self.pose_time).min(0.1) as f32 * 10.0;
+            self.yaw += (target - self.yaw).clamp(-turn, turn);
+            let (name, repeat) = sim.critter.state.animation();
+            self.pet.action(name, repeat)
+        } else if let (Some(drag), Some(cursor)) = (&self.drag, cursor) {
+            self.center = cursor - drag.offset;
+            self.pet.action("dangle", true)
+        } else {
+            match self.mode {
+                Mode::Walk(speed) => {
+                    self.center = self.track.position(elapsed * f64::from(speed));
+                    self.pet.action("walk", true)
+                }
+                Mode::Demo => {
+                    let action = demo_action(&self.pet, elapsed);
+                    if self.last_demo_clip != Some(action.clip) {
+                        println!(
+                            "animation={} elapsed={elapsed:.3}",
+                            self.pet.rig.clips[action.clip].name
+                        );
+                        self.last_demo_clip = Some(action.clip);
+                    }
+                    action
+                }
+                _ => self.pet.action("idle", true),
+            }
+        };
+        let freeze = self.simulation.as_ref().is_some_and(|sim| {
+            sim.holds_pose(elapsed, f64::from(self.pet.rig.clips[action.clip].duration))
+        }) || (self.mode == Mode::Still && self.drag.is_none());
+        let held = if self.drag.is_some() || !freeze {
+            self.still_pose_time.take()
+        } else {
+            None
+        };
+        self.animator.select(&self.pet.rig, action, elapsed, held);
+        self.animator.set_rate(
+            self.simulation
+                .as_ref()
+                .map_or(1.0, |sim| sim.playback_rate(size)),
+            elapsed,
+        );
+        self.pose_time = elapsed;
+        freeze
+    }
+
+    /// The frame tier for the state `step` last produced.
+    pub fn frame_rate(&self, refresh_hz: u32, held: bool) -> u32 {
+        let moving = self.drag.is_some()
+            || self.animator.is_fading()
+            || self
+                .simulation
+                .as_ref()
+                .is_some_and(|sim| sim.critter.state.animated_at_refresh_rate());
+        self.mode.frame_rate(refresh_hz, moving, held)
+    }
+
+    /// Picks the pet up at `cursor`. The caller has already hit-tested it.
+    pub fn grab(&mut self, now: Instant, elapsed: f64, cursor: Point, activity: Activity) {
+        let mut drag = Drag {
+            offset: cursor - self.center,
+            samples: VecDeque::new(),
+        };
+        if let Some(sim) = &mut self.simulation {
+            drag.offset = cursor - sim.critter.feet;
+            drag.sample(now, cursor);
+            sim.advance(elapsed, Input::Hold(sim.critter.feet), activity, cursor);
+        } else {
+            self.mode = Mode::Still;
+        }
+        self.drag = Some(drag);
+    }
+
+    /// Lets go at `cursor`, throwing a simulated pet with the pointer's recent
+    /// velocity. Returns whether a drag was in progress.
+    pub fn release(
+        &mut self,
+        now: Instant,
+        elapsed: f64,
+        cursor: Point,
+        activity: Activity,
+    ) -> bool {
+        let Some(mut drag) = self.drag.take() else {
+            return false;
+        };
+        if let Some(sim) = &mut self.simulation {
+            drag.sample(now, cursor);
+            sim.advance(
+                elapsed,
+                Input::Release {
+                    feet: cursor - drag.offset,
+                    velocity: drag.velocity(now, cursor),
+                },
+                activity,
+                cursor,
+            );
+        } else {
+            self.center = cursor - drag.offset;
+        }
+        true
+    }
+
+    /// Ends a drag without a throw, as when the overlay hides mid-drag.
+    pub fn cancel_drag(&mut self) {
+        if self.drag.take().is_some()
+            && let Some(sim) = &mut self.simulation
+        {
+            sim.critter.relocate(&sim.world, sim.critter.feet, false);
+        }
+    }
+
+    /// Fits the pet to the usable area of a display. `feet` moves a simulated
+    /// pet there; `recover` re-seats it even if it is still inside the bounds.
+    pub fn place(
+        &mut self,
+        screen: Rect,
+        windows: &[Window],
+        size: f64,
+        feet: Option<Point>,
+        recover: bool,
+    ) {
+        self.track = make_track(screen);
+        self.viewport = viewport_size(self.mode, &self.track, size, self.pet.height_points);
+        if let Some(sim) = &mut self.simulation {
+            let grounded = sim.critter.support() == Some(GROUND);
+            sim.update_world(screen, windows, size);
+            if recover
+                || feet.is_some()
+                || sim.world.bounds.clamp(sim.critter.feet) != sim.critter.feet
+            {
+                sim.critter
+                    .relocate(&sim.world, feet.unwrap_or(sim.critter.feet), grounded);
+            }
+            self.center = render_center(sim.critter.feet, size, self.pet.height_points);
+        } else {
+            let margin = edge_margin(self.pet.height_points, size);
+            let dx = margin.x.min((screen.right - screen.left) * 0.5);
+            let dy = margin.y.min((screen.bottom - screen.top) * 0.5);
+            self.center = Rect {
+                left: screen.left + dx,
+                right: screen.right - dx,
+                top: screen.top + dy,
+                bottom: screen.bottom - dy,
+            }
+            .clamp(self.center);
+        }
+    }
+
+    /// The neighboring display a pet steps onto once it has walked to the
+    /// ground edge it faces, with the x coordinate where it enters. `screens`,
+    /// `clearance` and `cursor` share one unit; a cursor limits the choice to
+    /// the display it is on.
+    pub fn walk_off(
+        &self,
+        screens: &[Rect],
+        screen: usize,
+        clearance: f64,
+        cursor: Option<Point>,
+        activity: Activity,
+    ) -> Option<(usize, f64)> {
+        let sim = self.simulation.as_ref()?;
+        if sim.critter.support() != Some(GROUND) || activity == Activity::Stay {
+            return None;
+        }
+        let direction = f64::from(sim.critter.facing);
+        let edge = if direction > 0.0 {
+            sim.world.bounds.right
+        } else {
+            sim.world.bounds.left
+        };
+        if (sim.critter.feet.x - edge).abs() >= 0.01 {
+            return None;
+        }
+        let index = neighbor(screens, screen, direction, clearance)?;
+        if cursor.is_some_and(|point| screen_at(screens, point) != Some(index)) {
+            return None;
+        }
+        let next = screens[index];
+        Some((
+            index,
+            if direction > 0.0 {
+                next.left
+            } else {
+                next.right
+            },
+        ))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::behavior::State;
+    use crate::model::Asset;
+    use std::time::Duration;
+
+    const SCREEN: Rect = Rect {
+        left: 0.0,
+        top: 0.0,
+        right: 1920.0,
+        bottom: 1080.0,
+    };
+    const NEXT_SCREEN: Rect = Rect {
+        left: 1920.0,
+        top: 0.0,
+        right: 3840.0,
+        bottom: 1080.0,
+    };
+
+    fn actor(mode: Mode) -> Actor {
+        let options = Options {
+            mode,
+            seed: Some(42),
+            ..Options::default()
+        };
+        Actor::new(Asset::load(None).unwrap().pet, &options, SCREEN, 1.0)
+    }
+
+    fn feet(actor: &Actor) -> Point {
+        actor.simulation.as_ref().unwrap().critter.feet
+    }
+
+    fn state(actor: &Actor) -> State {
+        actor.simulation.as_ref().unwrap().critter.state
+    }
+
+    #[test]
+    fn diagnostic_walk_follows_the_track_at_the_display_rate() {
+        let mut actor = actor(Mode::Walk(200));
+        assert_eq!(actor.focus(), actor.track.center);
+        assert_eq!(actor.center, actor.track.position(0.0));
+        let held = actor.step(Instant::now(), 1.5, None, Activity::Free, 1.0);
+        assert!(!held);
+        assert_eq!(actor.center, actor.track.position(300.0));
+        assert_eq!(actor.pose_time, 1.5);
+        assert_eq!(actor.frame_rate(120, held), 60);
+    }
+
+    #[test]
+    fn still_preview_holds_until_dragged_and_stays_where_dropped() {
+        let mut actor = actor(Mode::Still);
+        let now = Instant::now();
+        let start = actor.center;
+        assert!(actor.step(now, 0.1, None, Activity::Free, 1.0));
+        assert_eq!(actor.frame_rate(60, true), 10);
+
+        let grip = start + Point::new(4.0, -6.0);
+        actor.grab(now, 0.2, grip, Activity::Free);
+        let cursor = grip + Point::new(30.0, 12.0);
+        assert!(!actor.step(now, 0.3, Some(cursor), Activity::Free, 1.0));
+        assert_eq!(actor.center, start + Point::new(30.0, 12.0));
+        assert_eq!(actor.frame_rate(60, false), 60);
+
+        let drop = cursor + Point::new(5.0, 5.0);
+        assert!(actor.release(now, 0.4, drop, Activity::Free));
+        assert!(!actor.release(now, 0.4, drop, Activity::Free));
+        assert_eq!(actor.center, start + Point::new(35.0, 17.0));
+        assert!(actor.step(now, 0.5, None, Activity::Free, 1.0));
+    }
+
+    #[test]
+    fn simulated_pet_follows_the_grip_then_is_thrown_and_lands() {
+        let mut actor = actor(Mode::Desktop);
+        let now = Instant::now();
+        let ground = feet(&actor);
+        let grip = ground + Point::new(0.0, -70.0);
+        actor.grab(now, 0.0, grip, Activity::Free);
+        assert!(matches!(state(&actor), State::Held));
+
+        let lifted = grip + Point::new(-40.0, -300.0);
+        actor.step(
+            now + Duration::from_millis(200),
+            0.2,
+            Some(lifted),
+            Activity::Free,
+            1.0,
+        );
+        assert_eq!(feet(&actor), ground + Point::new(-40.0, -300.0));
+        assert_eq!(
+            actor.center,
+            render_center(feet(&actor), 1.0, actor.pet.height_points)
+        );
+
+        let thrown = lifted + Point::new(30.0, 0.0);
+        assert!(actor.release(
+            now + Duration::from_millis(250),
+            0.25,
+            thrown,
+            Activity::Free
+        ));
+        let State::Fall(velocity) = state(&actor) else {
+            panic!("a released pet falls");
+        };
+        // Only the last 50 ms of the drag count: 30 points to the right.
+        assert!((velocity.x - 600.0).abs() < 1e-6 && velocity.y.abs() < 1e-6);
+
+        let mut elapsed = 0.25;
+        while !matches!(state(&actor), State::Idle(_)) {
+            elapsed += 1.0 / 60.0;
+            assert!(elapsed < 5.0, "the thrown pet never came to rest");
+            actor.step(now, elapsed, None, Activity::Free, 1.0);
+        }
+        let sim = actor.simulation.as_ref().unwrap();
+        assert_eq!(sim.critter.support(), Some(GROUND));
+        assert_eq!(sim.critter.feet.y, sim.world.bounds.bottom);
+        assert!(sim.critter.feet.x > ground.x);
+    }
+
+    #[test]
+    fn staying_put_sits_at_the_animation_tier_then_holds_the_finished_pose() {
+        let mut actor = actor(Mode::Desktop);
+        let now = Instant::now();
+        let started = 1.0 / 30.0;
+        let mut elapsed = started;
+        let mut held = actor.step(now, elapsed, None, Activity::Stay, 1.0);
+        assert!(matches!(state(&actor), State::Sit(_)));
+        let sit = actor.pet.action("sit", false);
+        let duration = f64::from(actor.pet.rig.clips[sit.clip].duration);
+        while !held {
+            actor.animator.sample(&actor.pet.rig, elapsed);
+            if elapsed - started > 0.25 {
+                // Past the fade from idle, sitting down plays in place.
+                assert_eq!(actor.frame_rate(60, held), 30);
+            }
+            elapsed += 1.0 / 30.0;
+            assert!(elapsed < started + duration + 0.1, "the sit never finished");
+            held = actor.step(now, elapsed, None, Activity::Stay, 1.0);
+        }
+        assert!(elapsed - started >= duration);
+        actor.animator.sample(&actor.pet.rig, elapsed);
+        assert_eq!(actor.frame_rate(60, held), 10);
+
+        // The platform records the presented frame, then a new activity fades out of it.
+        actor.still_pose_time = Some(elapsed);
+        let held = actor.step(now, elapsed + 0.1, None, Activity::Free, 1.0);
+        assert!(!held && actor.still_pose_time.is_none());
+        assert!(matches!(state(&actor), State::Idle(_)));
+        assert_eq!(actor.frame_rate(120, held), 60);
+    }
+
+    #[test]
+    fn placing_on_another_display_reseats_or_drops_the_pet() {
+        let mut actor = actor(Mode::Desktop);
+        actor.place(NEXT_SCREEN, &[], 1.0, None, true);
+        let sim = actor.simulation.as_ref().unwrap();
+        assert_eq!(sim.screen, NEXT_SCREEN);
+        assert_eq!(sim.critter.support(), Some(GROUND));
+        assert_eq!(
+            sim.critter.feet,
+            Point::new(sim.world.bounds.left, NEXT_SCREEN.bottom)
+        );
+        assert_eq!(actor.track.center, NEXT_SCREEN.center());
+        assert_eq!(
+            actor.center,
+            render_center(feet(&actor), 1.0, actor.pet.height_points)
+        );
+
+        // A pet dragged across keeps hanging at the grip instead of snapping to the ground.
+        let now = Instant::now();
+        actor.grab(now, 0.0, feet(&actor), Activity::Free);
+        let carried = Point::new(900.0, 500.0);
+        actor.place(SCREEN, &[], 1.0, Some(carried), false);
+        assert_eq!(feet(&actor), carried);
+        assert!(matches!(state(&actor), State::Fall(_)));
+
+        // A larger pet needs a larger window.
+        let medium = actor.viewport;
+        actor.place(SCREEN, &[], 1.25, None, false);
+        assert!(actor.viewport.x > medium.x && actor.viewport.y > medium.y);
+    }
+
+    #[test]
+    fn previews_are_clamped_inside_the_new_display() {
+        let mut actor = actor(Mode::Still);
+        actor.place(NEXT_SCREEN, &[], 1.0, None, false);
+        let margin = edge_margin(actor.pet.height_points, 1.0);
+        assert_eq!(
+            actor.center,
+            Point::new(NEXT_SCREEN.left + margin.x, SCREEN.center().y)
+        );
+    }
+
+    #[test]
+    fn walking_off_needs_the_faced_ground_edge_and_a_neighbor() {
+        let screens = [SCREEN, NEXT_SCREEN];
+        let mut actor = actor(Mode::Desktop);
+        let clearance = f64::from(actor.pet.height_points) + 8.0;
+        let walk_off = |actor: &Actor, cursor, activity| {
+            actor.walk_off(&screens, 0, clearance, cursor, activity)
+        };
+        assert_eq!(walk_off(&actor, None, Activity::Free), None);
+
+        let sim = actor.simulation.as_mut().unwrap();
+        sim.critter.feet.x = sim.world.bounds.right;
+        sim.critter.facing = 1.0;
+        assert_eq!(
+            walk_off(&actor, None, Activity::Free),
+            Some((1, NEXT_SCREEN.left))
+        );
+        assert_eq!(walk_off(&actor, None, Activity::Stay), None);
+        // Following only crosses toward the display the cursor is on.
+        let here = Some(SCREEN.center());
+        let there = Some(NEXT_SCREEN.center());
+        assert_eq!(walk_off(&actor, here, Activity::Follow), None);
+        assert_eq!(
+            walk_off(&actor, there, Activity::Follow),
+            Some((1, NEXT_SCREEN.left))
+        );
+
+        // Facing away from the edge, or with no display beyond it, the pet turns around.
+        actor.simulation.as_mut().unwrap().critter.facing = -1.0;
+        assert_eq!(walk_off(&actor, None, Activity::Free), None);
+        let sim = actor.simulation.as_mut().unwrap();
+        sim.critter.feet.x = sim.world.bounds.left;
+        assert_eq!(walk_off(&actor, None, Activity::Free), None);
+        let left = Rect {
+            left: -1280.0,
+            right: 0.0,
+            ..SCREEN
+        };
+        assert_eq!(
+            actor.walk_off(&[SCREEN, left], 0, clearance, None, Activity::Free),
+            Some((1, 0.0))
+        );
+    }
+}

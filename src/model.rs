@@ -1,7 +1,7 @@
 use crate::animation::{
     Action, Animator, Clip, Interpolation, Joint, MAX_JOINTS, Node, Property, Rig, Track, Transform,
 };
-use crate::behavior::{Body, DEFAULT_CLIMB_SPEED, DEFAULT_WALK_SPEED};
+use crate::behavior::{Body, DEFAULT_CLIMB_SPEED, DEFAULT_WALK_SPEED, REST_YAW};
 use crate::motion::{PET_HEIGHT, Point};
 use bytemuck::{Pod, Zeroable};
 use glam::{Mat4, Quat, Vec2, Vec3, Vec4};
@@ -216,7 +216,7 @@ impl Asset {
         let walk_yaw = match config.as_ref().and_then(|pet| pet.walk_yaw_degrees) {
             Some(degrees) if (0.0..=90.0).contains(&degrees) => degrees.to_radians(),
             Some(_) => return Err("pet.toml walk-yaw-degrees must be between 0 and 90".into()),
-            None => 0.68,
+            None => REST_YAW,
         };
         let matcap_fill = config.as_ref().map_or(0.0, |config| config.matcap_fill);
         if !(0.0..=1.0).contains(&matcap_fill) {

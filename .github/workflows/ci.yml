@@ -1,0 +1,27 @@
+name: CI
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Show the toolchain
+        run: rustc --version && cargo --version
+      - name: Format
+        run: cargo fmt --check
+      - name: Clippy
+        run: cargo clippy --locked --all-targets -- -D warnings
+      # Type-checks the macOS platform code without a macOS runner. Nothing is linked.
+      - name: Clippy for macOS
+        run: |
+          rustup target add aarch64-apple-darwin
+          cargo clippy --locked --target aarch64-apple-darwin --all-targets -- -D warnings
+      - name: Test
+        run: cargo test --locked
+      - name: Release build
+        run: cargo build --release --locked

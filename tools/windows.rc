@@ -1,3 +1,6 @@
+// build.rs defines RT_MANIFEST for rc.exe, which then needs no SDK headers.
+#ifndef RT_MANIFEST
 #include <winuser.h>
+#endif
 1 ICON "../assets/icon/DeskCritter.ico"
 1 RT_MANIFEST "windows.manifest"

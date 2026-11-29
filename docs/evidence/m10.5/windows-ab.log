@@ -1,0 +1,188 @@
+# before = 6b697b6 (M10), built with `cargo build --release --locked` inside the Visual Studio environment.
+# after = M10.5 on top of it, built with `cargo build --release --locked` in a plain terminal.
+# Both: x86_64-pc-windows-msvc, Rust 1.96.0, run as `desk-critter <arguments> --config <empty file>` in remote desktop session rdp-tcp#0.
+# before sha256 4e9bae03bab364fca5d738e78736d49dab27700ef270b8a7ac5d4d311901d8d9 bytes 4817408
+# after  sha256 656640988bd829c596a82a41c801d19db114544f8f0c735833ff8a56debe34ee bytes 4817920
+
+## round 1, before: desk-critter --mode desktop --seed 42 --trace --duration 6
+seed=42 visible=Rect { left: 0.0, top: 0.0, right: 1920.0, bottom: 1032.0 } feet_bounds=Rect { left: 65.0, top: 148.0, right: 1855.0, bottom: 1032.0 }
+t=0.000 state=idle feet=960.00,1032.00 support=screen:Top
+backend=Dx12 adapter=NVIDIA GeForce RTX 5070 type=DiscreteGpu
+t=0.144 state=idle feet=960.00,1032.00 support=screen:Top
+t=0.330 state=idle feet=960.00,1032.00 support=screen:Top
+t=0.518 state=idle feet=960.00,1032.00 support=screen:Top
+t=0.704 state=idle feet=960.00,1032.00 support=screen:Top
+t=0.890 state=idle feet=960.00,1032.00 support=screen:Top
+t=1.074 state=idle feet=960.00,1032.00 support=screen:Top
+t=1.167 state=walk feet=960.00,1032.00 support=screen:Top
+t=1.356 state=walk feet=952.08,1032.00 support=screen:Top
+t=1.543 state=walk feet=944.20,1032.00 support=screen:Top
+t=1.733 state=walk feet=936.24,1032.00 support=screen:Top
+t=1.920 state=walk feet=928.39,1032.00 support=screen:Top
+t=2.107 state=walk feet=920.52,1032.00 support=screen:Top
+t=2.293 state=walk feet=912.69,1032.00 support=screen:Top
+t=2.386 state=idle feet=911.25,1032.00 support=screen:Top
+t=2.571 state=idle feet=911.25,1032.00 support=screen:Top
+t=2.760 state=idle feet=911.25,1032.00 support=screen:Top
+t=2.946 state=idle feet=911.25,1032.00 support=screen:Top
+t=3.132 state=idle feet=911.25,1032.00 support=screen:Top
+t=3.320 state=idle feet=911.25,1032.00 support=screen:Top
+t=3.506 state=idle feet=911.25,1032.00 support=screen:Top
+t=3.693 state=idle feet=911.25,1032.00 support=screen:Top
+t=3.880 state=idle feet=911.25,1032.00 support=screen:Top
+t=4.066 state=idle feet=911.25,1032.00 support=screen:Top
+t=4.254 state=idle feet=911.25,1032.00 support=screen:Top
+t=4.441 state=idle feet=911.25,1032.00 support=screen:Top
+t=4.627 state=idle feet=911.25,1032.00 support=screen:Top
+t=4.816 state=walk feet=911.25,1032.00 support=screen:Top
+t=5.002 state=walk feet=919.06,1032.00 support=screen:Top
+t=5.190 state=walk feet=926.95,1032.00 support=screen:Top
+t=5.377 state=walk feet=934.84,1032.00 support=screen:Top
+t=5.563 state=walk feet=942.63,1032.00 support=screen:Top
+t=5.751 state=walk feet=950.51,1032.00 support=screen:Top
+t=5.937 state=walk feet=958.36,1032.00 support=screen:Top
+finished frames=65 pointer_polls=65 hidden=false window_polls=0
+finished frames=65 pointer_polls=65 hidden=false window_polls=0
+
+## round 1, after: desk-critter --mode desktop --seed 42 --trace --duration 6
+seed=42 visible=Rect { left: 0.0, top: 0.0, right: 1920.0, bottom: 1032.0 } feet_bounds=Rect { left: 65.0, top: 148.0, right: 1855.0, bottom: 1032.0 }
+t=0.000 state=idle feet=960.00,1032.00 support=screen:Top
+backend=Dx12 adapter=NVIDIA GeForce RTX 5070 type=DiscreteGpu
+t=0.131 state=idle feet=960.00,1032.00 support=screen:Top
+t=0.318 state=idle feet=960.00,1032.00 support=screen:Top
+t=0.504 state=idle feet=960.00,1032.00 support=screen:Top
+t=0.690 state=idle feet=960.00,1032.00 support=screen:Top
+t=0.875 state=idle feet=960.00,1032.00 support=screen:Top
+t=1.062 state=idle feet=960.00,1032.00 support=screen:Top
+t=1.155 state=walk feet=960.00,1032.00 support=screen:Top
+t=1.340 state=walk feet=952.24,1032.00 support=screen:Top
+t=1.528 state=walk feet=944.34,1032.00 support=screen:Top
+t=1.715 state=walk feet=936.48,1032.00 support=screen:Top
+t=1.902 state=walk feet=928.64,1032.00 support=screen:Top
+t=2.089 state=walk feet=920.78,1032.00 support=screen:Top
+t=2.276 state=walk feet=912.91,1032.00 support=screen:Top
+t=2.368 state=idle feet=911.25,1032.00 support=screen:Top
+t=2.555 state=idle feet=911.25,1032.00 support=screen:Top
+t=2.743 state=idle feet=911.25,1032.00 support=screen:Top
+t=2.927 state=idle feet=911.25,1032.00 support=screen:Top
+t=3.115 state=idle feet=911.25,1032.00 support=screen:Top
+t=3.302 state=idle feet=911.25,1032.00 support=screen:Top
+t=3.488 state=idle feet=911.25,1032.00 support=screen:Top
+t=3.675 state=idle feet=911.25,1032.00 support=screen:Top
+t=3.863 state=idle feet=911.25,1032.00 support=screen:Top
+t=4.052 state=idle feet=911.25,1032.00 support=screen:Top
+t=4.237 state=idle feet=911.25,1032.00 support=screen:Top
+t=4.424 state=idle feet=911.25,1032.00 support=screen:Top
+t=4.612 state=idle feet=911.25,1032.00 support=screen:Top
+t=4.798 state=walk feet=911.25,1032.00 support=screen:Top
+t=4.986 state=walk feet=919.14,1032.00 support=screen:Top
+t=5.173 state=walk feet=927.00,1032.00 support=screen:Top
+t=5.359 state=walk feet=934.78,1032.00 support=screen:Top
+t=5.545 state=walk feet=942.62,1032.00 support=screen:Top
+t=5.731 state=walk feet=950.44,1032.00 support=screen:Top
+t=5.918 state=walk feet=958.27,1032.00 support=screen:Top
+finished frames=66 pointer_polls=66 hidden=false window_polls=0
+finished frames=66 pointer_polls=66 hidden=false window_polls=0
+
+## round 2, before: desk-critter --mode desktop --seed 42 --trace --duration 6
+seed=42 visible=Rect { left: 0.0, top: 0.0, right: 1920.0, bottom: 1032.0 } feet_bounds=Rect { left: 65.0, top: 148.0, right: 1855.0, bottom: 1032.0 }
+t=0.000 state=idle feet=960.00,1032.00 support=screen:Top
+backend=Dx12 adapter=NVIDIA GeForce RTX 5070 type=DiscreteGpu
+t=0.159 state=idle feet=960.00,1032.00 support=screen:Top
+t=0.347 state=idle feet=960.00,1032.00 support=screen:Top
+t=0.532 state=idle feet=960.00,1032.00 support=screen:Top
+t=0.720 state=idle feet=960.00,1032.00 support=screen:Top
+t=0.906 state=idle feet=960.00,1032.00 support=screen:Top
+t=1.093 state=idle feet=960.00,1032.00 support=screen:Top
+t=1.186 state=walk feet=960.00,1032.00 support=screen:Top
+t=1.374 state=walk feet=952.10,1032.00 support=screen:Top
+t=1.561 state=walk feet=944.22,1032.00 support=screen:Top
+t=1.747 state=walk feet=936.42,1032.00 support=screen:Top
+t=1.933 state=walk feet=928.59,1032.00 support=screen:Top
+t=2.119 state=walk feet=920.77,1032.00 support=screen:Top
+t=2.307 state=walk feet=912.88,1032.00 support=screen:Top
+t=2.400 state=idle feet=911.25,1032.00 support=screen:Top
+t=2.590 state=idle feet=911.25,1032.00 support=screen:Top
+t=2.776 state=idle feet=911.25,1032.00 support=screen:Top
+t=2.963 state=idle feet=911.25,1032.00 support=screen:Top
+t=3.150 state=idle feet=911.25,1032.00 support=screen:Top
+t=3.337 state=idle feet=911.25,1032.00 support=screen:Top
+t=3.524 state=idle feet=911.25,1032.00 support=screen:Top
+t=3.716 state=idle feet=911.25,1032.00 support=screen:Top
+t=3.897 state=idle feet=911.25,1032.00 support=screen:Top
+t=4.084 state=idle feet=911.25,1032.00 support=screen:Top
+t=4.272 state=idle feet=911.25,1032.00 support=screen:Top
+t=4.457 state=idle feet=911.25,1032.00 support=screen:Top
+t=4.644 state=idle feet=911.25,1032.00 support=screen:Top
+t=4.833 state=walk feet=911.25,1032.00 support=screen:Top
+t=5.018 state=walk feet=919.03,1032.00 support=screen:Top
+t=5.205 state=walk feet=926.91,1032.00 support=screen:Top
+t=5.390 state=walk feet=934.68,1032.00 support=screen:Top
+t=5.577 state=walk feet=942.53,1032.00 support=screen:Top
+t=5.766 state=walk feet=950.44,1032.00 support=screen:Top
+t=5.953 state=walk feet=958.29,1032.00 support=screen:Top
+finished frames=66 pointer_polls=66 hidden=false window_polls=0
+finished frames=66 pointer_polls=66 hidden=false window_polls=0
+
+## round 2, after: desk-critter --mode desktop --seed 42 --trace --duration 6
+seed=42 visible=Rect { left: 0.0, top: 0.0, right: 1920.0, bottom: 1032.0 } feet_bounds=Rect { left: 65.0, top: 148.0, right: 1855.0, bottom: 1032.0 }
+t=0.000 state=idle feet=960.00,1032.00 support=screen:Top
+backend=Dx12 adapter=NVIDIA GeForce RTX 5070 type=DiscreteGpu
+t=0.110 state=idle feet=960.00,1032.00 support=screen:Top
+t=0.295 state=idle feet=960.00,1032.00 support=screen:Top
+t=0.484 state=idle feet=960.00,1032.00 support=screen:Top
+t=0.672 state=idle feet=960.00,1032.00 support=screen:Top
+t=0.861 state=idle feet=960.00,1032.00 support=screen:Top
+t=1.047 state=idle feet=960.00,1032.00 support=screen:Top
+t=1.141 state=walk feet=960.00,1032.00 support=screen:Top
+t=1.328 state=walk feet=952.13,1032.00 support=screen:Top
+t=1.515 state=walk feet=944.28,1032.00 support=screen:Top
+t=1.704 state=walk feet=936.35,1032.00 support=screen:Top
+t=1.889 state=walk feet=928.59,1032.00 support=screen:Top
+t=2.076 state=walk feet=920.73,1032.00 support=screen:Top
+t=2.263 state=walk feet=912.87,1032.00 support=screen:Top
+t=2.356 state=idle feet=911.25,1032.00 support=screen:Top
+t=2.544 state=idle feet=911.25,1032.00 support=screen:Top
+t=2.730 state=idle feet=911.25,1032.00 support=screen:Top
+t=2.917 state=idle feet=911.25,1032.00 support=screen:Top
+t=3.105 state=idle feet=911.25,1032.00 support=screen:Top
+t=3.294 state=idle feet=911.25,1032.00 support=screen:Top
+t=3.480 state=idle feet=911.25,1032.00 support=screen:Top
+t=3.666 state=idle feet=911.25,1032.00 support=screen:Top
+t=3.853 state=idle feet=911.25,1032.00 support=screen:Top
+t=4.041 state=idle feet=911.25,1032.00 support=screen:Top
+t=4.228 state=idle feet=911.25,1032.00 support=screen:Top
+t=4.416 state=idle feet=911.25,1032.00 support=screen:Top
+t=4.603 state=idle feet=911.25,1032.00 support=screen:Top
+t=4.790 state=walk feet=911.25,1032.00 support=screen:Top
+t=4.978 state=walk feet=919.13,1032.00 support=screen:Top
+t=5.165 state=walk feet=926.98,1032.00 support=screen:Top
+t=5.352 state=walk feet=934.82,1032.00 support=screen:Top
+t=5.538 state=walk feet=942.67,1032.00 support=screen:Top
+t=5.726 state=walk feet=950.54,1032.00 support=screen:Top
+t=5.913 state=walk feet=958.39,1032.00 support=screen:Top
+finished frames=65 pointer_polls=65 hidden=false window_polls=0
+finished frames=65 pointer_polls=65 hidden=false window_polls=0
+
+## Other modes, last line of each run
+before --mode still --trace --duration 3: finished frames=2 pointer_polls=90 hidden=false window_polls=0
+after  --mode still --trace --duration 3: finished frames=2 pointer_polls=90 hidden=false window_polls=0
+after  --mode pet --seed 42 --trace --duration 6: finished frames=66 pointer_polls=66 hidden=false window_polls=2
+after  --mode 200 --trace --duration 4: finished frames=45 pointer_polls=44 hidden=false window_polls=0
+after  --mode demo --trace --duration 5: finished frames=56 pointer_polls=55 hidden=false window_polls=0
+
+## Frame counts follow the remote session, not the build
+before --mode desktop --seed 42 --trace --duration 8, first run:        finished frames=249 pointer_polls=240 hidden=false window_polls=0
+after  --mode desktop --seed 42 --trace --duration 8, minutes later:   finished frames=88 pointer_polls=88 hidden=false window_polls=0
+d5262da --mode desktop --seed 42 --trace --duration 8, right after it: finished frames=87 pointer_polls=87 hidden=false window_polls=0
+
+## Local console session (no remote desktop), same binaries, last line of each run
+before --mode desktop --seed 42 --trace --duration 8, round 1: finished frames=372 pointer_polls=240 hidden=false window_polls=0
+after  --mode desktop --seed 42 --trace --duration 8, round 1: finished frames=373 pointer_polls=240 hidden=false window_polls=0
+before --mode desktop --seed 42 --trace --duration 8, round 2: finished frames=373 pointer_polls=240 hidden=false window_polls=0
+after  --mode desktop --seed 42 --trace --duration 8, round 2: finished frames=372 pointer_polls=240 hidden=false window_polls=0
+before --mode 200 --trace --duration 5: finished frames=299 pointer_polls=150 hidden=false window_polls=0
+after  --mode 200 --trace --duration 5: finished frames=299 pointer_polls=150 hidden=false window_polls=0
+after  --mode idle --trace --duration 5: finished frames=150 pointer_polls=150 hidden=false window_polls=0
+after  --mode still --trace --duration 3: finished frames=2 pointer_polls=90 hidden=false window_polls=0
+after  --mode pet --seed 42 --trace --duration 8: finished frames=372 pointer_polls=240 hidden=false window_polls=18

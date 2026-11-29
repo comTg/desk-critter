@@ -12,7 +12,8 @@ const MIN_CLIMB: f64 = 48.0;
 // Apex heights above the higher end of a jump and of the hop onto a window top.
 const JUMP_RISE: f64 = 55.0;
 const HOP_RISE: f64 = 24.0;
-const REST_YAW: f32 = 0.68;
+/// How far a pet at rest turns from the camera toward the side it faces, in radians.
+pub const REST_YAW: f32 = 0.68;
 pub const SHADOW_FADE: f64 = 0.15;
 
 /// Pet measurements in points at medium size. Lengths scale with the world's size.

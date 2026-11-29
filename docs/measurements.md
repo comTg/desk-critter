@@ -399,3 +399,66 @@ release 用空设置文件运行 `--seed 42 --trace --duration 90`。DX12 正常
 ### 构建检查
 
 在本机通过 `cargo fmt --check`、`cargo clippy --locked --all-targets -- -D warnings`、`cargo test --locked`（35 项）和 `cargo build --release --locked`。`cargo fmt` 同时整理了 M9 遗留的一处 `macos.rs` 格式。`macos.rs` 的改动只有 3 处调用点：阴影透明度、冻结判断和删掉不再使用的导入。本机没有 macOS 目标，这部分未编译，需要在 Mac 上跑一遍四条验证命令。
+
+## M10.5 共用帧逻辑与构建检查
+
+2026-11-29 在 M10 用的同一台 Windows 机器上做：AMD Ryzen 5 5600、NVIDIA GeForce RTX 5070、Windows 11 专业版 10.0.26200、Rust 1.96.0（`stable-x86_64-pc-windows-msvc`），Windows SDK 10.0.18362.0 装在 `D:\Windows Kits\10`。Release 参数不变。改前指 M10 的提交 `6b697b6`，改后是叠在它上面的本步改动。
+
+### 构建检查
+
+改前，在普通 PowerShell 里 `cargo build` 失败：`build.rs` 启动不了 `rc.exe`。把 SDK 的 `rc.exe` 加进 PATH 后，又因找不到 `winuser.h` 失败，加载 `vcvars64.bat` 后才通过。这是在 `d5262da` 上测的，`6b697b6` 的 `build.rs` 与它相同。
+
+改后，在不加载 Visual Studio 开发环境的 PowerShell 里依次通过：
+
+```sh
+cargo fmt --check
+cargo clippy --locked --all-targets -- -D warnings
+cargo test --locked
+cargo build --release --locked
+cargo clippy --locked --target aarch64-apple-darwin --all-targets -- -D warnings
+```
+
+单测由 35 项增到 52 项，新增的 17 项在 `src/platform/actor.rs` 和 `src/platform/common.rs`。加载 `vcvars64.bat` 后（`rc.exe` 在 PATH 上）`cargo build --locked` 同样通过。release 产物里能找到 Per-Monitor V2 清单。
+
+最后一条命令是在 Windows 上对 macOS 目标做类型检查，为此装了 `aarch64-apple-darwin` 的标准库，不链接，也不能运行。M10 当时没能编译的 `macos.rs` 改动，这次连同本步的改动一起通过了类型检查。**macOS 那份没有实跑过。** GNU 工具链的交叉构建和 `tools/package-windows.sh` 本次没有跑，`tools/windows.rc` 在该路径下预处理后的内容不变。GitHub Actions 的 workflow 已写好，尚未推送，没有跑过。
+
+### 体积
+
+| 构建 | release 字节数 |
+| --- | ---: |
+| 改前（`6b697b6`） | 4,817,408 |
+| 改后 | 4,817,920 |
+
+用 `(Get-Item target\release\desk-critter.exe).Length` 读取，增加 512 字节，未新增依赖。这是 MSVC 本机构建，和打包用的 GNU 交叉构建不是同一个产物。
+
+### 改前改后对照
+
+两版交替各跑两轮 `desk-critter --mode desktop --seed 42 --trace --duration 6 --config <空文件>`。
+
+| 轮次 | 改前帧数 | 改后帧数 | 改前起步 | 改后起步 |
+| --- | ---: | ---: | ---: | ---: |
+| 1 | 65 | 66 | 1.167 秒 | 1.155 秒 |
+| 2 | 66 | 65 | 1.186 秒 | 1.141 秒 |
+
+四次运行的轨迹里都是 idle 20 条、walk 14 条，起步位置相同。`--mode still --duration 3` 两版都是提交 2 帧、指针轮询 90 次。改后另跑了 `pet`、`200`、`demo`，均正常退出：`pet` 6 秒提交 66 帧、读取窗口快照 2 次，`200` 4 秒提交 45 帧，`demo` 5 秒提交 56 帧并依次切到 idle、walk、climb。[改前改后的轨迹](evidence/m10.5/windows-ab.log)
+
+### 帧数随远程会话变化
+
+上面的对照是在远程桌面会话 `rdp-tcp#0` 里跑的。同一个 `6b697b6` 构建跑同一条 8 秒的 `desktop` 命令，一次提交 249 帧、指针轮询 240 次；几分钟后改后构建和 `d5262da` 构建各跑一次，分别是 88 帧和 87 帧，约 11 帧/秒，和 M10 记录的锁屏读数一致。静止模式下指针轮询始终是 30 次/秒，所以变慢的是上屏，不是事件循环。远程会话里帧数只能在交替运行的两版之间比。慢下来的具体触发条件（会话断开、锁屏还是远程窗口不在前台）没有定位。
+
+### 本地会话下的帧数
+
+同一天改回本地会话（`query user` 显示 `console`，远程显示适配器已不在）后重跑。主显示器 3840×2160、144 Hz，可用区域为 1920×1032 逻辑点。每条命令都带 `--trace --config <空文件>`。
+
+| 命令 | 时长 | 改前（`6b697b6`） | 改后 | 对应档位 |
+| --- | ---: | ---: | ---: | --- |
+| `--mode desktop --seed 42`，第一轮 | 8 秒 | 372 帧 | 373 帧 | 行走 60、原地 30 混合 |
+| `--mode desktop --seed 42`，第二轮 | 8 秒 | 373 帧 | 372 帧 | 同上 |
+| `--mode 200` | 5 秒 | 299 帧 | 299 帧 | 60 帧/秒 |
+| `--mode idle` | 5 秒 | 未跑 | 150 帧 | 30 帧/秒 |
+| `--mode still` | 3 秒 | 未跑 | 2 帧 | 静止不重画 |
+| `--mode pet --seed 42` | 8 秒 | 未跑 | 372 帧，窗口快照 18 次 | 同 `desktop` |
+
+两版交替运行，帧数相差不超过 1 帧。移动 59.8 帧/秒、原地动画 30.0 帧/秒，和 3.1 节的档位一致，所以远程会话里的约 11 帧/秒来自会话，不来自代码。指针轮询各次都是 30 次/秒。[本地会话的运行结果](evidence/m10.5/windows-ab.log)
+
+这些是进程内的提交帧数，不是合成画面。用户此前在远程桌面里看到拖动、抛掷时闪烁；改回本地会话后再试，反馈不再闪烁。行走、坐下、攀爬和跨屏的观感还没有确认。

@@ -1,23 +1,21 @@
 mod desktop;
 mod login;
 
+use super::actor::Actor;
 use super::common::{
-    AppResult, Drag, LIFECYCLE_PERIOD, Options, POINTER_PERIOD, PREVIEW_YAW, Simulation, USAGE,
-    advance, apply_command, centered_origin, demo_action, edge_margin, load_settings, make_track,
-    neighbor, pixels, render_center, screen_at, screen_clip, viewport_size,
+    AppResult, LIFECYCLE_PERIOD, Options, POINTER_PERIOD, Simulation, USAGE, advance,
+    apply_command, centered_origin, edge_margin, load_settings, pixels, screen_at, screen_clip,
 };
 use super::tray::{Command, Tray};
-use crate::animation::{Animator, MAX_JOINTS};
-use crate::behavior::Input;
-use crate::model::{Asset, Pet};
-use crate::motion::{Mode, Point, Track};
+use crate::animation::MAX_JOINTS;
+use crate::model::Asset;
+use crate::motion::{Mode, Point};
 use crate::render::{Renderer, Viewport};
 use crate::settings::{Activity, Settings};
-use crate::world::{GROUND, Rect, Window as PlatformWindow};
+use crate::world::{Rect, Window as PlatformWindow};
 use desktop::{Display, WindowHooks};
 use glam::Mat4;
 use std::{
-    collections::VecDeque,
     path::PathBuf,
     time::{Duration, Instant},
 };
@@ -228,7 +226,7 @@ impl ApplicationHandler<Event> for App {
         } else {
             if !overlay.hidden && overlay.redraw {
                 overlay.redraw = false;
-                if let Err(error) = overlay.draw(overlay.pose_time, false) {
+                if let Err(error) = overlay.draw(overlay.actor.pose_time, false) {
                     self.error = Some(error.into());
                     events.exit();
                     return;
@@ -254,22 +252,11 @@ struct Overlay {
     window: Window,
     hwnd: HWND,
     proxy: Box<EventLoopProxy<Event>>,
-    pet: Pet,
-    animator: Animator,
+    actor: Actor,
     pose: [Mat4; MAX_JOINTS],
-    pose_time: f64,
-    still_pose_time: Option<f64>,
-    last_demo_clip: Option<usize>,
     presented: Option<(Point, f32)>,
-    track: Track,
-    center: Point,
     origin: Point,
-    viewport: Point,
-    yaw: f32,
-    mode: Mode,
     refresh_hz: u32,
-    drag: Option<Drag>,
-    simulation: Option<Simulation>,
     tracking: Option<WindowHooks>,
     track_windows: bool,
     window_snapshot: Vec<PlatformWindow>,
@@ -303,7 +290,11 @@ impl Overlay {
         settings: Settings,
         proxy: EventLoopProxy<Event>,
     ) -> AppResult<Self> {
-        let asset = Asset::load(options.model.as_deref())?;
+        let Asset {
+            pet,
+            vertices,
+            indices,
+        } = Asset::load(options.model.as_deref())?;
         let displays = desktop::displays();
         let display_rects: Vec<_> = displays.iter().map(|display| display.work).collect();
         let display = if settings.current_screen_only {
@@ -313,32 +304,9 @@ impl Overlay {
         };
         let monitor = displays.get(display).ok_or("no display available")?;
         let work = virtual_rect(monitor.work, monitor.scale);
-        let scale = settings.size.scale();
-        let mut simulation = matches!(options.mode, Mode::Pet | Mode::Desktop)
-            .then(|| Simulation::new(work, options, &asset.pet));
-        if let Some(sim) = &mut simulation {
-            sim.update_world(work, &[], scale);
-            sim.critter.relocate(&sim.world, sim.critter.feet, true);
-        }
-        let track = make_track(work);
-        let center = if matches!(options.mode, Mode::Walk(_)) {
-            track.position(0.0)
-        } else if let Some(sim) = &simulation {
-            render_center(sim.critter.feet, scale, asset.pet.height_points)
-        } else {
-            track.center
-        };
-        let viewport = viewport_size(options.mode, &track, scale, asset.pet.height_points);
-        let origin = centered_origin(
-            if matches!(options.mode, Mode::Walk(_)) {
-                track.center
-            } else {
-                center
-            },
-            viewport,
-            monitor.scale,
-        );
-        let [width, height] = pixels(viewport, monitor.scale);
+        let mut actor = Actor::new(pet, options, work, settings.size.scale());
+        let origin = centered_origin(actor.focus(), actor.viewport, monitor.scale);
+        let [width, height] = pixels(actor.viewport, monitor.scale);
         let window = events.create_window(
             Window::default_attributes()
                 .with_title("Desk Critter")
@@ -398,26 +366,15 @@ impl Overlay {
             surface,
             [width, height],
             wgpu::CompositeAlphaMode::PreMultiplied,
-            &asset,
+            &vertices,
+            &indices,
             options.trace,
         )?;
         let refresh_hz = window
             .current_monitor()
             .and_then(|screen| screen.refresh_rate_millihertz())
             .map_or(60, |millihertz| (millihertz / 1000).max(1));
-        let pet = asset.pet;
-        let action = match options.mode {
-            Mode::Demo => demo_action(&pet, 0.0),
-            Mode::Walk(_) => pet.action("walk", true),
-            _ => pet.action("idle", true),
-        };
-        let mut animator = Animator::new(&pet.rig, action);
-        let pose = *animator.sample(&pet.rig, 0.0);
-        let yaw = if simulation.is_some() {
-            0.68
-        } else {
-            PREVIEW_YAW
-        };
+        let pose = *actor.animator.sample(&actor.pet.rig, 0.0);
         let proxy = Box::new(proxy);
         // SAFETY: the proxy is pinned by its heap allocation until Drop removes this subclass.
         if unsafe {
@@ -437,22 +394,11 @@ impl Overlay {
             window,
             hwnd,
             proxy,
-            pet,
-            animator,
+            actor,
             pose,
-            pose_time: 0.0,
-            still_pose_time: (options.mode == Mode::Still).then_some(0.0),
-            last_demo_clip: None,
             presented: None,
-            track,
-            center,
             origin,
-            viewport,
-            yaw,
-            mode: options.mode,
             refresh_hz,
-            drag: None,
-            simulation,
             tracking: None,
             track_windows: options.mode == Mode::Pet || options.probe_windows,
             window_snapshot: Vec::new(),
@@ -537,11 +483,7 @@ impl Overlay {
         } else {
             self.tracking = None;
             self.windows_due = None;
-            if self.drag.take().is_some()
-                && let Some(sim) = &mut self.simulation
-            {
-                sim.critter.relocate(&sim.world, sim.critter.feet, false);
-            }
+            self.actor.cancel_drag();
             self.stopped_at.get_or_insert(now);
             self.capture(false);
         }
@@ -590,55 +532,31 @@ impl Overlay {
         };
         let delta = virtual_point(cursor, self.scale()) - center;
         let size = self.settings.size.scale();
-        self.pet.hits(virtual_point(delta, size), yaw, &self.pose)
+        self.actor
+            .pet
+            .hits(virtual_point(delta, size), yaw, &self.pose)
     }
 
     fn pointer_down(&mut self, physical: Point) {
-        if self.drag.is_some() {
+        if self.actor.drag.is_some() {
             return;
         }
         let cursor = virtual_point(physical, self.scale());
         let now = Instant::now();
         let elapsed = self.elapsed(now);
-        let mut drag = Drag {
-            offset: cursor - self.center,
-            samples: VecDeque::new(),
-        };
-        if let Some(sim) = &mut self.simulation {
-            drag.offset = cursor - sim.critter.feet;
-            drag.sample(now, cursor);
-            sim.advance(
-                elapsed,
-                Input::Hold(sim.critter.feet),
-                self.settings.activity,
-                cursor,
-            );
-        } else {
-            self.mode = Mode::Still;
-        }
-        self.drag = Some(drag);
+        self.actor
+            .grab(now, elapsed, cursor, self.settings.activity);
         self.next_frame = now;
     }
 
     fn pointer_up(&mut self, physical: Point) {
-        if let Some(mut drag) = self.drag.take() {
-            let cursor = virtual_point(physical, self.scale());
-            let now = Instant::now();
-            let elapsed = self.elapsed(now);
-            if let Some(sim) = &mut self.simulation {
-                drag.sample(now, cursor);
-                sim.advance(
-                    elapsed,
-                    Input::Release {
-                        feet: cursor - drag.offset,
-                        velocity: drag.velocity(now, cursor),
-                    },
-                    self.settings.activity,
-                    cursor,
-                );
-            } else {
-                self.center = cursor - drag.offset;
-            }
+        let cursor = virtual_point(physical, self.scale());
+        let now = Instant::now();
+        let elapsed = self.elapsed(now);
+        if self
+            .actor
+            .release(now, elapsed, cursor, self.settings.activity)
+        {
             self.next_frame = now;
             self.next_pointer = now;
         }
@@ -651,8 +569,9 @@ impl Overlay {
         }
         let scale = self.scale();
         let old_display = self.displays[self.display];
-        let reference = physical_point(self.center, scale);
+        let reference = physical_point(self.actor.center, scale);
         let feet = self
+            .actor
             .simulation
             .as_ref()
             .map(|sim| physical_point(sim.critter.feet, scale));
@@ -664,8 +583,8 @@ impl Overlay {
             .or_else(|| screen_at(&self.display_rects, reference))
             .unwrap_or_default();
         self.displays = displays;
-        self.center = virtual_point(reference, self.displays[index].scale);
-        self.drag = None;
+        self.actor.center = virtual_point(reference, self.displays[index].scale);
+        self.actor.drag = None;
         self.select_display(index, feet, true);
     }
 
@@ -673,67 +592,52 @@ impl Overlay {
         self.display = index;
         let scale = self.scale();
         let work = virtual_rect(self.displays[index].work, scale);
-        self.track = make_track(work);
-        let size = self.settings.size.scale();
-        self.viewport = viewport_size(self.mode, &self.track, size, self.pet.height_points);
-        self.update_world();
-        if let Some(sim) = &mut self.simulation {
-            if recover
-                || physical_feet.is_some()
-                || sim.world.bounds.clamp(sim.critter.feet) != sim.critter.feet
-            {
-                let grounded = sim.critter.support() == Some(GROUND);
-                let feet =
-                    physical_feet.map_or(sim.critter.feet, |feet| virtual_point(feet, scale));
-                sim.critter.relocate(&sim.world, feet, grounded);
-            }
-            self.center = render_center(sim.critter.feet, size, self.pet.height_points);
-            if sim.trace_enabled() {
-                println!(
-                    "display={index} dpi_scale={scale} visible={work:?} feet_bounds={:?}",
-                    sim.world.bounds
-                );
-            }
-        } else {
-            let margin = edge_margin(self.pet.height_points, size);
-            let dx = margin.x.min((work.right - work.left) * 0.5);
-            let dy = margin.y.min((work.bottom - work.top) * 0.5);
-            self.center = Rect {
-                left: work.left + dx,
-                right: work.right - dx,
-                top: work.top + dy,
-                bottom: work.bottom - dy,
-            }
-            .clamp(self.center);
+        let windows = self.world_windows();
+        let feet = physical_feet.map(|feet| virtual_point(feet, scale));
+        self.actor
+            .place(work, &windows, self.settings.size.scale(), feet, recover);
+        if let Some(sim) = &self.actor.simulation
+            && sim.trace_enabled()
+        {
+            println!(
+                "display={index} dpi_scale={scale} visible={work:?} feet_bounds={:?}",
+                sim.world.bounds
+            );
         }
-        self.reposition(self.center);
+        self.reposition(self.actor.center);
         self.presented = None;
         self.redraw = true;
         self.next_frame = Instant::now();
     }
 
-    fn update_world(&mut self) {
+    // The tracked windows in the logical units of the current display.
+    fn world_windows(&self) -> Vec<PlatformWindow> {
+        if self.actor.mode != Mode::Pet {
+            return Vec::new();
+        }
         let scale = self.scale();
-        let rect = virtual_rect(self.displays[self.display].work, scale);
-        if let Some(sim) = &mut self.simulation {
-            let windows = if self.mode == Mode::Pet {
-                self.window_snapshot
-                    .iter()
-                    .map(|window| PlatformWindow {
-                        id: window.id,
-                        rect: virtual_rect(window.rect, scale),
-                    })
-                    .collect::<Vec<_>>()
-            } else {
-                Vec::new()
-            };
+        self.window_snapshot
+            .iter()
+            .map(|window| PlatformWindow {
+                id: window.id,
+                rect: virtual_rect(window.rect, scale),
+            })
+            .collect()
+    }
+
+    fn update_world(&mut self) {
+        let rect = virtual_rect(self.displays[self.display].work, self.scale());
+        let windows = self.world_windows();
+        if let Some(sim) = &mut self.actor.simulation {
             sim.update_world(rect, &windows, self.settings.size.scale());
         }
     }
 
     fn cross_displays(&mut self, cursor: Option<Point>) {
-        let Some(sim) = &self.simulation else { return };
-        if let (Some(drag), Some(cursor)) = (&self.drag, cursor) {
+        if self.actor.simulation.is_none() {
+            return;
+        }
+        if let (Some(drag), Some(cursor)) = (&self.actor.drag, cursor) {
             if let Some(index) = screen_at(&self.display_rects, cursor)
                 && index != self.display
             {
@@ -741,41 +645,23 @@ impl Overlay {
                 let new_scale = self.displays[index].scale;
                 let offset = physical_point(drag.offset, scale);
                 self.select_display(index, Some(cursor - offset), false);
-                if let Some(drag) = &mut self.drag {
+                if let Some(drag) = &mut self.actor.drag {
                     drag.offset = virtual_point(offset, new_scale);
                     drag.samples.clear();
                 }
             }
-        } else if sim.critter.support() == Some(GROUND) && self.settings.activity != Activity::Stay
+        } else if let Some((index, x)) = self.actor.walk_off(
+            &self.display_rects,
+            self.display,
+            (f64::from(self.actor.pet.height_points) + 8.0)
+                * self.settings.size.scale()
+                * self.scale(),
+            cursor,
+            self.settings.activity,
+        ) && let Some(sim) = &self.actor.simulation
         {
-            let direction = f64::from(sim.critter.facing);
-            let edge = if direction > 0.0 {
-                sim.world.bounds.right
-            } else {
-                sim.world.bounds.left
-            };
-            if (sim.critter.feet.x - edge).abs() < 0.01
-                && let Some(index) = neighbor(
-                    &self.display_rects,
-                    self.display,
-                    direction,
-                    (f64::from(self.pet.height_points) + 8.0)
-                        * self.settings.size.scale()
-                        * self.scale(),
-                )
-                && cursor.is_none_or(|point| screen_at(&self.display_rects, point) == Some(index))
-            {
-                let work = self.displays[index].work;
-                let feet = Point::new(
-                    if direction > 0.0 {
-                        work.left
-                    } else {
-                        work.right
-                    },
-                    sim.critter.feet.y * self.scale(),
-                );
-                self.select_display(index, Some(feet), false);
-            }
+            let feet = Point::new(x, sim.critter.feet.y * self.scale());
+            self.select_display(index, Some(feet), false);
         }
     }
 
@@ -797,7 +683,7 @@ impl Overlay {
             self.next_frame = advance(self.next_frame, period, now);
         }
         if now >= self.next_pointer {
-            let captures = self.drag.is_some() || self.hits(desktop::cursor());
+            let captures = self.actor.drag.is_some() || self.hits(desktop::cursor());
             self.capture(captures);
             self.polls += 1;
             self.next_pointer = advance(self.next_pointer, POINTER_PERIOD, now);
@@ -810,78 +696,20 @@ impl Overlay {
         let activity = self.settings.activity;
         let size = self.settings.size.scale();
         let physical_cursor =
-            (self.drag.is_some() || activity == Activity::Follow).then(desktop::cursor);
+            (self.actor.drag.is_some() || activity == Activity::Follow).then(desktop::cursor);
         if !self.settings.current_screen_only {
             self.cross_displays(physical_cursor);
         }
         let cursor = physical_cursor.map(|point| virtual_point(point, self.scale()));
-        let action = if let Some(sim) = &mut self.simulation {
-            let input = if let (Some(drag), Some(cursor)) = (&mut self.drag, cursor) {
-                drag.sample(now, cursor);
-                Input::Hold(cursor - drag.offset)
-            } else {
-                Input::Free
-            };
-            sim.advance(elapsed, input, activity, cursor.unwrap_or_default());
-            self.center = render_center(sim.critter.feet, size, self.pet.height_points);
-            let target = sim.facing_yaw(&self.pet);
-            let turn = (elapsed - self.pose_time).min(0.1) as f32 * 10.0;
-            self.yaw += (target - self.yaw).clamp(-turn, turn);
-            let (name, repeat) = sim.critter.state.animation();
-            self.pet.action(name, repeat)
-        } else if let (Some(drag), Some(cursor)) = (&self.drag, cursor) {
-            self.center = cursor - drag.offset;
-            self.pet.action("dangle", true)
-        } else {
-            match self.mode {
-                Mode::Walk(speed) => {
-                    self.center = self.track.position(elapsed * f64::from(speed));
-                    self.pet.action("walk", true)
-                }
-                Mode::Demo => {
-                    let action = demo_action(&self.pet, elapsed);
-                    if self.last_demo_clip != Some(action.clip) {
-                        println!(
-                            "animation={} elapsed={elapsed:.3}",
-                            self.pet.rig.clips[action.clip].name
-                        );
-                        self.last_demo_clip = Some(action.clip);
-                    }
-                    action
-                }
-                _ => self.pet.action("idle", true),
-            }
-        };
-        let freeze = self.simulation.as_ref().is_some_and(|sim| {
-            sim.holds_pose(elapsed, f64::from(self.pet.rig.clips[action.clip].duration))
-        }) || (self.mode == Mode::Still && self.drag.is_none());
-        let held = if self.drag.is_some() || !freeze {
-            self.still_pose_time.take()
-        } else {
-            None
-        };
-        self.animator.select(&self.pet.rig, action, elapsed, held);
-        self.animator.set_rate(
-            self.simulation
-                .as_ref()
-                .map_or(1.0, |sim| sim.playback_rate(size)),
-            elapsed,
-        );
-        self.pose_time = elapsed;
+        let freeze = self.actor.step(now, elapsed, cursor, activity, size);
         self.draw(elapsed, freeze)?;
-        let moving = self.drag.is_some()
-            || self.animator.is_fading()
-            || self
-                .simulation
-                .as_ref()
-                .is_some_and(|sim| sim.critter.state.animated_at_refresh_rate());
-        Ok(Duration::from_secs(1) / self.mode.frame_rate(self.refresh_hz, moving, freeze))
+        Ok(Duration::from_secs(1) / self.actor.frame_rate(self.refresh_hz, freeze))
     }
 
     fn reposition(&mut self, center: Point) {
         let scale = self.scale();
-        self.origin = centered_origin(center, self.viewport, scale);
-        let [width, height] = pixels(self.viewport, scale);
+        self.origin = centered_origin(center, self.actor.viewport, scale);
+        let [width, height] = pixels(self.actor.viewport, scale);
         // SAFETY: hwnd and monitor are live and sizes/coordinates are physical pixels.
         unsafe {
             SetWindowPos(
@@ -903,46 +731,47 @@ impl Overlay {
 
     fn draw(&mut self, elapsed: f64, freeze: bool) -> Result<(), &'static str> {
         let size = self.settings.size.scale();
-        let local = self.center - self.origin;
-        let margin = edge_margin(self.pet.height_points, size);
-        let far = self.viewport - margin;
+        let local = self.actor.center - self.origin;
+        let margin = edge_margin(self.actor.pet.height_points, size);
+        let far = self.actor.viewport - margin;
         if local.x < margin.x || local.y < margin.y || local.x > far.x || local.y > far.y {
-            self.reposition(self.center);
+            self.reposition(self.actor.center);
         }
+        let actor = &mut self.actor;
         if !self.redraw
             && freeze
-            && self.still_pose_time.is_some()
+            && actor.still_pose_time.is_some()
             && self
                 .presented
-                .is_some_and(|(center, _)| center == self.center)
+                .is_some_and(|(center, _)| center == actor.center)
         {
             return Ok(());
         }
-        let scale = self.scale();
-        let sample_time = self.still_pose_time.unwrap_or(elapsed);
-        let pose = self.animator.sample(&self.pet.rig, sample_time);
+        let scale = self.displays[self.display].scale;
+        let sample_time = actor.still_pose_time.unwrap_or(elapsed);
+        let pose = actor.animator.sample(&actor.pet.rig, sample_time);
         if self.renderer.draw(
             Viewport {
-                pixels: pixels(self.viewport, scale),
-                points: self.viewport,
-                center: self.center - self.origin,
+                pixels: pixels(actor.viewport, scale),
+                points: actor.viewport,
+                center: actor.center - self.origin,
                 pet_scale: size as f32,
-                clip: self
+                clip: actor
                     .simulation
                     .as_ref()
-                    .map(|sim| screen_clip(sim.screen, self.origin, self.viewport, scale)),
-                shadow: self.simulation.as_ref().map_or(1.0, Simulation::shadow),
+                    .map(|sim| screen_clip(sim.screen, self.origin, actor.viewport, scale)),
+                shadow: actor.simulation.as_ref().map_or(1.0, Simulation::shadow),
             },
-            self.yaw,
-            &self.pet,
+            actor.yaw,
+            &actor.pet,
             pose,
         )? {
             self.pose = *pose;
-            self.presented = Some((self.center, self.yaw));
+            self.presented = Some((actor.center, actor.yaw));
             self.frames += 1;
             self.redraw = false;
-            if freeze && !self.animator.is_fading() {
-                self.still_pose_time = Some(sample_time);
+            if freeze && !actor.animator.is_fading() {
+                actor.still_pose_time = Some(sample_time);
             }
         }
         Ok(())

@@ -1,5 +1,5 @@
 use crate::animation::MAX_JOINTS;
-use crate::model::{Asset, Pet, Vertex};
+use crate::model::{Pet, Vertex};
 use crate::motion::Point;
 use bytemuck::{Pod, Zeroable};
 use glam::Mat4;
@@ -58,7 +58,8 @@ impl<'window> Renderer<'window> {
         surface: Surface<'window>,
         size: [u32; 2],
         alpha_mode: CompositeAlphaMode,
-        asset: &Asset,
+        vertices: &[Vertex],
+        indices: &[u32],
         trace: bool,
     ) -> Result<Self, Box<dyn Error>> {
         let adapter = pollster::block_on(instance.request_adapter(&RequestAdapterOptions {
@@ -164,14 +165,15 @@ impl<'window> Renderer<'window> {
             layout: &shadow_pipeline.get_bind_group_layout(0),
             entries: &[scene_binding],
         });
+        let index_count = indices.len().try_into()?;
         let vertices = device.create_buffer_init(&util::BufferInitDescriptor {
             label: Some("pet vertices"),
-            contents: bytemuck::cast_slice(&asset.vertices),
+            contents: bytemuck::cast_slice(vertices),
             usage: BufferUsages::VERTEX,
         });
         let indices = device.create_buffer_init(&util::BufferInitDescriptor {
             label: Some("pet indices"),
-            contents: bytemuck::cast_slice(&asset.indices),
+            contents: bytemuck::cast_slice(indices),
             usage: BufferUsages::INDEX,
         });
         Ok(Self {
@@ -189,7 +191,7 @@ impl<'window> Renderer<'window> {
             shadow_bindings,
             vertices,
             indices,
-            index_count: asset.indices.len().try_into()?,
+            index_count,
         })
     }
 

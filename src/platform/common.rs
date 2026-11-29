@@ -8,6 +8,7 @@ use crate::world::{Rect, SurfaceId, Window, World};
 use std::{
     collections::VecDeque,
     error::Error,
+    ffi::OsString,
     path::{Path, PathBuf},
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
@@ -118,9 +119,9 @@ pub struct Options {
     pub duration: Option<Duration>,
 }
 
-impl Options {
-    pub fn parse() -> AppResult<Option<Self>> {
-        let mut options = Self {
+impl Default for Options {
+    fn default() -> Self {
+        Self {
             mode: Mode::Pet,
             model: None,
             config: None,
@@ -129,8 +130,19 @@ impl Options {
             probe_windows: false,
             hide_after: None,
             duration: None,
-        };
-        let mut args = std::env::args_os().skip(1);
+        }
+    }
+}
+
+impl Options {
+    pub fn parse() -> AppResult<Option<Self>> {
+        Self::parse_from(std::env::args_os().skip(1))
+    }
+
+    /// `None` means the caller asked for the usage text.
+    fn parse_from(args: impl IntoIterator<Item = OsString>) -> AppResult<Option<Self>> {
+        let mut options = Self::default();
+        let mut args = args.into_iter();
         while let Some(flag) = args.next() {
             if flag == "--help" || flag == "-h" {
                 return Ok(None);
@@ -393,21 +405,272 @@ pub fn viewport_size(mode: Mode, track: &Track, scale: f64, height: f32) -> Poin
 
 #[cfg(test)]
 mod tests {
+    use super::super::tray::Command;
     use super::*;
     use crate::animation::Animator;
     use crate::model::{Asset, Vertex};
     use glam::{Mat4, Vec3};
+    use std::{cell::RefCell, fs};
+
+    const MAIN: Rect = Rect {
+        left: 0.0,
+        top: 0.0,
+        right: 1920.0,
+        bottom: 1080.0,
+    };
+    const SIDE: Rect = Rect {
+        left: 1920.0,
+        top: 200.0,
+        right: 3200.0,
+        bottom: 1000.0,
+    };
+    const CLEARANCE: f64 = 148.0;
+
+    fn parse(args: &[&str]) -> AppResult<Option<Options>> {
+        Options::parse_from(args.iter().map(OsString::from))
+    }
+
+    fn scratch(name: &str) -> PathBuf {
+        std::env::temp_dir().join(format!("desk-critter-{}-{name}", std::process::id()))
+    }
+
+    #[test]
+    fn a_point_belongs_to_the_display_containing_or_nearest_to_it() {
+        let screens = [MAIN, SIDE];
+        assert_eq!(screen_at(&screens, Point::new(10.0, 10.0)), Some(0));
+        assert_eq!(screen_at(&screens, Point::new(2500.0, 600.0)), Some(1));
+        // Above the shorter display, which is still closer than the main one.
+        assert_eq!(screen_at(&screens, Point::new(2500.0, 50.0)), Some(1));
+        assert_eq!(screen_at(&screens, Point::new(1930.0, 50.0)), Some(0));
+        assert_eq!(screen_at(&[], Point::default()), None);
+    }
+
+    #[test]
+    fn neighbors_adjoin_in_the_walking_direction_with_room_to_stand() {
+        let screens = [MAIN, SIDE];
+        assert_eq!(neighbor(&screens, 0, 1.0, CLEARANCE), Some(1));
+        assert_eq!(neighbor(&screens, 0, -1.0, CLEARANCE), None);
+        assert_eq!(neighbor(&screens, 1, -1.0, CLEARANCE), Some(0));
+
+        let apart = |gap| Rect {
+            left: MAIN.right + gap,
+            right: MAIN.right + gap + 1280.0,
+            ..SIDE
+        };
+        assert_eq!(neighbor(&[MAIN, apart(100.0)], 0, 1.0, CLEARANCE), Some(1));
+        assert_eq!(neighbor(&[MAIN, apart(101.0)], 0, 1.0, CLEARANCE), None);
+
+        // Only 100 points of shared height: the pet would not fit through.
+        let low = Rect {
+            top: 980.0,
+            bottom: 2000.0,
+            ..SIDE
+        };
+        assert_eq!(neighbor(&[MAIN, low], 0, 1.0, CLEARANCE), None);
+
+        // Of two displays stacked on that side, take the one whose ground is closer.
+        let upper = Rect {
+            top: -600.0,
+            bottom: 480.0,
+            ..SIDE
+        };
+        let lower = Rect {
+            top: 480.0,
+            bottom: 1560.0,
+            ..SIDE
+        };
+        assert_eq!(neighbor(&[MAIN, upper, lower], 0, 1.0, CLEARANCE), Some(2));
+    }
+
+    #[test]
+    fn the_clip_is_the_part_of_the_window_on_its_display_in_pixels() {
+        let viewport = Point::new(320.0, 320.0);
+        let inside = screen_clip(MAIN, Point::new(100.0, 100.0), viewport, 2.0);
+        assert_eq!(inside, [0, 0, 640, 640]);
+        let over_the_corner = screen_clip(MAIN, Point::new(-20.0, 900.0), viewport, 1.5);
+        assert_eq!(over_the_corner, [30, 0, 450, 270]);
+        let off_screen = screen_clip(MAIN, Point::new(2000.0, 0.0), viewport, 1.0);
+        assert_eq!(off_screen, [0, 0, 0, 320]);
+    }
+
+    #[test]
+    fn deadlines_keep_their_cadence_and_restart_after_a_stall() {
+        let start = Instant::now();
+        let period = Duration::from_millis(16);
+        assert_eq!(advance(start, period, start), start + period);
+        assert_eq!(
+            advance(start, period, start + Duration::from_millis(100)),
+            start + Duration::from_millis(116)
+        );
+    }
+
+    #[test]
+    fn throw_velocity_uses_the_recent_pointer_path_within_limits() {
+        let at = |milliseconds| Duration::from_millis(milliseconds);
+        let close = |velocity: Point, x: f64, y: f64| {
+            (velocity.x - x).abs() < 1e-9 && (velocity.y - y).abs() < 1e-9
+        };
+        let start = Instant::now();
+        let mut drag = Drag {
+            offset: Point::default(),
+            samples: VecDeque::new(),
+        };
+        assert_eq!(drag.velocity(start, Point::new(5.0, 5.0)), Point::default());
+
+        drag.sample(start, Point::default());
+        // A release within 25 ms has no usable direction.
+        let twitch = drag.velocity(start + at(20), Point::new(50.0, 0.0));
+        assert_eq!(twitch, Point::default());
+
+        let lifted = Point::new(10.0, -20.0);
+        drag.sample(start + at(100), lifted);
+        assert!(close(drag.velocity(start + at(100), lifted), 100.0, -200.0));
+
+        // The first sample is now older than the 115 ms window.
+        let moved = Point::new(40.0, -20.0);
+        drag.sample(start + at(200), moved);
+        assert_eq!(drag.samples.len(), 2);
+        assert!(close(drag.velocity(start + at(200), moved), 300.0, 0.0));
+        let flick = drag.velocity(start + at(200), Point::new(1000.0, -1000.0));
+        assert_eq!(flick, Point::new(850.0, -800.0));
+    }
+
+    #[test]
+    fn the_window_fits_the_pet_or_the_whole_diagnostic_track() {
+        assert_eq!(edge_margin(140.0, 1.0), Point::new(74.1, 88.0));
+        let track = make_track(MAIN);
+        assert_eq!(track.center, MAIN.center());
+        assert_eq!((track.straight, track.radius), (640.0, 76.0));
+
+        let side = |mode, scale, height| viewport_size(mode, &track, scale, height);
+        assert_eq!(side(Mode::Pet, 1.0, 140.0), Point::new(320.0, 320.0));
+        assert_eq!(side(Mode::Pet, 1.25, 140.0), Point::new(400.0, 400.0));
+        // A tall pet grows the window past its default size.
+        assert_eq!(side(Mode::Still, 1.0, 400.0), Point::new(448.0, 448.0));
+        assert_eq!(side(Mode::Walk(200), 1.0, 140.0), Point::new(953.0, 340.0));
+
+        assert_eq!(pixels(Point::new(320.0, 320.0), 1.5), [480, 480]);
+        let origin = centered_origin(Point::new(100.3, 50.2), Point::new(320.0, 320.0), 2.0);
+        assert_eq!(origin, Point::new(-59.5, -110.0));
+        assert_eq!(
+            render_center(Point::new(500.0, 1080.0), 1.25, 140.0),
+            Point::new(500.0, 992.5)
+        );
+    }
+
+    #[test]
+    fn arguments_select_the_mode_and_diagnostics() {
+        let defaults = parse(&[]).unwrap().unwrap();
+        assert_eq!(defaults.mode, Mode::Pet);
+        assert!(!defaults.trace && !defaults.probe_windows);
+        assert!(defaults.seed.is_none() && defaults.model.is_none() && defaults.config.is_none());
+        assert!(defaults.hide_after.is_none() && defaults.duration.is_none());
+
+        let options = parse(&[
+            "--mode",
+            "200",
+            "--seed",
+            "7",
+            "--trace",
+            "--probe-windows",
+            "--model",
+            "pet.glb",
+            "--config",
+            "settings.toml",
+            "--hide-after",
+            "3",
+            "--duration",
+            "10",
+        ])
+        .unwrap()
+        .unwrap();
+        assert_eq!(options.mode, Mode::Walk(200));
+        assert_eq!(options.seed, Some(7));
+        assert!(options.trace && options.probe_windows);
+        assert_eq!(options.model, Some(PathBuf::from("pet.glb")));
+        assert_eq!(options.config, Some(PathBuf::from("settings.toml")));
+        assert_eq!(options.hide_after, Some(Duration::from_secs(3)));
+        assert_eq!(options.duration, Some(Duration::from_secs(10)));
+
+        for (name, mode) in [
+            ("pet", Mode::Pet),
+            ("desktop", Mode::Desktop),
+            ("60", Mode::Walk(60)),
+            ("800", Mode::Walk(800)),
+            ("idle", Mode::Idle),
+            ("still", Mode::Still),
+            ("demo", Mode::Demo),
+        ] {
+            assert_eq!(parse(&["--mode", name]).unwrap().unwrap().mode, mode);
+        }
+    }
+
+    #[test]
+    fn help_and_malformed_arguments_show_the_usage() {
+        assert!(parse(&["--help"]).unwrap().is_none());
+        assert!(parse(&["--trace", "-h"]).unwrap().is_none());
+        for arguments in [
+            &["--mode"][..],
+            &["--mode", "fast"],
+            &["--seed", "seven"],
+            &["--duration", "1.5"],
+            &["--bogus", "1"],
+            &["pet"],
+        ] {
+            let error = parse(arguments).err().expect("malformed arguments");
+            assert_eq!(error.to_string(), USAGE);
+        }
+    }
+
+    #[test]
+    fn commands_are_saved_and_register_login_only_when_it_changes() {
+        let folder = scratch("saved");
+        let path = folder.join("settings.toml");
+        let calls = RefCell::new(Vec::new());
+        let login = |enabled| {
+            calls.borrow_mut().push(enabled);
+            Ok(())
+        };
+        let paused = apply_command(Settings::default(), Command::Pause, &path, login).unwrap();
+        assert!(paused.paused && calls.borrow().is_empty());
+        assert_eq!(load_settings(&path), paused);
+
+        let at_login = apply_command(paused, Command::Login, &path, login).unwrap();
+        assert!(at_login.start_at_login && at_login.paused);
+        assert_eq!(*calls.borrow(), [true]);
+        assert_eq!(load_settings(&path), at_login);
+
+        // A refused registration leaves the saved settings alone.
+        let refused = apply_command(at_login, Command::Login, &path, |_| Err("denied".into()));
+        assert!(refused.is_err());
+        assert_eq!(load_settings(&path), at_login);
+        fs::remove_dir_all(&folder).unwrap();
+    }
+
+    #[test]
+    fn a_failed_save_rolls_the_login_registration_back() {
+        // A file where the settings folder belongs makes the save fail.
+        let blocker = scratch("blocked");
+        fs::write(&blocker, b"").unwrap();
+        let calls = RefCell::new(Vec::new());
+        let result = apply_command(
+            Settings::default(),
+            Command::Login,
+            &blocker.join("settings.toml"),
+            |enabled| {
+                calls.borrow_mut().push(enabled);
+                Ok(())
+            },
+        );
+        assert!(result.is_err());
+        assert_eq!(*calls.borrow(), [true, false]);
+        fs::remove_file(&blocker).unwrap();
+    }
 
     fn options() -> Options {
         Options {
-            mode: Mode::Pet,
-            model: None,
-            config: None,
             seed: Some(42),
-            trace: false,
-            probe_windows: false,
-            hide_after: None,
-            duration: None,
+            ..Options::default()
         }
     }
 
