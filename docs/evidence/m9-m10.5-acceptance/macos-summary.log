@@ -1,0 +1,61 @@
+macOS 15.7.3 / Apple M2 / 2 physical 60 Hz displays
+Base b9f1b49 / Rust 1.95.0 release / isolated settings
+d1e4c6f8597f5eff5a9c63adedc50c4ccbef2a564bd77999a82b0bf5235b2b3f  target/m11-work/mac-before-m11
+pid=16176 samples=60 mean=5.158333333333333
+pid=16350 samples=60 mean=7.42
+walk-probe.log
+backend=Metal adapter=Apple M2 type=IntegratedGpu
+finished frames=3585 pointer_polls=1799 hidden=false window_polls=300 fast_polls=0 frame_gaps=6
+repositions 0
+slow reposition draws 0
+
+idle.log
+backend=Metal adapter=Apple M2 type=IntegratedGpu
+settings=Settings { paused: false, hidden: false, size: Small, activity: Free, current_screen_only: false, hide_fullscreen: true, start_at_login: false }
+finished frames=2545 pointer_polls=2549 hidden=false window_polls=0 fast_polls=0 frame_gaps=1
+repositions 0
+slow reposition draws 0
+
+pet42.log
+seed=42 visible=Rect { left: 45.0, top: 25.0, right: 2048.0, bottom: 1152.0 } feet_bounds=Rect { left: 110.0, top: 173.0, right: 1983.0, bottom: 1152.0 }
+backend=Metal adapter=Apple M2 type=IntegratedGpu
+finished frames=10156 pointer_polls=6000 hidden=false window_polls=1798 fast_polls=962 frame_gaps=5
+x-range=894.03..2766.50
+trace samples: climb=378 fall=62 idle=525 jump=22 land=56 sit=54 walk=915
+repositions 129
+slow reposition draws 0
+t=57.631 state=jump feet=1729.88,1152.00 support=-
+t=57.931 state=climb feet=1729.88,1022.00 support=190:Right
+t=64.770 state=jump feet=1729.88,367.44 support=-
+t=65.488 state=land feet=1575.64,237.00 support=190:Top
+t=67.539 state=jump feet=1575.64,237.00 support=-
+t=68.056 state=land feet=1679.19,208.00 support=279:Top
+t=73.544 state=jump feet=1595.83,208.00 support=-
+t=74.045 state=land feet=1595.83,208.00 support=279:Top
+t=82.385 state=jump feet=1784.00,208.00 support=-
+t=82.885 state=land feet=1784.00,208.00 support=279:Top
+t=92.460 state=jump feet=1600.67,208.00 support=-
+t=93.994 state=land feet=1868.08,1152.00 support=screen:Top
+t=97.164 state=sit feet=1868.08,1152.00 support=screen:Top
+t=111.692 state=climb feet=2165.88,1152.00 support=screen:Left
+t=123.218 state=land feet=2352.66,1152.00 support=screen:Top
+t=131.358 state=climb feet=2165.88,1152.00 support=screen:Left
+t=142.885 state=land feet=2352.66,1152.00 support=screen:Top
+t=177.630 state=climb feet=2165.88,1152.00 support=screen:Left
+t=189.156 state=land feet=2352.66,1152.00 support=screen:Top
+
+pet11.log
+seed=11 visible=Rect { left: 45.0, top: 25.0, right: 2048.0, bottom: 1152.0 } feet_bounds=Rect { left: 110.0, top: 173.0, right: 1983.0, bottom: 1152.0 }
+backend=Metal adapter=Apple M2 type=IntegratedGpu
+finished frames=5125 pointer_polls=3450 hidden=false window_polls=575 fast_polls=0 frame_gaps=2
+x-range=993.11..1930.12
+trace samples: climb=205 fall=26 idle=272 land=14 sit=137 walk=455
+repositions 66
+slow reposition draws 0
+t=18.987 state=sit feet=993.11,1152.00 support=screen:Top
+t=38.003 state=sit feet=1359.22,1152.00 support=screen:Top
+t=65.442 state=climb feet=1930.12,1152.00 support=screen:Right
+t=76.968 state=land feet=1743.34,1152.00 support=screen:Top
+t=83.057 state=climb feet=1930.12,1152.00 support=screen:Right
+t=94.583 state=land feet=1743.34,1152.00 support=screen:Top
+t=105.258 state=sit feet=1505.64,1152.00 support=screen:Top

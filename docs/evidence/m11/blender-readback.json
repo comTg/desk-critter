@@ -1,0 +1,48 @@
+{
+  "blender": "4.5.2 LTS",
+  "sample_fps": 24,
+  "mesh_vertices": 4918,
+  "bones": 18,
+  "clips": {
+    "climb": {
+      "frames": 21,
+      "loop_vertex_seam_max_blender_units": 0.0,
+      "edge_stretch_ratio_p99_worst_frame": 2.5845778062401483
+    },
+    "climb-top": {
+      "frames": 25,
+      "loop_vertex_seam_max_blender_units": null,
+      "edge_stretch_ratio_p99_worst_frame": 2.592381769751567
+    },
+    "dangle": {
+      "frames": 29,
+      "loop_vertex_seam_max_blender_units": 0.0,
+      "edge_stretch_ratio_p99_worst_frame": 1.2222760325970377
+    },
+    "fall": {
+      "frames": 25,
+      "loop_vertex_seam_max_blender_units": 0.0,
+      "edge_stretch_ratio_p99_worst_frame": 1.7930988948991093
+    },
+    "idle": {
+      "frames": 81,
+      "loop_vertex_seam_max_blender_units": 0.0,
+      "edge_stretch_ratio_p99_worst_frame": 1.4481934933756726
+    },
+    "land": {
+      "frames": 11,
+      "loop_vertex_seam_max_blender_units": null,
+      "edge_stretch_ratio_p99_worst_frame": 1.4355313785092452
+    },
+    "sit": {
+      "frames": 21,
+      "loop_vertex_seam_max_blender_units": null,
+      "edge_stretch_ratio_p99_worst_frame": 1.7713134140165017
+    },
+    "walk": {
+      "frames": 25,
+      "loop_vertex_seam_max_blender_units": 0.0,
+      "edge_stretch_ratio_p99_worst_frame": 1.5142008181475899
+    }
+  }
+}

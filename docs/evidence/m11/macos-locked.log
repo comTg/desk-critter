@@ -1,0 +1,11 @@
+Apple M2 / macOS 15.7.3 / arm64 release / isolated settings
+Screen locked throughout this run; no visible frames
+5451e6bb75c07d7f240b50fedc69a94f575154543b20f09cf4f0d1aad3415386  target/m11-work/mac-after-m11
+pet42.log
+seed=42 visible=Rect { left: 45.0, top: 25.0, right: 2048.0, bottom: 1152.0 } feet_bounds=Rect { left: 110.0, top: 173.0, right: 1983.0, bottom: 1152.0 }
+backend=Metal adapter=Apple M2 type=IntegratedGpu
+finished frames=0 pointer_polls=5099 hidden=false window_polls=850 fast_polls=0 frame_gaps=0
+x-range=1046.50..1046.50
+trace samples: idle=1
+repositions 0
+slow reposition draws 0

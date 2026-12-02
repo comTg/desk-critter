@@ -99,7 +99,7 @@ impl Actor {
                 Input::Free
             };
             sim.advance(elapsed, input, activity, cursor.unwrap_or_default());
-            self.center = render_center(sim.critter.feet, size, self.pet.height_points);
+            self.center = render_center(sim.rendered_feet(elapsed), size, self.pet.height_points);
             let target = sim.facing_yaw(&self.pet);
             let turn = (elapsed - self.pose_time).min(0.1) as f32 * 10.0;
             self.yaw += (target - self.yaw).clamp(-turn, turn);
@@ -137,12 +137,17 @@ impl Actor {
             None
         };
         self.animator.select(&self.pet.rig, action, elapsed, held);
-        self.animator.set_rate(
-            self.simulation
-                .as_ref()
-                .map_or(1.0, |sim| sim.playback_rate(size)),
-            elapsed,
-        );
+        let phase = self.simulation.as_ref().and_then(Simulation::climb_phase);
+        if let Some((phase, rate)) = phase {
+            self.animator.set_phase(phase, rate, elapsed);
+        } else {
+            self.animator.set_rate(
+                self.simulation
+                    .as_ref()
+                    .map_or(1.0, |sim| sim.playback_rate(size)),
+                elapsed,
+            );
+        }
         self.pose_time = elapsed;
         freeze
     }
@@ -234,7 +239,11 @@ impl Actor {
                 sim.critter
                     .relocate(&sim.world, feet.unwrap_or(sim.critter.feet), grounded);
             }
-            self.center = render_center(sim.critter.feet, size, self.pet.height_points);
+            self.center = render_center(
+                sim.rendered_feet(self.pose_time),
+                size,
+                self.pet.height_points,
+            );
         } else {
             let margin = edge_margin(self.pet.height_points, size);
             let dx = margin.x.min((screen.right - screen.left) * 0.5);

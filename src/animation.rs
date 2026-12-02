@@ -1,7 +1,7 @@
 use glam::{Mat4, Quat, Vec3, Vec4};
 
 pub const MAX_JOINTS: usize = 40;
-const FADE: f64 = 0.2;
+pub const FADE: f64 = 0.2;
 
 #[derive(Clone, Copy, Debug)]
 pub struct Transform {
@@ -19,7 +19,7 @@ impl Transform {
         }
     }
 
-    fn matrix(self) -> Mat4 {
+    pub fn matrix(self) -> Mat4 {
         Mat4::from_scale_rotation_translation(self.scale, self.rotation, self.translation)
     }
 }
@@ -73,7 +73,7 @@ impl Track {
         }
     }
 
-    fn sample(&self, time: f32) -> Vec4 {
+    pub fn sample(&self, time: f32) -> Vec4 {
         let next = self.times.partition_point(|&key| key <= time);
         if next == 0 || next == self.times.len() {
             return self.value(next.saturating_sub(1));
@@ -243,6 +243,13 @@ impl Animator {
         // Resizing a walking pet changes its cadence without jumping to another step.
         let playback = &mut self.current;
         playback.phase_offset += (now - playback.start) * (playback.rate - rate);
+        playback.rate = rate;
+    }
+
+    /// Synchronize a clip (in either direction) to movement already applied to the pet.
+    pub fn set_phase(&mut self, seconds: f64, rate: f64, now: f64) {
+        let playback = &mut self.current;
+        playback.phase_offset = seconds - (now - playback.start).max(0.0) * rate;
         playback.rate = rate;
     }
 

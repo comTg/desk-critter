@@ -1,19 +1,20 @@
 height-points = 140.0
 walk-speed = 42.0
-# Matches the current climb clip: the gripping hand drops 39.9 points relative to the
-# body over its half-cycle of contact (0.417 s), so it holds still against the wall.
-climb-speed = 95.8
+# The planted hand and opposite foot travel 0.36 Blender units in half a 20-frame loop.
+climb-speed = 55.13
 # The climb ends when these joints' skin reaches the top of the wall.
 grip-joints = ["hand.L", "hand.R"]
 walk-yaw-degrees = 66.0
 matcap-fill = 0.24
 # Bind mesh coordinates in glTF axes (X right, Y up, +Z toward the face).
 foot-origin = [0.0, 0.0, 0.0]
+climb-top-root = "root_motion"
 
 [animations]
 idle = "idle"
 walk = "walk"
 climb = "climb"
+climb-top = "climb-top"
 fall = "fall"
 land = "land"
 dangle = "dangle"

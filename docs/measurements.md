@@ -477,3 +477,41 @@ cargo clippy --locked --target aarch64-apple-darwin --all-targets -- -D warnings
 两版交替运行，帧数相差不超过 1 帧。移动 59.8 帧/秒、原地动画 30.0 帧/秒，和 3.1 节的档位一致，所以远程会话里的约 11 帧/秒来自会话，不来自代码。指针轮询各次都是 30 次/秒。[本地会话的运行结果](evidence/m10.5/windows-ab.log)
 
 这些是进程内的提交帧数，不是合成画面。用户此前在远程桌面里看到拖动、抛掷时闪烁；改回本地会话后再试，反馈不再闪烁。行走、坐下、攀爬和跨屏的观感还没有确认。
+
+## M9–M10.5 实机补验
+
+2026-12-01，基线为 `b9f1b49`。Mac 为 Apple M2、macOS 15.7.3、两台 60 Hz 外接显示器。191 为 Windows 10 22H2、GTX 1050 Ti。两个 release 均由同一源码和锁文件构建，使用隔离的 TOML 设置。原有 macOS 安装版当时仍在运行。
+
+| 检查 | 结果 |
+| --- | --- |
+| macOS，`--mode 200 --probe-windows --trace --duration 60` | 提交 3,585 帧，窗口查询 300 次，超过档位周期 1.5 倍的出帧间隔 6 次 |
+| macOS，默认模式种子 42 和 11 | 分别运行 200 秒和 115 秒，提交 10,156 和 5,125 帧。出帧间隔超标分别为 5 次和 2 次。共记录 195 次挪窗，未记录超过 500 ms 的挪窗绘制 |
+| macOS，单核 CPU | `top` 两组各取 60 个有效样本。默认模式种子 42 为 7.42%，低于持续走动上限 10%。`--mode idle` 原地动画为 5.16%，高于静止上限 3%。本轮原地动画是否达标见下方的独立复测 |
+| macOS，默认模式行为 | 轨迹记录行走、坐下、爬应用窗、落到窗顶及跨主屏 x=2048 边界。当前会话没有屏幕录制和投递鼠标事件的权限，合成观感和原生拖放仍待补验 |
+| 191，默认模式种子 42 | 在可见交互 Session 1 的单屏上运行 95 秒，DX12 提交 4,309 帧。设立了两个真实 WinForms 窗口，观察到爬窗、到顶、行走和坐下的轨迹，保留了桌面合成截图。另用原生指针拎起、移动并松手，轨迹连续进入 held、fall、land。跨屏待双屏复核 |
+
+[macOS 轨迹摘录](evidence/m9-m10.5-acceptance/macos-summary.log) · [191 基线爬窗](evidence/m9-m10.5-acceptance/windows-climb.png) · [191 轨迹与拖放](evidence/m9-m10.5-acceptance/windows-summary.log) · [基线 CI](https://github.com/comTg/desk-critter/actions/runs/46230040249)
+
+同一基线解锁后复测，停留在中号，各组用 `top` 取 60 个样本。原地动画 `--mode idle` 平均 **3.688%**，83 秒提交 2,487 帧，仍高于 3% 上限。冻结画面 `--mode still --probe-windows` 平均 **0.617%**，满足静止 CPU 的 1% 目标。191 的交互 Session 1 仍只枚举到一块屏幕，Windows 跨屏保留待验。[CPU 复测样本](evidence/m9-m10.5-acceptance/macos-cpu-recheck.log) · [191 显示器枚举](evidence/m9-m10.5-acceptance/windows-displays.json)
+
+## M11 攀爬动作重做
+
+用 191 的 Blender 4.5.2 生成奶娃 GLB。爬墙时对侧手脚交替支撑，支撑半周期的动作速度和 `climb-speed = 55.13` 点/秒匹配。翻越由 `climb-top` 的根轨迹带动，先抬高身体再向窗内跨，倒放后接倒放的 `climb` 下墙。在运行时以贴墙支撑和窗顶落点校准根运动的两端，姿态继续使用 0.2 秒交叉淡化。缺少 `climb-top` 映射的旧模型仍走 M10 的小跳路径。
+
+| 指标 | M10 基线 | M11 |
+| --- | ---: | ---: |
+| 抓墙手最大滑移，小 / 中 / 大 | 3.95 / 5.27 / 6.59 点 | 0.067 / 0.090 / 0.112 点 |
+| 支撑脚最大滑移，小 / 中 / 大 | 未量 | 0.424 / 0.565 / 0.706 点 |
+| 正反翻越根位置的端点误差 | 无此动作 | 0 点 |
+| 侧视下翻越轨迹侵入窗口转角的最大值 | 无此动作 | 0.028 点 |
+| GLB | 446,676 字节 | 467,572 字节 |
+| macOS arm64 release | 4,353,168 字节 | 4,386,208 字节 |
+| Windows x86_64 GNU release | 5,147,136 字节 | 5,193,728 字节 |
+
+Blender 以 24 fps 回读 8 段动作。五段循环动作首尾蒙皮顶点一致。GLB 有 9,764 个三角面、18 根骨骼，glTF Validator 为 0 错误、0 警告。55 项单测通过，含正反播放、窗顶和墙面衔接、移动窗口与遮挡下的支撑更新。通过格式检查、macOS 和 Windows GNU Clippy，以及两端 release 构建。可用 `shasum -a 256 -c docs/evidence/m11/assets.sha256` 核对运行时资产。可编辑源另存为 `art/naiwa/naiwa-m11.blend`，可用 [Blender 脚本](../tools/build-naiwa.py) 重建。
+
+[Blender 回读](evidence/m11/blender-readback.json) · [GLB 校验](evidence/m11/gltf-validation.json) · [55 项单测](evidence/m11/unit-tests.log)
+
+191 的可见交互桌面运行默认模式 150 秒，DX12 提交 6,930 帧。种子 42 先沿一个测试窗左侧上爬并翻上顶面，随后在另一扇窗右侧倒放翻越并沿墙下降。新旧构建用同样的原生指针操作拎起，并从 (920.00, 856.00) 松手，均连续进入下落和落地。已查看 191 的翻越与下墙截图，动作整体观感仍待用户确认。[191 运行和拖放](evidence/m11/windows-runtime.log) · [翻越画面](evidence/m11/windows-traverse.png) · [下墙画面](evidence/m11/windows-descend.png)
+
+macOS 本机构建和单测通过。首次运行时会话锁屏，170 秒内提交 0 帧。解锁后用同一 release、固定种子 42、默认行为和两扇 AppKit 测试窗复跑 120 秒，提交 6,439 帧，记录到两扇窗上的攀爬、翻越、倒放翻越、沿墙下降和回到桌面，`frame_gaps=0`。另外在原生浮窗抽查了攀爬、落回桌面和坐下的画面。自动化工具对该浮窗返回 `AXError.notImplemented`，Mac 的原生拖放仍待实测，攀爬动作的整体观感仍待用户确认。[macOS 可见桌面轨迹](evidence/m11/macos-visible.log) · [macOS 锁屏对照](evidence/m11/macos-locked.log)

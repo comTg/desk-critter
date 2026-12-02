@@ -19,6 +19,9 @@ FPS = 24
 HEIGHT = 2.2
 WALK_FRAMES = 24
 STANCE_FRAMES = 14
+CLIMB_FRAMES = 20
+CLIMB_TRAVEL = .36
+CLIMB_TOP_FRAMES = 24
 # Front half-width and left-view depth profile, in Blender units. Front is -Y.
 PROFILE = [
     (0.505, 0.04, -0.035, 0.065),
@@ -58,7 +61,8 @@ KNEE = (0.27, -0.016, 0.386)
 ANKLE = (0.298, 0.037, 0.137)
 TOE = (0.298, -0.229, 0.068)
 ACTIONS = (
-    ("idle", 80, True), ("walk", WALK_FRAMES, True), ("climb", 20, True),
+    ("idle", 80, True), ("walk", WALK_FRAMES, True), ("climb", CLIMB_FRAMES, True),
+    ("climb-top", CLIMB_TOP_FRAMES, False),
     ("fall", 24, True), ("land", 10, False), ("dangle", 28, True),
     ("sit", 20, False),
 )
@@ -457,7 +461,8 @@ def rig_character():
             item.parent = armature.edit_bones[parent]
             item.use_connect = connected
 
-    bone("hips", HIPS, SPINE)
+    bone("root_motion", (0, 0, 0), (0, 1, 0))
+    bone("hips", HIPS, SPINE, "root_motion")
     bone("spine", SPINE, NECK, "hips", True)
     bone("head", NECK, (0, -.12, 2.14), "spine", True)
     for sign, lr in [(-1, "R"), (1, "L")]:
@@ -554,8 +559,20 @@ def solve_joint(base, target, first_length, second_length, pole):
     return base + middle * direction + math.sqrt(max(0, first_length ** 2 - middle ** 2)) * bend, base + distance * direction
 
 
+def climb_contact(phase):
+    """Move down at the climbing speed while planted, then reset off the wall."""
+    if phase < .5:
+        return CLIMB_TRAVEL * (1 - 2 * phase), 0
+    swing = 2 * phase - 1
+    return CLIMB_TRAVEL * smooth(0, 1, swing), math.sin(math.pi * swing) ** 2
+
+
 def configure_pose(rig, action, phase):
-    t = math.tau * phase
+    crossing_top = action == "climb-top"
+    climbing = action in {"climb", "climb-top"}
+    stride_phase = 0.0 if crossing_top else phase
+    stand = smooth(.30, .93, phase) if crossing_top else 0.0
+    t = math.tau * stride_phase
     wave = math.sin(t)
     inhale = 0.5 - 0.5 * math.cos(t)
     root = Vector((0, 0, 0))
@@ -573,11 +590,11 @@ def configure_pose(rig, action, phase):
         hips_angles = (.032, .041 * wave, -.052 * math.cos(t))
         chest_angles = (.020, -.061 * wave, .092 * math.cos(t))
         head_angles = (-.047 + .014 * passing, .019 * wave, -.032 * math.cos(t))
-    elif action == "climb":
-        root = Vector((.055 * wave, -.007, .017 + .045 * abs(wave)))
-        hips_angles = (.10, -.07 * wave, -.13 * wave)
-        chest_angles = (.135, .05 * wave, .18 * wave)
-        head_angles = (-.12, -.035 * wave, -.07 * wave)
+    elif climbing:
+        root = Vector(mix((0, -.15, -.078), (.013, .008, -.019), stand))
+        hips_angles = mix((-.065, 0, 0), (.012, -.016, .014), stand)
+        chest_angles = mix((-.035, 0, 0), (0, 0, -.015), stand)
+        head_angles = mix((.06, 0, 0), (-.018, 0, .047), stand)
     elif action == "fall":
         root.z = .046 + .023 * inhale
         hips_angles = (-.14, .046 * wave, 0)
@@ -602,12 +619,12 @@ def configure_pose(rig, action, phase):
         head_angles = (.055 * lower, -.05 * lower, 0)
 
     rest = {bone.name: bone.matrix_local for bone in rig.data.bones}
-    posed = {}
+    posed = {"root_motion": rest["root_motion"]}
     identity = Matrix.Identity(4)
     for name, angles in [("hips", hips_angles), ("spine", chest_angles), ("head", head_angles)]:
         bone = rig.data.bones[name]
         parent = bone.parent.name if bone.parent else None
-        inherited = posed[parent] @ rest[parent].inverted() if parent else Matrix.Translation(root)
+        inherited = Matrix.Translation(root) if name == "hips" else posed[parent] @ rest[parent].inverted()
         pivot = bone.head_local
         rotation = Euler(angles).to_matrix().to_4x4()
         posed[name] = inherited @ Matrix.Translation(pivot) @ rotation @ Matrix.Translation(-pivot) @ rest[name]
@@ -636,7 +653,7 @@ def configure_pose(rig, action, phase):
     for sign, lr in [(-1, "R"), (1, "L")]:
         hip, knee, ankle = (side(p, sign) for p in (HIP, KNEE, ANKLE))
         collar, shoulder, elbow, wrist = (side(p, sign) for p in (COLLAR, SHOULDER, ELBOW, WRIST))
-        stride = (phase + (0.5 if sign < 0 else 0)) % 1.0
+        stride = (stride_phase + (0.5 if sign < 0 else 0)) % 1.0
         step = math.sin(math.tau * stride)
         foot = ankle.copy()
         foot_pitch = 0.0
@@ -663,12 +680,23 @@ def configure_pose(rig, action, phase):
                 foot.z += .105 * lift
                 foot_pitch = .18 * math.sin(math.tau * swing) * lift
             foot.y += offset
-        elif action == "climb":
-            reach = point("spine", side((.405, -.50 + .066 * step, 1.56 + .29 * step), sign))
-            fingers = side((.04, -.17, 1), sign)
-            arm_pole = side((1, -.24, -.29), sign)
-            foot = side((.265, -.196 - .05 * step, .15 + .17 * (1 - step)), sign)
-            foot_pitch = .39
+        elif climbing:
+            hand_height, hand_clearance = climb_contact(stride)
+            toe_height, toe_clearance = climb_contact((stride + .5) % 1)
+            reach = side((.385, -.708 + .114 * hand_clearance, 1.415 + hand_height), sign)
+            belly = chest @ side((.374, -.527 + .003 * sign, 1.127 + .015 * sign), sign)
+            reach = reach.lerp(belly, stand)
+            fingers = side((.04, -.61, .79), sign)
+            arm_pole = side((1, -.18, -.36), sign)
+            foot = side((.244, -.435 + .076 * toe_clearance, .148 + toe_height), sign)
+            foot_pitch = lerp(.36, 0, stand)
+            if crossing_top:
+                standing_foot = ankle + Vector((0, sign * .033, 0))
+                foot = foot.lerp(standing_foot, stand)
+                # Pull the feet up to the corner before the body moves in over it.
+                tuck = smooth(.13, .44, phase) * (1 - smooth(.57, .89, phase))
+                foot.z += (.27 if sign > 0 else .19) * tuck
+                foot.y += .10 * tuck
         elif action == "fall":
             reach = point("spine", side((.835, -.146 + .051 * step, 1.251 + .043 * step), sign))
             fingers = side((.83, -.27, -.21), sign)
@@ -725,7 +753,23 @@ def configure_pose(rig, action, phase):
             for segment in (collar_name, f"upper_arm.{lr}", f"forearm.{lr}", hand):
                 posed[segment] = chest @ posed[segment]
         else:
-            aim(hand, end, end + fingers, sign * (.12 if action == "climb" else -.09))
+            aim(hand, end, end + fingers, sign * (.12 if climbing else -.09))
+            if crossing_top:
+                bone = rig.data.bones[hand]
+                bind = palm_frame(bone.tail_local - bone.head_local, side((1, .10, 0), sign))
+                spread = side((.12, -.40, -1), sign)
+                belly_fingers = side((-.95, -.46, -.285 + .025 * sign), sign)
+                belly_rotation = chest.to_3x3() @ palm_frame(belly_fingers, spread) @ bind.transposed()
+                belly_rotation @= rest[hand].to_3x3()
+                rotation = posed[hand].to_quaternion().slerp(belly_rotation.to_quaternion(), stand)
+                posed[hand] = rotation.to_matrix().to_4x4()
+                posed[hand].translation = end
+
+    if crossing_top:
+        forward = 2.45 * smooth(.51, .97, phase)
+        lift = 1.98 * smooth(0, .60, phase)
+        displacement = Matrix.Translation((0, -forward, lift))
+        posed = {name: displacement @ matrix for name, matrix in posed.items()}
 
     for name, matrix in posed.items():
         pose_bone = rig.pose.bones[name]

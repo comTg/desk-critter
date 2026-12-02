@@ -1,0 +1,43 @@
+191 / Windows 10 22H2 / GTX 1050 Ti / interactive Session 1 / 2560x1440 / 144 DPI
+Baseline b9f1b49 / GNU release / isolated settings
+864d4e62ffa2db5edee91520b9fa80b9647040317496bde2c16da31714a3bf7b  target/m11-work/before.exe
+pet.log
+seed=42 visible=Rect { left: 0.0, top: 0.0, right: 1706.6666666666667, bottom: 929.3333333333334 } feet_bounds=Rect { left: 65.0, top: 148.0, right: 1641.6666666666667, bottom: 929.3333333333334 }
+backend=Dx12 adapter=NVIDIA GeForce GTX 1050 Ti type=DiscreteGpu
+finished frames=4309 pointer_polls=2848 hidden=false window_polls=4
+x-range=720.15..1641.67
+trace samples: climb=63 fall=44 idle=306 jump=49 land=55 sit=36 walk=342
+repositions 0
+slow reposition draws 0
+t=1.628 state=jump feet=832.45,929.33 support=-
+t=1.713 state=climb feet=832.45,906.00 support=21824422:Left
+t=3.763 state=jump feet=832.45,709.77 support=-
+t=4.492 state=land feet=986.69,579.33 support=21824422:Top
+t=9.993 state=jump feet=885.33,579.33 support=-
+t=11.129 state=land feet=783.97,929.33 support=screen:Top
+t=19.475 state=jump feet=832.45,929.33 support=-
+t=19.561 state=climb feet=832.45,906.00 support=21824422:Left
+t=21.611 state=jump feet=832.45,709.77 support=-
+t=22.340 state=land feet=986.69,579.33 support=21824422:Top
+t=25.580 state=jump feet=986.69,579.33 support=-
+t=26.461 state=land feet=1300.67,446.00 support=16321846:Top
+t=29.069 state=jump feet=1300.67,446.00 support=-
+t=29.949 state=land feet=1207.21,579.33 support=21824422:Top
+t=46.707 state=jump feet=1212.00,579.33 support=-
+t=47.842 state=land feet=1313.36,929.33 support=screen:Top
+t=57.581 state=climb feet=1264.88,906.00 support=21824422:Right
+t=60.361 state=land feet=1110.64,579.33 support=21824422:Top
+t=62.949 state=land feet=1300.67,446.00 support=16321846:Top
+t=82.437 state=sit feet=1493.29,929.33 support=screen:Top
+
+Native pointer input replay
+pet.log
+seed=42 visible=Rect { left: 0.0, top: 0.0, right: 1706.6666666666667, bottom: 929.3333333333334 } feet_bounds=Rect { left: 65.0, top: 148.0, right: 1641.6666666666667, bottom: 929.3333333333334 }
+backend=Dx12 adapter=NVIDIA GeForce GTX 1050 Ti type=DiscreteGpu
+finished frames=421 pointer_polls=241 hidden=false window_polls=1
+x-range=832.66..1033.39
+trace samples: fall=6 held=4 idle=15 land=6 walk=48
+repositions 0
+slow reposition draws 0
+t=0.207 state=held feet=853.33,929.33 support=-
+t=1.174 state=land feet=1033.39,929.33 support=screen:Top

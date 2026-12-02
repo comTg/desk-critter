@@ -16,6 +16,33 @@ const HOP_RISE: f64 = 24.0;
 pub const REST_YAW: f32 = 0.68;
 pub const SHADOW_FADE: f64 = 0.15;
 
+pub const CLIMB_TOP_SAMPLES: usize = 25;
+
+#[derive(Clone, Copy, Debug)]
+pub struct ClimbTop {
+    pub duration: f64,
+    /// Authored forward and upward progress, normalized to the two support points.
+    pub samples: [(f32, f32); CLIMB_TOP_SAMPLES],
+}
+
+impl ClimbTop {
+    pub fn position(&self, time: f64, down: bool, base: Point, top: Point) -> Point {
+        let progress = (time / self.duration).clamp(0.0, 1.0);
+        let progress = if down { 1.0 - progress } else { progress };
+        let last = self.samples.len() - 1;
+        let key = progress * last as f64;
+        let i = (key as usize).min(last - 1);
+        let alpha = key - i as f64;
+        let (x, y) = self.samples[i];
+        let (next_x, next_y) = self.samples[i + 1];
+        let mix = |a: f32, b: f32| f64::from(a) + alpha * (f64::from(b) - f64::from(a));
+        Point::new(
+            base.x + (top.x - base.x) * mix(x, next_x),
+            base.y + (top.y - base.y) * mix(y, next_y),
+        )
+    }
+}
+
 /// Pet measurements in points at medium size. Lengths scale with the world's size.
 #[derive(Clone, Copy, Debug)]
 pub struct Body {
@@ -27,6 +54,7 @@ pub struct Body {
     pub grip_reach: f64,
     /// One body length, kept between an edge and a landing beside it.
     pub length: f64,
+    pub climb_top: Option<ClimbTop>,
 }
 
 impl Default for Body {
@@ -37,6 +65,7 @@ impl Default for Body {
             wall_gap: 0.0,
             grip_reach: 0.0,
             length: 0.0,
+            climb_top: None,
         }
     }
 }
@@ -57,6 +86,13 @@ pub enum State {
     },
     Sit(f64),
     Climb(f64),
+    Traverse {
+        elapsed: f64,
+        down: bool,
+    },
+    Descend {
+        origin: f64,
+    },
     Jump {
         velocity: Point,
         wall: Option<SurfaceId>,
@@ -72,7 +108,8 @@ impl State {
             Self::Idle(_) => ("idle", true),
             Self::Walk { .. } => ("walk", true),
             Self::Sit(_) => ("sit", false),
-            Self::Climb(_) => ("climb", true),
+            Self::Climb(_) | Self::Descend { .. } => ("climb", true),
+            Self::Traverse { .. } => ("climb-top", false),
             Self::Jump { .. } | Self::Fall(_) => ("fall", true),
             Self::Land(_) => ("land", false),
             Self::Held => ("dangle", true),
@@ -83,6 +120,8 @@ impl State {
         match self {
             Self::Jump { .. } => "jump",
             Self::Held => "held",
+            Self::Traverse { down: true, .. } => "climb-down",
+            Self::Descend { .. } => "descend",
             _ => self.animation().0,
         }
     }
@@ -90,7 +129,13 @@ impl State {
     pub fn animated_at_refresh_rate(self) -> bool {
         matches!(
             self,
-            Self::Walk { .. } | Self::Climb(_) | Self::Jump { .. } | Self::Fall(_) | Self::Held
+            Self::Walk { .. }
+                | Self::Climb(_)
+                | Self::Traverse { .. }
+                | Self::Descend { .. }
+                | Self::Jump { .. }
+                | Self::Fall(_)
+                | Self::Held
         )
     }
 
@@ -164,7 +209,7 @@ impl Critter {
     pub fn yaw(self, walk_yaw: f32) -> f32 {
         let angle = match self.state {
             State::Walk { .. } => walk_yaw,
-            State::Climb(_) => FRAC_PI_2,
+            State::Climb(_) | State::Traverse { .. } | State::Descend { .. } => FRAC_PI_2,
             _ => REST_YAW,
         };
         self.facing * angle
@@ -350,6 +395,20 @@ pub fn step_with_activity(
                 }
             }
         }
+        State::Traverse { elapsed, down } => {
+            if let Some(wall) = surface {
+                traverse(world, &mut pet, wall, elapsed + dt, down);
+            }
+        }
+        State::Descend { .. } => {
+            if let Some(wall) = surface {
+                let stride = pet.body.climb_speed * dt;
+                pet.feet.y = (pet.feet.y + stride).min(wall.end);
+                if pet.feet.y >= wall.end {
+                    finish_climb(world, &mut pet, wall);
+                }
+            }
+        }
         State::Jump { velocity, wall } => fly(world, &mut pet, velocity, wall, dt),
         State::Fall(velocity) => fly(world, &mut pet, velocity, None, dt),
         State::Held => {}
@@ -361,6 +420,7 @@ fn follow_support(world: &World, pet: &mut Critter) -> Option<Surface> {
     let support = pet.attachment?;
     let previous = pet.feet;
     let contact = pet.contact(world, support.id, previous);
+    let traversing = matches!(pet.state, State::Traverse { .. });
     let surface = world
         .surfaces
         .iter()
@@ -371,8 +431,12 @@ fn follow_support(world: &World, pet: &mut Critter) -> Option<Surface> {
             // A climbing body sits beside its wall, so it must also stay within bounds.
             let feet = previous + shift;
             shift.x.hypot(shift.y) <= MAX_WINDOW_SHIFT
-                && surface.contains(contact + shift)
-                && (surface.horizontal() || world.bounds.clamp(feet) == feet)
+                && if traversing {
+                    traversal_points(world, pet, *surface).is_some()
+                } else {
+                    surface.contains(contact + shift)
+                        && (surface.horizontal() || world.bounds.clamp(feet) == feet)
+                }
         });
     if let Some(surface) = surface {
         let shift = surface.origin - support.origin;
@@ -381,6 +445,7 @@ fn follow_support(world: &World, pet: &mut Critter) -> Option<Surface> {
         match &mut pet.state {
             State::Walk { target, .. } => *target += shift.x,
             State::Climb(target) => *target += shift.y,
+            State::Descend { origin } => *origin += shift.y,
             _ => {}
         }
     } else {
@@ -396,6 +461,16 @@ fn choose_activity(world: &World, pet: &mut Critter, surface: Surface) {
     // A window top is a place to visit, so leaving it is likelier than jumping off the ground.
     let leave = if surface.id == GROUND { 0.40 } else { 0.60 };
     if pet.special_cooldown == 0.0 {
+        if roll < 0.24
+            && let Some((wall, x)) = choose_descent(world, pet, surface)
+        {
+            pet.state = State::Walk {
+                target: x,
+                wall: Some(wall),
+            };
+            pet.special_cooldown = 4.0;
+            return;
+        }
         if roll < leave {
             if let Some(velocity) = choose_jump(world, pet, surface) {
                 pet.face(velocity.x);
@@ -471,6 +546,28 @@ fn choose_wall(world: &World, pet: &mut Critter, surface: Surface) -> Option<(Su
 }
 
 fn start_climb(world: &World, pet: &mut Critter, id: SurfaceId) -> bool {
+    if pet
+        .support()
+        .is_some_and(|top| top.edge == Edge::Top && top.window == id.window)
+        && id.window.is_some()
+    {
+        let Some(wall) = world.surfaces.iter().copied().find(|wall| {
+            wall.id == id
+                && traversal_points(world, pet, *wall).is_some_and(|(_, _, top)| {
+                    (top.x - pet.feet.x).abs() < 1e-6 && (top.y - pet.feet.y).abs() < 1e-6
+                })
+        }) else {
+            return false;
+        };
+        pet.face(wall_facing(id));
+        pet.attach(wall);
+        // Give the pose time to turn back toward the window before moving off its top.
+        pet.state = State::Traverse {
+            elapsed: -0.30,
+            down: true,
+        };
+        return true;
+    }
     let contact = pet.contact(world, id, pet.feet);
     if let Some(wall) = world.at(id, contact) {
         attach_to_wall(world, pet, wall);
@@ -512,6 +609,14 @@ fn finish_climb(world: &World, pet: &mut Critter, wall: Surface) {
             pet.idle();
             return;
         }
+    } else if pet.body.climb_top.is_some() {
+        if traversal_points(world, pet, wall).is_some() {
+            pet.state = State::Traverse {
+                elapsed: 0.0,
+                down: false,
+            };
+            return;
+        }
     } else if let Some(velocity) = hop_onto_top(world, pet, wall) {
         pet.state = State::Jump {
             velocity,
@@ -522,6 +627,64 @@ fn finish_climb(world: &World, pet: &mut Critter, wall: Surface) {
     }
     pet.attachment = None;
     pet.state = State::Fall(Point::new(-f64::from(pet.facing) * 145.0, 0.0));
+}
+
+fn traversal_points(
+    world: &World,
+    pet: &Critter,
+    wall: Surface,
+) -> Option<(Surface, Point, Point)> {
+    let window = wall.id.window?;
+    let side = wall_facing(wall.id);
+    let corner = wall.point(wall.start);
+    let top = world.at(
+        SurfaceId {
+            window: Some(window),
+            edge: Edge::Top,
+        },
+        corner,
+    )?;
+    let base = Point::new(
+        corner.x - side * pet.wall_gap(world),
+        pet.climb_top(world, wall),
+    );
+    let landing = top.point(corner.x + side * pet.body.length * world.size);
+    (base.y < wall.end && world.bounds.clamp(base) == base && top.contains(landing))
+        .then_some((top, base, landing))
+}
+
+fn choose_descent(world: &World, pet: &Critter, top: Surface) -> Option<(SurfaceId, f64)> {
+    pet.body.climb_top?;
+    let window = top.id.window?;
+    world
+        .surfaces
+        .iter()
+        .filter(|wall| !wall.horizontal() && wall.id.window == Some(window))
+        .filter_map(|&wall| {
+            let (landing, base, point) = traversal_points(world, pet, wall)?;
+            (top.contains(point) && landing.origin == top.origin && wall.end - base.y >= MIN_CLIMB)
+                .then_some((wall.id, point.x))
+        })
+        .min_by(|(_, a), (_, b)| (a - pet.feet.x).abs().total_cmp(&(b - pet.feet.x).abs()))
+}
+
+fn traverse(world: &World, pet: &mut Critter, wall: Surface, elapsed: f64, down: bool) {
+    let (Some(path), Some((top, base, landing))) =
+        (pet.body.climb_top, traversal_points(world, pet, wall))
+    else {
+        pet.attachment = None;
+        pet.state = State::Fall(Point::default());
+        return;
+    };
+    pet.feet = path.position(elapsed, down, base, landing);
+    if elapsed < path.duration {
+        pet.state = State::Traverse { elapsed, down };
+    } else if down {
+        pet.state = State::Descend { origin: base.y };
+    } else {
+        pet.attach(top);
+        pet.idle();
+    }
 }
 
 /// The hop from the top of a window side onto its top, landing a body length in from the
@@ -680,6 +843,7 @@ mod tests {
         wall_gap: 52.9,
         grip_reach: 130.4,
         length: 101.4,
+        climb_top: None,
     };
 
     fn left_side(window: Window) -> SurfaceId {
@@ -700,6 +864,95 @@ mod tests {
         let mut pet = Critter::new(world, 42);
         pet.body = NAIWA;
         pet
+    }
+
+    #[test]
+    fn authored_traverse_reaches_both_supports_and_can_reverse() {
+        let body = crate::model::Asset::load(None).unwrap().pet.body;
+        let window = Window {
+            id: 7,
+            rect: Rect::from_origin_size(Point::new(450.0, 400.0), Point::new(330.0, 500.0)),
+        };
+        let world = World::new(SCREEN, &[window]);
+        for edge in [Edge::Left, Edge::Right] {
+            let id = SurfaceId {
+                window: Some(window.id),
+                edge,
+            };
+            let wall = *world
+                .surfaces
+                .iter()
+                .find(|surface| surface.id == id)
+                .unwrap();
+            let mut pet = Critter::new(&world, 42);
+            pet.body = body;
+            let (top, base, landing) = traversal_points(&world, &pet, wall).unwrap();
+            pet.feet = base;
+            attach_to_wall(&world, &mut pet, wall);
+            pet = step(&world, pet, 0.0, Input::Free);
+            assert!(matches!(pet.state, State::Traverse { down: false, .. }));
+            assert_eq!(pet.feet, base);
+            for _ in 0..60 {
+                pet = step(&world, pet, FRAME, Input::Free);
+            }
+            assert_eq!(pet.support(), Some(top.id));
+            assert_eq!(pet.feet, landing);
+            assert_eq!(choose_descent(&world, &pet, top), Some((id, landing.x)));
+            assert!(start_climb(&world, &mut pet, id));
+            for _ in 0..78 {
+                pet = step(&world, pet, FRAME, Input::Free);
+            }
+            assert!(matches!(pet.state, State::Descend { .. }));
+            assert_eq!(pet.support(), Some(id));
+            assert!((pet.feet.x - base.x).hypot(pet.feet.y - base.y) < 1.0);
+            for _ in 0..480 {
+                if pet.support() == Some(GROUND) {
+                    break;
+                }
+                pet = step(&world, pet, FRAME, Input::Free);
+            }
+            assert_eq!(pet.support(), Some(GROUND));
+        }
+    }
+
+    #[test]
+    fn authored_traverse_tracks_a_moving_corner_and_detaches_when_occluded() {
+        let window = Window {
+            id: 8,
+            rect: Rect::from_origin_size(Point::new(500.0, 430.0), Point::new(330.0, 470.0)),
+        };
+        let world = World::new(SCREEN, &[window]);
+        let wall = world
+            .surfaces
+            .iter()
+            .copied()
+            .find(|s| s.id == left_side(window))
+            .unwrap();
+        let mut pet = Critter::new(&world, 42);
+        pet.body = crate::model::Asset::load(None).unwrap().pet.body;
+        pet.feet = traversal_points(&world, &pet, wall).unwrap().1;
+        attach_to_wall(&world, &mut pet, wall);
+        pet = step(&world, pet, 0.0, Input::Free);
+        for _ in 0..40 {
+            pet = step(&world, pet, FRAME, Input::Free);
+        }
+        let shift = Point::new(15.0, -8.0);
+        let moved = Window {
+            rect: Rect::from_origin_size(Point::new(515.0, 422.0), Point::new(330.0, 470.0)),
+            ..window
+        };
+        let moved_world = World::new(SCREEN, &[moved]);
+        let carried = step(&moved_world, pet, 0.0, Input::Free);
+        assert!((carried.feet.x - pet.feet.x - shift.x).abs() < 1e-6);
+        assert!((carried.feet.y - pet.feet.y - shift.y).abs() < 1e-6);
+        let cover = Window {
+            id: 9,
+            rect: moved.rect,
+        };
+        let covered = World::new(SCREEN, &[cover, moved]);
+        let falling = step(&covered, carried, FRAME, Input::Free);
+        assert_eq!(falling.support(), None);
+        assert!(matches!(falling.state, State::Fall(_)));
     }
 
     #[test]

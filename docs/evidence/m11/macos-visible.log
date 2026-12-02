@@ -1,0 +1,41 @@
+Apple M2 / macOS 15.7.3 / visible console / 2 physical 60 Hz displays
+M11 arm64 release / default pet activity / seed 42 / duration 120 s
+5451e6bb75c07d7f240b50fedc69a94f575154543b20f09cf4f0d1aad3415386  target/m11-work/mac-after-m11
+fixture id=671 cocoa=(1068.0, 16.0, 356.0, 373.0)
+fixture id=672 cocoa=(1468.0, 56.0, 281.0, 478.0)
+pet.log
+seed=42 visible=Rect { left: 45.0, top: 25.0, right: 2048.0, bottom: 1152.0 } feet_bounds=Rect { left: 110.0, top: 173.0, right: 1983.0, bottom: 1152.0 }
+backend=Metal adapter=Apple M2 type=IntegratedGpu
+finished frames=6439 pointer_polls=3600 hidden=false window_polls=2102 fast_polls=1806 frame_gaps=0
+x-range=883.14..1569.36
+trace samples: climb=263 climb-down=35 climb-top=50 descend=109 fall=30 idle=271 jump=19 land=35 walk=409
+repositions 72
+slow reposition draws 0
+t=1.978 state=jump feet=1010.86,1152.00 support=-
+t=2.045 state=climb feet=1010.86,1136.00 support=671:Left
+t=6.549 state=climb-top feet=1010.86,888.03 support=671:Left
+t=12.370 state=jump feet=1068.00,763.00 support=-
+t=13.555 state=land feet=966.64,1152.00 support=screen:Top
+t=21.828 state=jump feet=1010.86,1152.00 support=-
+t=21.895 state=climb feet=1010.86,1136.00 support=671:Left
+t=26.399 state=climb-top feet=1010.86,888.03 support=671:Left
+t=29.985 state=climb-down feet=1169.36,763.00 support=671:Left
+t=31.286 state=descend feet=1010.86,888.03 support=671:Left
+t=35.956 state=land feet=986.98,1152.00 support=screen:Top
+t=64.430 state=jump feet=1010.86,1152.00 support=-
+t=64.497 state=climb feet=1010.86,1136.00 support=671:Left
+t=69.000 state=climb-top feet=1010.86,888.03 support=671:Left
+t=70.985 state=jump feet=1169.36,763.00 support=-
+t=72.170 state=land feet=966.64,1152.00 support=screen:Top
+t=85.731 state=jump feet=1410.86,1152.00 support=-
+t=85.898 state=climb feet=1410.86,1096.00 support=672:Left
+t=92.303 state=climb-top feet=1410.86,743.03 support=672:Left
+t=94.471 state=climb-down feet=1569.36,618.00 support=672:Left
+t=95.772 state=descend feet=1410.86,743.03 support=672:Left
+t=102.495 state=land feet=1366.18,1152.00 support=screen:Top
+t=105.614 state=jump feet=1410.86,1152.00 support=-
+t=105.781 state=climb feet=1410.86,1096.00 support=672:Left
+t=112.186 state=climb-top feet=1410.86,743.03 support=672:Left
+t=114.054 state=jump feet=1569.36,618.00 support=-
+t=114.955 state=land feet=1390.00,763.00 support=671:Top
+t=119.142 state=climb-down feet=1322.64,763.00 support=671:Right

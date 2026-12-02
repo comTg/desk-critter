@@ -1,0 +1,48 @@
+191 / Windows 10 22H2 / GTX 1050 Ti / interactive Session 1 / 2560x1440 / 144 DPI
+M11 / GNU release / isolated settings
+9f3bbc11d3eb7846708ee5a4b822dd1483ec12d542ea31bf7e4387410090f1b9  target/m11-work/after.exe
+pet.log
+seed=42 visible=Rect { left: 0.0, top: 0.0, right: 1706.6666666666667, bottom: 929.3333333333334 } feet_bounds=Rect { left: 65.0, top: 148.0, right: 1641.6666666666667, bottom: 929.3333333333334 }
+backend=Dx12 adapter=NVIDIA GeForce GTX 1050 Ti type=DiscreteGpu
+finished frames=6930 pointer_polls=4500 hidden=false window_polls=15
+x-range=720.15..1641.67
+trace samples: climb=108 climb-down=26 climb-top=30 descend=87 fall=26 idle=360 jump=23 land=36 sit=101 walk=606
+repositions 0
+slow reposition draws 0
+t=1.729 state=jump feet=828.19,929.33 support=-
+t=1.814 state=climb feet=828.19,906.00 support=38012842:Left
+t=5.476 state=climb-top feet=828.19,704.37 support=38012842:Left
+t=11.356 state=jump feet=885.33,579.33 support=-
+t=12.492 state=land feet=783.97,929.33 support=screen:Top
+t=20.737 state=jump feet=828.19,929.33 support=-
+t=20.822 state=climb feet=828.19,906.00 support=38012842:Left
+t=24.483 state=climb-top feet=828.19,704.37 support=38012842:Left
+t=26.420 state=jump feet=986.69,579.33 support=-
+t=27.301 state=land feet=1300.67,446.00 support=12129050:Top
+t=47.926 state=jump feet=1400.75,446.00 support=-
+t=48.808 state=land feet=1178.00,579.33 support=38012842:Top
+t=57.636 state=jump feet=1015.76,579.33 support=-
+t=58.517 state=land feet=1300.67,446.00 support=12129050:Top
+t=69.489 state=climb-down feet=1405.31,446.00 support=12129050:Right
+t=70.795 state=descend feet=1563.81,571.03 support=12129050:Right
+t=76.320 state=land feet=1614.93,929.33 support=screen:Top
+t=78.261 state=sit feet=1614.93,929.33 support=screen:Top
+t=88.048 state=sit feet=1641.67,929.33 support=screen:Top
+t=123.138 state=jump feet=828.19,929.33 support=-
+t=123.223 state=climb feet=828.19,906.00 support=38012842:Left
+t=126.884 state=climb-top feet=828.19,704.37 support=38012842:Left
+t=138.978 state=climb-down feet=1110.64,579.33 support=38012842:Right
+t=140.284 state=descend feet=1269.14,704.37 support=38012842:Right
+t=144.148 state=land feet=1297.98,929.33 support=screen:Top
+
+Native pointer input replay
+pet.log
+seed=42 visible=Rect { left: 0.0, top: 0.0, right: 1706.6666666666667, bottom: 929.3333333333334 } feet_bounds=Rect { left: 65.0, top: 148.0, right: 1641.6666666666667, bottom: 929.3333333333334 }
+backend=Dx12 adapter=NVIDIA GeForce GTX 1050 Ti type=DiscreteGpu
+finished frames=423 pointer_polls=241 hidden=false window_polls=2
+x-range=823.81..1028.80
+trace samples: fall=6 held=4 idle=15 land=6 walk=49
+repositions 0
+slow reposition draws 0
+t=0.184 state=held feet=853.33,929.33 support=-
+t=1.121 state=land feet=1028.80,929.33 support=screen:Top

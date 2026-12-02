@@ -1,7 +1,9 @@
 use crate::animation::{
     Action, Animator, Clip, Interpolation, Joint, MAX_JOINTS, Node, Property, Rig, Track, Transform,
 };
-use crate::behavior::{Body, DEFAULT_CLIMB_SPEED, DEFAULT_WALK_SPEED, REST_YAW};
+use crate::behavior::{
+    Body, CLIMB_TOP_SAMPLES, ClimbTop, DEFAULT_CLIMB_SPEED, DEFAULT_WALK_SPEED, REST_YAW,
+};
 use crate::motion::{PET_HEIGHT, Point};
 use bytemuck::{Pod, Zeroable};
 use glam::{Mat4, Quat, Vec2, Vec3, Vec4};
@@ -42,6 +44,7 @@ struct PetConfig {
     #[serde(default)]
     matcap_fill: f32,
     foot_origin: [f32; 3],
+    climb_top_root: Option<String>,
     animations: BTreeMap<String, String>,
     hit_capsules: Vec<CapsuleConfig>,
 }
@@ -65,6 +68,7 @@ pub struct Pet {
     pub matcap_fill: f32,
     pub shadow_half_width: f32,
     actions: Option<[usize; STATES.len()]>,
+    climb_top_action: Option<usize>,
     capsules: Vec<Capsule>,
 }
 
@@ -227,6 +231,8 @@ impl Asset {
                 .position(|node| node.name() == Some(name))
                 .ok_or_else(|| format!("pet.toml references missing joint {name}"))
         };
+        let mut climb_top_action = None;
+        let mut climb_top = None;
         let (origin, height_points, speeds, grip, capsules, actions) = if let Some(config) = config
         {
             let origin = Vec3::from(config.foot_origin);
@@ -244,9 +250,28 @@ impl Asset {
                 .iter()
                 .map(|name| joint_index(name))
                 .collect::<Result<Vec<_>, _>>()?;
-            if config.animations.len() != STATES.len() || config.hit_capsules.is_empty() {
+            match (config.animations.get("climb-top"), config.climb_top_root) {
+                (Some(name), Some(root)) => {
+                    let clip = clips
+                        .iter()
+                        .position(|clip| clip.name == *name)
+                        .ok_or("pet.toml has no GLB clip for climb-top")?;
+                    let node = asset
+                        .nodes()
+                        .find(|node| node.name() == Some(root.as_str()))
+                        .and_then(|node| remap[node.index()])
+                        .ok_or("pet.toml climb-top-root is missing from the scene")?;
+                    climb_top_action = Some(clip);
+                    climb_top = Some(take_climb_top(&mut clips[clip], &nodes, node)?);
+                }
+                (None, None) => {}
+                _ => return Err("climb-top requires both an animation and a root node".into()),
+            }
+            if config.animations.len() != STATES.len() + usize::from(climb_top.is_some())
+                || config.hit_capsules.is_empty()
+            {
                 return Err(
-                    "pet.toml needs seven state mappings and at least one hit capsule".into(),
+                    "pet.toml needs seven state mappings, optional climb-top, and at least one hit capsule".into(),
                 );
             }
             let mut actions = [0; STATES.len()];
@@ -327,11 +352,13 @@ impl Asset {
                     wall_gap: points(front),
                     grip_reach: points(grip_top),
                     length: points(diameter.x),
+                    climb_top,
                 },
                 walk_yaw,
                 matcap_fill,
                 shadow_half_width,
                 actions,
+                climb_top_action,
                 capsules,
             },
             vertices,
@@ -342,7 +369,9 @@ impl Asset {
 
 impl Pet {
     pub fn action(&self, name: &str, repeat: bool) -> Action {
-        let clip = if let Some(actions) = self.actions {
+        let clip = if name == "climb-top" && self.climb_top_action.is_some() {
+            self.climb_top_action
+        } else if let Some(actions) = self.actions {
             STATES
                 .iter()
                 .position(|state| *state == name)
@@ -358,7 +387,10 @@ impl Pet {
 
     pub fn demo_action(&self, step: usize) -> Action {
         if let Some(actions) = self.actions {
-            let state = step % STATES.len();
+            let state = step % (STATES.len() + usize::from(self.climb_top_action.is_some()));
+            if state == STATES.len() {
+                return self.action("climb-top", false);
+            }
             Action {
                 clip: actions[state],
                 repeat: !matches!(STATES[state], "land" | "sit"),
@@ -390,6 +422,47 @@ impl Pet {
             (offset - nearest).length_squared() <= capsule.radius * capsule.radius
         })
     }
+}
+
+fn take_climb_top(clip: &mut Clip, nodes: &[Node], root: usize) -> LoadResult<ClimbTop> {
+    let track = clip
+        .tracks
+        .iter()
+        .position(|track| track.node == root && track.property == Property::Translation)
+        .ok_or("climb-top has no root translation")?;
+    let track = clip.tracks.remove(track);
+    let mut basis = Mat4::IDENTITY;
+    let mut parent = nodes[root].parent;
+    while let Some(index) = parent {
+        basis = nodes[index].bind.matrix() * basis;
+        parent = nodes[index].parent;
+    }
+    let origin = track.sample(0.0).truncate();
+    let position = |time| basis.transform_vector3(track.sample(time).truncate() - origin);
+    let end = position(clip.duration);
+    if (origin - nodes[root].bind.translation).length() > 1e-3
+        || clip.duration <= 0.0
+        || end.y <= 0.0
+        || end.z <= 0.0
+    {
+        return Err("climb-top root must start at bind and move forward and up".into());
+    }
+    let mut samples = [(0.0, 0.0); CLIMB_TOP_SAMPLES];
+    for (i, sample) in samples.iter_mut().enumerate() {
+        let p = position(clip.duration * i as f32 / (CLIMB_TOP_SAMPLES - 1) as f32);
+        let x = p.z / end.z;
+        let y = p.y / end.y;
+        // A corner traversal stays in its vertical plane and between its two supports.
+        let range = -1e-4..=1.0001;
+        if p.x.abs() > 1e-3 || !range.contains(&x) || !range.contains(&y) {
+            return Err("climb-top root leaves its transition bounds".into());
+        }
+        *sample = (x.clamp(0.0, 1.0), y.clamp(0.0, 1.0));
+    }
+    Ok(ClimbTop {
+        duration: f64::from(clip.duration),
+        samples,
+    })
 }
 
 fn append_primitive(
@@ -701,17 +774,17 @@ mod tests {
         }
     }
 
-    fn naiwa_hands() -> [usize; 2] {
+    fn naiwa_joints<const N: usize>(names: [&str; N]) -> [usize; N] {
         let glb = gltf::Gltf::from_slice(include_bytes!("../assets/pets/naiwa/model.glb")).unwrap();
         let skin = glb.skins().next().unwrap();
-        ["hand.L", "hand.R"].map(|name| skin.joints().position(|n| n.name() == Some(name)).unwrap())
+        names.map(|name| skin.joints().position(|n| n.name() == Some(name)).unwrap())
     }
 
     #[test]
     fn naiwa_climbs_with_its_front_at_the_wall_and_its_hands_at_the_top() {
         let Asset { pet, vertices, .. } = Asset::load(None).unwrap();
         let climb = pet.action("climb", true);
-        let hands = naiwa_hands();
+        let hands = naiwa_joints(["hand.L", "hand.R"]);
         let mut animator = Animator::new(&pet.rig, climb);
         let mut grip_top = f32::MIN;
         let mut gaps = Vec::new();
@@ -750,71 +823,97 @@ mod tests {
     }
 
     #[test]
-    fn naiwa_climb_speed_holds_the_gripping_hand_through_its_contact() {
+    fn naiwa_climb_keeps_each_planted_hand_and_opposite_foot_still() {
         let Asset { pet, vertices, .. } = Asset::load(None).unwrap();
         let climb = pet.action("climb", true);
-        let clip = &pet.rig.clips[climb.clip];
-        let mut times = sample_times(clip, 4);
-        // A loop: the last sample repeats the first.
-        times.pop();
-        let count = times.len();
+        let contact = f64::from(pet.rig.clips[climb.clip].duration) / 2.0;
+        let names = ["hand.L", "foot.R", "hand.R", "foot.L"];
+        let joints = naiwa_joints(names);
         let mut animator = Animator::new(&pet.rig, climb);
-        let mut heights = [vec![], vec![]];
-        for &time in &times {
-            let palette = *animator.sample(&pet.rig, f64::from(time));
-            for (hand, joint) in naiwa_hands().into_iter().enumerate() {
-                let skin: Vec<_> = vertices
+        for ((name, joint), offset) in names
+            .into_iter()
+            .zip(joints)
+            .zip([0.0, 0.0, contact, contact])
+        {
+            let skin: Vec<_> = vertices
+                .iter()
+                .filter(|vertex| dominant_joint(vertex) == joint)
+                .collect();
+            let mut start = Vec2::ZERO;
+            let mut slip = 0.0_f32;
+            for frame in 0..=80 {
+                let dt = contact * f64::from(frame) / 80.0;
+                let palette = animator.sample(&pet.rig, offset + dt);
+                let point = skin
                     .iter()
-                    .filter(|vertex| dominant_joint(vertex) == joint)
-                    .map(|vertex| skinned(&palette, vertex).y)
-                    .collect();
-                heights[hand]
-                    .push(skin.iter().sum::<f32>() / skin.len() as f32 * pet.points_per_unit);
-            }
-        }
-        let since = |from: usize, to: usize| {
-            let time = times[to] - times[from];
-            if time < 0.0 {
-                time + clip.duration
-            } else {
-                time
-            }
-        };
-        let speed = pet.body.climb_speed as f32;
-        for (hand, height) in heights.iter().enumerate() {
-            let extreme = |better: fn(f32, f32) -> bool| {
-                (0..count).fold(0, |best, i| {
-                    if better(height[i], height[best]) {
-                        i
-                    } else {
-                        best
-                    }
-                })
-            };
-            // Contact: from the hand's highest point relative to the body down to its lowest.
-            let grip = extreme(|a, b| a > b);
-            let release = extreme(|a, b| a < b);
-            let contact = since(grip, release);
-            let drop = height[grip] - height[release];
-            assert!(
-                (drop / contact - speed).abs() < 0.1,
-                "hand {hand}: {drop} points in {contact}s against climb-speed {speed}"
-            );
-            for size in [0.75_f32, 1.0, 1.25] {
-                // Played at 1/size, the clip spans `size` times the time and distance.
-                let mut slip = 0.0_f32;
-                let mut i = grip;
-                while i != release {
-                    i = (i + 1) % count;
-                    let held = size * (speed * since(grip, i) + height[i] - height[grip]);
-                    slip = slip.max(held.abs());
+                    .map(|vertex| skinned(palette, vertex))
+                    .sum::<Vec3>()
+                    * (pet.points_per_unit / skin.len() as f32);
+                let position = Vec2::new(point.z, point.y + (pet.body.climb_speed * dt) as f32);
+                if frame == 0 {
+                    start = position;
                 }
+                slip = slip.max((start - position).length());
+            }
+            for size in [0.75, 1.0, 1.25] {
                 println!(
-                    "climb_slip hand={hand} size={size} contact={contact:.3}s drop={drop:.2} max_slip={slip:.2}"
+                    "climb_slip joint={name} size={size} slip={:.3}",
+                    slip * size
                 );
-                assert!(slip < 6.0 * size, "hand {hand} slips {slip} points");
+                assert!(
+                    slip * size <= 2.0,
+                    "{name} slips across the wall: {}",
+                    slip * size
+                );
             }
         }
+    }
+
+    #[test]
+    fn naiwa_top_pose_and_root_traverse_the_corner_in_both_directions() {
+        let Asset { pet, vertices, .. } = Asset::load(None).unwrap();
+        let path = pet.body.climb_top.unwrap();
+        let action = pet.action("climb-top", false);
+        let mut crossing = Animator::new(&pet.rig, action);
+        let mut climb = Animator::new(&pet.rig, pet.action("climb", true));
+        let base = Point::new(-pet.body.wall_gap, pet.body.grip_reach);
+        let top = Point::new(pet.body.length, 0.0);
+        let corner_pose = *crossing.sample(&pet.rig, 0.0);
+        assert!(
+            corner_pose
+                .iter()
+                .zip(climb.sample(&pet.rig, 0.0))
+                .all(|(a, b)| a.abs_diff_eq(*b, 1e-4))
+        );
+        assert_eq!(path.position(0.0, false, base, top), base);
+        assert_eq!(path.position(path.duration, false, base, top), top);
+        assert_eq!(path.position(0.0, true, base, top), top);
+        assert_eq!(path.position(path.duration, true, base, top), base);
+        let standing_pose = *crossing.sample(&pet.rig, path.duration);
+        let mut reversed = Animator::new(&pet.rig, action);
+        reversed.set_phase(path.duration, -1.0, 0.0);
+        assert_eq!(*reversed.sample(&pet.rig, 0.0), standing_pose);
+        assert_eq!(*reversed.sample(&pet.rig, path.duration), corner_pose);
+        assert_eq!(*reversed.sample(&pet.rig, 5.0), corner_pose);
+        let mut intrusion = 0.0_f64;
+        for frame in 0..=96 {
+            let time = path.duration * f64::from(frame) / 96.0;
+            let root = path.position(time, false, base, top);
+            let reverse = path.position(path.duration - time, true, base, top);
+            assert!((root.x - reverse.x).hypot(root.y - reverse.y) < 1e-8);
+            let palette = crossing.sample(&pet.rig, time);
+            for vertex in &vertices {
+                let p = (skinned(palette, vertex) - pet.origin) * pet.points_per_unit;
+                let x_into = root.x + f64::from(p.z);
+                let y_into = root.y - f64::from(p.y);
+                intrusion = intrusion.max(x_into.min(y_into));
+            }
+        }
+        println!("climb-top penetration={intrusion:.3}pt");
+        assert!(
+            intrusion <= 1.0,
+            "climb-top enters the window by {intrusion:.3} points"
+        );
     }
 
     #[test]
@@ -917,13 +1016,13 @@ mod tests {
         let Asset { pet, indices, .. } = Asset::load(None).unwrap();
         assert!(indices.len() / 3 <= 12_000);
         assert!((4..=MAX_JOINTS).contains(&pet.rig.joints.len()));
-        assert_eq!(pet.rig.clips.len(), STATES.len());
+        assert_eq!(pet.rig.clips.len(), STATES.len() + 1);
         assert_eq!(pet.origin, Vec3::ZERO);
         assert_ne!(pet.body.walk_speed, DEFAULT_WALK_SPEED);
         assert_ne!(pet.body.climb_speed, DEFAULT_CLIMB_SPEED);
         assert!(pet.matcap_fill > 0.0);
 
-        for (index, state) in STATES.into_iter().enumerate() {
+        for (index, state) in STATES.into_iter().chain(["climb-top"]).enumerate() {
             let action = pet.demo_action(index);
             assert_eq!(pet.rig.clips[action.clip].name, state);
             assert_eq!(pet.action(state, action.repeat).clip, action.clip);

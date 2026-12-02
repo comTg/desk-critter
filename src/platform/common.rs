@@ -252,6 +252,39 @@ impl Simulation {
         }
     }
 
+    pub fn climb_phase(&self) -> Option<(f64, f64)> {
+        let pet = self.critter;
+        let top = pet.body.climb_top?;
+        let size = self.world.size;
+        let speed = pet.body.climb_speed * size;
+        match pet.state {
+            State::Traverse {
+                elapsed,
+                down: false,
+            } => Some((elapsed, 1.0)),
+            State::Traverse {
+                elapsed,
+                down: true,
+            } => Some((top.duration - elapsed.max(0.0), -1.0)),
+            State::Climb(origin) => Some(((origin - pet.feet.y) / speed, 1.0 / size)),
+            State::Descend { origin } => Some(((origin - pet.feet.y) / speed, -1.0 / size)),
+            _ => None,
+        }
+    }
+
+    pub fn rendered_feet(&self, elapsed: f64) -> Point {
+        let pet = self.critter;
+        if pet.body.climb_top.is_none() || !matches!(pet.state, State::Climb(_)) {
+            return pet.feet;
+        }
+        // During the turn and crossfade, an intermediate limb pose may bow farther toward
+        // the wall than either clip. Ease away briefly, with no offset at either endpoint.
+        let t = ((elapsed - self.state_since) / crate::animation::FADE).clamp(0.0, 1.0);
+        let blend = t * t * (3.0 - 2.0 * t);
+        let padding = pet.body.wall_gap * self.world.size * 0.28 * (blend * (1.0 - blend)).sqrt();
+        pet.feet - Point::new(f64::from(pet.facing) * padding, 0.0)
+    }
+
     pub fn shadow(&self) -> f32 {
         self.shadow
     }
@@ -723,7 +756,11 @@ mod tests {
                 yaw += (sim.facing_yaw(&pet) - yaw).clamp(-10.0 / 60.0, 10.0 / 60.0);
                 let (name, repeat) = sim.critter.state.animation();
                 animator.select(&pet.rig, pet.action(name, repeat), elapsed, None);
-                animator.set_rate(sim.playback_rate(size), elapsed);
+                if let Some((phase, rate)) = sim.climb_phase() {
+                    animator.set_phase(phase, rate, elapsed);
+                } else {
+                    animator.set_rate(sim.playback_rate(size), elapsed);
+                }
                 if !matches!(sim.critter.state, State::Climb(_)) {
                     if side_on > 0 {
                         break;
@@ -739,7 +776,8 @@ mod tests {
                         cos * point.x + sin * point.z
                     })
                     .fold(f32::MIN, f32::max);
-                let front = sim.critter.feet.x + f64::from(front * pet.points_per_unit) * size;
+                let front =
+                    sim.rendered_feet(elapsed).x + f64::from(front * pet.points_per_unit) * size;
                 assert!(
                     front <= window.rect.left + 1e-3,
                     "size {size}: front at {front} reaches into the window at frame {frame}"
