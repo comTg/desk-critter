@@ -64,7 +64,7 @@ ACTIONS = (
     ("idle", 80, True), ("walk", WALK_FRAMES, True), ("climb", CLIMB_FRAMES, True),
     ("climb-top", CLIMB_TOP_FRAMES, False),
     ("fall", 24, True), ("land", 10, False), ("dangle", 28, True),
-    ("sit", 20, False),
+    ("sit", 20, False), ("lie", 42, False), ("think", 30, False),
 )
 
 
@@ -570,8 +570,11 @@ def climb_contact(phase):
 def configure_pose(rig, action, phase):
     crossing_top = action == "climb-top"
     climbing = action in {"climb", "climb-top"}
-    stride_phase = 0.0 if crossing_top else phase
+    stride_phase = 0.0 if crossing_top or action == "think" else phase
     stand = smooth(.30, .93, phase) if crossing_top else 0.0
+    recline = smooth(.24, 1, phase) if action == "lie" else 0.0
+    sitting = action in {"sit", "lie"}
+    lower = smooth(0, .45 if action == "lie" else 1, phase) * (1 - .72 * recline)
     t = math.tau * stride_phase
     wave = math.sin(t)
     inhale = 0.5 - 0.5 * math.cos(t)
@@ -579,11 +582,13 @@ def configure_pose(rig, action, phase):
     hips_angles = (0., 0., 0.)
     chest_angles = (0.0, 0.014 * wave, 0.016 * wave)
     head_angles = (0.006 * inhale, -0.025 * wave, -0.021 * wave)
-    if action == "idle":
+    if action in {"idle", "think"}:
+        look = smooth(.12, 1, phase) if action == "think" else 0.0
         root = Vector((.013 + .006 * wave, .008, -.019))
         hips_angles = (.012, -.016, .014)
-        chest_angles = (-.021 * inhale, .009 * wave, -.015)
-        head_angles = (-.018 + .024 * inhale, .011 * wave, .047 * wave)
+        chest_angles = (-.021 * inhale - .07 * look, .009 * wave, -.015)
+        head_angles = (-.018 + .024 * inhale - .24 * look,
+                       .011 * wave - .19 * look, .047 * wave + .28 * look)
     elif action == "walk":
         passing = .5 - .5 * math.cos(2 * t - .45)
         root = Vector((.037 * wave, -.004, -.066 + .026 * passing))
@@ -611,12 +616,11 @@ def configure_pose(rig, action, phase):
         hips_angles = (-.07, .105 * wave, .07 * wave)
         chest_angles = (.055, .095 * wave, -.04 * wave)
         head_angles = (.12, -.03 * wave, -.04 * wave)
-    elif action == "sit":
-        lower = smooth(0, 1, phase)
+    elif sitting:
         root = Vector((0, .073 * lower, -.308 * lower))
         hips_angles = (-.15 * lower, 0, 0)
         chest_angles = (.17 * lower, 0, 0)
-        head_angles = (.055 * lower, -.05 * lower, 0)
+        head_angles = (.055 * lower + .06 * recline, -.05 * lower, .06 * recline)
 
     rest = {bone.name: bone.matrix_local for bone in rig.data.bones}
     posed = {"root_motion": rest["root_motion"]}
@@ -645,7 +649,7 @@ def configure_pose(rig, action, phase):
         across = (spread - along * spread.dot(along)).normalized()
         return Matrix((along, across, along.cross(across))).transposed()
 
-    hands_on_belly = action in {"idle", "walk"}
+    hands_on_belly = action in {"idle", "walk", "think"}
     chest = posed["spine"] @ rest["spine"].inverted()
     # Solve the resting arms in chest space so breathing, stepping and the
     # crossfade between them all carry exactly the same palm contact points.
@@ -664,7 +668,7 @@ def configure_pose(rig, action, phase):
             reach = side((.374, -.527 + .003 * sign, 1.127 + .015 * sign), sign)
             fingers = side((-.95, -.46, -.285 + .025 * sign), sign)
             arm_pole = side((.62, .38, -1.), sign)
-        if action == "idle":
+        if action in {"idle", "think"}:
             foot.y += sign * .033
         elif action == "walk":
             # The stance foot cancels desktop travel after projection. A cycloid
@@ -712,8 +716,7 @@ def configure_pose(rig, action, phase):
             fingers = side((.14, -.18, -1), sign)
             foot = point("hips", ankle) + side((.023, -.072 + .104 * step, .018 + .04 * step), sign)
             foot_pitch = -.26 + .13 * step
-        elif action == "sit":
-            lower = smooth(0, 1, phase)
+        elif sitting:
             foot.y -= .271 * lower
             foot.x += sign * .076 * lower
             foot.z += .021 * lower
@@ -770,6 +773,11 @@ def configure_pose(rig, action, phase):
         lift = 1.98 * smooth(0, .60, phase)
         displacement = Matrix.Translation((0, -forward, lift))
         posed = {name: displacement @ matrix for name, matrix in posed.items()}
+    elif action == "lie":
+        pivot = Vector((0, 0, 1.04))
+        tilt = Matrix.Rotation(-math.pi / 2 * recline, 4, "X")
+        displacement = Matrix.Translation(pivot) @ tilt @ Matrix.Translation(-pivot)
+        posed = {name: displacement @ matrix for name, matrix in posed.items()}
 
     for name, matrix in posed.items():
         pose_bone = rig.pose.bones[name]
@@ -781,7 +789,7 @@ def configure_pose(rig, action, phase):
         )
 
 
-def animate(rig):
+def animate(rig, body):
     scene = bpy.context.scene
     scene.render.fps = FPS
     for name, frames, loop in ACTIONS:
@@ -792,6 +800,14 @@ def animate(rig):
         for frame in range(frames + 1):
             phase = 0 if loop and frame == frames else frame / frames
             configure_pose(rig, name, phase)
+            if name == "lie":
+                # Anchor the soles, then the back, to the same floor as the standing pose.
+                bpy.context.view_layer.update()
+                mesh = body.evaluated_get(bpy.context.evaluated_depsgraph_get()).data
+                lowest = min(vertex.co.z for vertex in mesh.vertices)
+                root = rig.pose.bones["root_motion"]
+                up = root.bone.matrix_local.to_3x3().inverted() @ Vector((0, 0, 1))
+                root.location += up * (.005 - lowest)
             for bone in rig.pose.bones:
                 quaternion = bone.rotation_quaternion
                 if bone.name in previous and previous[bone.name].dot(quaternion) < 0:
@@ -854,7 +870,8 @@ def render_previews(out, rig):
         snap(f"rest-{name}.png", position, (0, 0, 1.10), 500)
     for name, frames, _ in ACTIONS:
         rig.animation_data.action = bpy.data.actions[name]
-        for i, phase in enumerate((0.16, .46, .76, 1.0) if name in {"land", "sit"} else (0, .25, .50, .75)):
+        phases = (.16, .46, .76, 1.0) if name in {"land", "sit", "lie", "think"} else (0, .25, .50, .75)
+        for i, phase in enumerate(phases):
             scene.frame_set(1 + round(frames * phase))
             snap(f"{name}-{i + 1}.png", (3.5, -5.6, 1.45), (0, 0, 1.10), 300)
     rig.animation_data.action = bpy.data.actions["idle"]
@@ -869,7 +886,7 @@ def main():
     args.out.mkdir(parents=True, exist_ok=True)
     bpy.ops.wm.read_factory_settings(use_empty=True)
     rig, body = rig_character()
-    animate(rig)
+    animate(rig, body)
     select(rig, body)
     bpy.ops.wm.save_as_mainfile(filepath=str(args.out / "naiwa.blend"), compress=True)
     bpy.ops.export_scene.gltf(

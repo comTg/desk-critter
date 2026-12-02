@@ -55,6 +55,8 @@ pub struct Body {
     /// One body length, kept between an edge and a landing beside it.
     pub length: f64,
     pub climb_top: Option<ClimbTop>,
+    pub lie_seconds: Option<f64>,
+    pub can_think: bool,
 }
 
 impl Default for Body {
@@ -66,6 +68,8 @@ impl Default for Body {
             grip_reach: 0.0,
             length: 0.0,
             climb_top: None,
+            lie_seconds: None,
+            can_think: false,
         }
     }
 }
@@ -85,6 +89,9 @@ pub enum State {
         wall: Option<SurfaceId>,
     },
     Sit(f64),
+    Lie(f64),
+    Rise(f64),
+    Think(f64),
     Climb(f64),
     Traverse {
         elapsed: f64,
@@ -108,6 +115,8 @@ impl State {
             Self::Idle(_) => ("idle", true),
             Self::Walk { .. } => ("walk", true),
             Self::Sit(_) => ("sit", false),
+            Self::Lie(_) | Self::Rise(_) => ("lie", false),
+            Self::Think(_) => ("think", false),
             Self::Climb(_) | Self::Descend { .. } => ("climb", true),
             Self::Traverse { .. } => ("climb-top", false),
             Self::Jump { .. } | Self::Fall(_) => ("fall", true),
@@ -120,6 +129,7 @@ impl State {
         match self {
             Self::Jump { .. } => "jump",
             Self::Held => "held",
+            Self::Rise(_) => "rise",
             Self::Traverse { down: true, .. } => "climb-down",
             Self::Descend { .. } => "descend",
             _ => self.animation().0,
@@ -139,12 +149,18 @@ impl State {
         )
     }
 
-    /// Shadow opacity once a fade settles: only while standing on a horizontal surface.
+    pub fn holds_final_pose(self) -> bool {
+        matches!(self, Self::Sit(_) | Self::Lie(_) | Self::Think(_))
+    }
+
+    /// Shadow opacity once a fade settles: only while resting on a horizontal surface.
     pub fn shadow(self) -> f32 {
-        if matches!(
-            self,
-            Self::Idle(_) | Self::Walk { .. } | Self::Sit(_) | Self::Land(_)
-        ) {
+        if self.holds_final_pose()
+            || matches!(
+                self,
+                Self::Idle(_) | Self::Walk { .. } | Self::Land(_) | Self::Rise(_)
+            )
+        {
             1.0
         } else {
             0.0
@@ -209,6 +225,7 @@ impl Critter {
     pub fn yaw(self, walk_yaw: f32) -> f32 {
         let angle = match self.state {
             State::Walk { .. } => walk_yaw,
+            State::Lie(_) | State::Rise(_) => 1.0,
             State::Climb(_) | State::Traverse { .. } | State::Descend { .. } => FRAC_PI_2,
             _ => REST_YAW,
         };
@@ -223,7 +240,11 @@ impl Critter {
     }
 
     fn idle(&mut self) {
-        self.state = State::Idle(0.8 + 1.85 * self.unit_random());
+        self.state = State::Idle(3.0 + 4.0 * self.unit_random());
+    }
+
+    fn start_special_cooldown(&mut self) {
+        self.special_cooldown = 18.0 + 12.0 * self.unit_random();
     }
 
     fn unit_random(&mut self) -> f64 {
@@ -351,18 +372,21 @@ pub fn step_with_activity(
         }
     }
     match pet.state {
-        State::Idle(time) | State::Sit(time) | State::Land(time) => {
-            if time > dt {
-                pet.state = match pet.state {
-                    State::Sit(_) => State::Sit(time - dt),
-                    State::Land(_) => State::Land(time - dt),
-                    _ => State::Idle(time - dt),
-                };
+        State::Idle(ref mut time)
+        | State::Sit(ref mut time)
+        | State::Lie(ref mut time)
+        | State::Rise(ref mut time)
+        | State::Think(ref mut time)
+        | State::Land(ref mut time) => {
+            if *time > dt {
+                *time -= dt;
             } else if let Some(surface) = surface {
-                if matches!(pet.state, State::Idle(_)) {
-                    choose_activity(world, &mut pet, surface);
-                } else {
-                    pet.idle();
+                match pet.state {
+                    State::Idle(_) => choose_activity(world, &mut pet, surface),
+                    State::Lie(_) if let Some(duration) = pet.body.lie_seconds => {
+                        pet.state = State::Rise(duration);
+                    }
+                    _ => pet.idle(),
                 }
             }
         }
@@ -458,20 +482,24 @@ fn follow_support(world: &World, pet: &mut Critter) -> Option<Surface> {
 
 fn choose_activity(world: &World, pet: &mut Critter, surface: Surface) {
     let roll = pet.unit_random();
-    // A window top is a place to visit, so leaving it is likelier than jumping off the ground.
-    let leave = if surface.id == GROUND { 0.40 } else { 0.60 };
-    if pet.special_cooldown == 0.0 {
-        if roll < 0.24
+    let ground = surface.id == GROUND;
+    let at_window_end =
+        !ground && (pet.feet.x - surface.start <= 1.0 || surface.end - pet.feet.x <= 1.0);
+    // Allow a visit to end sooner than a new climb or jump from the ground.
+    let (leave, cooldown) = if ground { (0.08, 0.0) } else { (0.55, 12.0) };
+    if pet.special_cooldown <= cooldown {
+        if !ground
+            && (roll < 0.18 || at_window_end)
             && let Some((wall, x)) = choose_descent(world, pet, surface)
         {
             pet.state = State::Walk {
                 target: x,
                 wall: Some(wall),
             };
-            pet.special_cooldown = 4.0;
+            pet.start_special_cooldown();
             return;
         }
-        if roll < leave {
+        if roll < leave || at_window_end {
             if let Some(velocity) = choose_jump(world, pet, surface) {
                 pet.face(velocity.x);
                 pet.state = State::Jump {
@@ -479,10 +507,10 @@ fn choose_activity(world: &World, pet: &mut Critter, surface: Surface) {
                     wall: None,
                 };
                 pet.attachment = None;
-                pet.special_cooldown = 3.2;
+                pet.start_special_cooldown();
                 return;
             }
-            if surface.id != GROUND {
+            if !ground && !at_window_end {
                 // Nothing to jump to from the middle of a window top: head for an end,
                 // where the arc down to the ground clears the window.
                 let target = if pet.unit_random() < 0.5 {
@@ -494,25 +522,41 @@ fn choose_activity(world: &World, pet: &mut Critter, surface: Surface) {
                 return;
             }
         }
-        if roll < 0.48
+        if roll < 0.16
             && let Some((wall, x)) = choose_wall(world, pet, surface)
         {
             pet.state = State::Walk {
                 target: x,
                 wall: Some(wall),
             };
-            pet.special_cooldown = 4.0;
-            return;
-        }
-        if roll > 0.86 {
-            pet.state = State::Sit(4.0 + 4.5 * pet.unit_random());
-            pet.special_cooldown = 9.0;
+            pet.start_special_cooldown();
             return;
         }
     }
 
+    let rest_threshold = if ground { 0.58 } else { 0.72 };
+    if roll >= rest_threshold {
+        let clearance = pet.body.length * world.size * 0.5;
+        let room_to_lie = ground
+            && pet.feet.x - surface.start >= clearance
+            && surface.end - pet.feet.x >= clearance;
+        let duration = pet.unit_random();
+        pet.state = if roll >= 0.91 && pet.body.lie_seconds.is_some() && room_to_lie {
+            State::Lie(12.0 + 12.0 * duration)
+        } else if roll < 0.78 && pet.body.can_think {
+            State::Think(5.0 + 5.0 * duration)
+        } else {
+            State::Sit(if ground {
+                8.0 + 7.0 * duration
+            } else {
+                5.0 + 4.0 * duration
+            })
+        };
+        return;
+    }
+
     let direction = if pet.unit_random() < 0.5 { -1.0 } else { 1.0 };
-    let distance = 40.0 + 230.0 * pet.unit_random();
+    let distance = 40.0 + 125.0 * pet.unit_random();
     let mut target = (pet.feet.x + direction * distance).clamp(surface.start, surface.end);
     if (target - pet.feet.x).abs() < 22.0 {
         target = (pet.feet.x - direction * distance).clamp(surface.start, surface.end);
@@ -844,6 +888,8 @@ mod tests {
         grip_reach: 130.4,
         length: 101.4,
         climb_top: None,
+        lie_seconds: Some(1.75),
+        can_think: true,
     };
 
     fn left_side(window: Window) -> SurfaceId {
@@ -1068,23 +1114,64 @@ mod tests {
     #[test]
     fn seeded_ten_minute_simulation_stays_inside_and_keeps_changing_behavior() {
         let world = World::new(SCREEN, &[]);
-        let mut pet = Critter::new(&world, 42);
+        let mut pet = naiwa(&world);
         let mut visits = BTreeMap::new();
         let mut uninterrupted = 0;
+        let mut moving = 0;
         for _ in 0..36_000 {
-            let previous = pet.state.name();
+            let previous = pet;
             pet = step(&world, pet, FRAME, Input::Free);
             assert_eq!(world.bounds.clamp(pet.feet), pet.feet);
-            if previous == pet.state.name() {
+            moving += usize::from(pet.feet != previous.feet);
+            if pet.state.holds_final_pose() {
+                assert_eq!(pet.feet, previous.feet);
+            }
+            if previous.state.name() == pet.state.name() {
                 uninterrupted += 1;
-                assert!(uninterrupted < 600);
+                assert!(uninterrupted < 25 * 60, "stuck in {}", pet.state.name());
             } else {
                 uninterrupted = 0;
                 *visits.entry(pet.state.name()).or_insert(0) += 1;
             }
         }
-        for name in ["idle", "walk", "sit", "climb", "fall", "land"] {
+        assert!((1_800..12_000).contains(&moving), "{moving} moving frames");
+        for name in ["idle", "walk", "sit", "lie", "think"] {
             assert!(visits.contains_key(name), "{name}: {visits:?}");
+        }
+    }
+
+    #[test]
+    fn reclining_requires_a_clip_and_ground_clearance() {
+        let window = Window {
+            id: 1,
+            rect: Rect::from_origin_size(Point::new(450.0, 400.0), Point::new(450.0, 500.0)),
+        };
+        let world = World::new(SCREEN, &[window]);
+        let mut pet = naiwa(&world);
+        let ground = world.at(GROUND, pet.feet).unwrap();
+        let top = world
+            .at(top_of(window), Point::new(pet.feet.x, window.rect.top))
+            .unwrap();
+        let seed = (0..100)
+            .find(|seed| {
+                let mut candidate = pet;
+                candidate.random = *seed;
+                candidate.unit_random() >= 0.91
+            })
+            .unwrap();
+
+        for (surface, x, can_lie, expected) in [
+            (ground, pet.feet.x, true, "lie"),
+            (ground, ground.start, true, "sit"),
+            (top, pet.feet.x, true, "sit"),
+            (ground, pet.feet.x, false, "sit"),
+        ] {
+            pet.feet = surface.point(x);
+            pet.attach(surface);
+            pet.random = seed;
+            pet.body.lie_seconds = can_lie.then_some(1.75);
+            choose_activity(&world, &mut pet, surface);
+            assert_eq!(pet.state.name(), expected);
         }
     }
 
@@ -1377,6 +1464,9 @@ mod tests {
                 wall: None,
             },
             State::Sit(1.0),
+            State::Lie(1.0),
+            State::Rise(1.0),
+            State::Think(1.0),
             State::Land(0.5),
         ];
         let airborne = [
@@ -1439,7 +1529,7 @@ mod tests {
                 if previous.state.name() == pet.state.name() {
                     uninterrupted += 1;
                     assert!(
-                        uninterrupted < 600,
+                        uninterrupted < 25 * 60,
                         "seed {seed} stuck in {}",
                         pet.state.name()
                     );

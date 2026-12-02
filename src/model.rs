@@ -12,6 +12,7 @@ use serde::Deserialize;
 use std::{collections::BTreeMap, error::Error, fs, io, path::Path};
 
 const STATES: [&str; 7] = ["idle", "walk", "climb", "fall", "land", "dangle", "sit"];
+const OPTIONAL_STATES: [&str; 3] = ["climb-top", "lie", "think"];
 
 type LoadResult<T> = Result<T, Box<dyn Error>>;
 
@@ -67,8 +68,7 @@ pub struct Pet {
     pub walk_yaw: f32,
     pub matcap_fill: f32,
     pub shadow_half_width: f32,
-    actions: Option<[usize; STATES.len()]>,
-    climb_top_action: Option<usize>,
+    actions: Option<Vec<(&'static str, usize)>>,
     capsules: Vec<Capsule>,
 }
 
@@ -231,7 +231,6 @@ impl Asset {
                 .position(|node| node.name() == Some(name))
                 .ok_or_else(|| format!("pet.toml references missing joint {name}"))
         };
-        let mut climb_top_action = None;
         let mut climb_top = None;
         let (origin, height_points, speeds, grip, capsules, actions) = if let Some(config) = config
         {
@@ -261,26 +260,26 @@ impl Asset {
                         .find(|node| node.name() == Some(root.as_str()))
                         .and_then(|node| remap[node.index()])
                         .ok_or("pet.toml climb-top-root is missing from the scene")?;
-                    climb_top_action = Some(clip);
                     climb_top = Some(take_climb_top(&mut clips[clip], &nodes, node)?);
                 }
                 (None, None) => {}
                 _ => return Err("climb-top requires both an animation and a root node".into()),
             }
-            if config.animations.len() != STATES.len() + usize::from(climb_top.is_some())
-                || config.hit_capsules.is_empty()
-            {
-                return Err(
-                    "pet.toml needs seven state mappings, optional climb-top, and at least one hit capsule".into(),
-                );
-            }
-            let mut actions = [0; STATES.len()];
-            for (slot, state) in actions.iter_mut().zip(STATES) {
-                *slot = config
+            let mut actions = Vec::with_capacity(config.animations.len());
+            for state in STATES.into_iter().chain(
+                OPTIONAL_STATES
+                    .into_iter()
+                    .filter(|state| config.animations.contains_key(*state)),
+            ) {
+                let clip = config
                     .animations
                     .get(state)
                     .and_then(|name| clips.iter().position(|clip| clip.name == *name))
                     .ok_or_else(|| format!("pet.toml has no GLB clip for state {state}"))?;
+                actions.push((state, clip));
+            }
+            if config.animations.len() != actions.len() || config.hit_capsules.is_empty() {
+                return Err("pet.toml has an unknown animation state or no hit capsules".into());
             }
             let mut capsules = Vec::with_capacity(config.hit_capsules.len());
             for capsule in config.hit_capsules {
@@ -329,17 +328,16 @@ impl Asset {
             joints,
             clips,
         };
-        let climb = match actions {
-            Some(actions) => STATES
-                .iter()
-                .position(|state| *state == "climb")
-                .map(|index| actions[index]),
-            None => rig.clips.iter().position(|clip| clip.name == "climb"),
-        };
+        let clip = |name| state_clip(actions.as_deref(), &rig.clips, name);
+        let climb = clip("climb");
         let (front, grip_top) = climb.map_or((0.0, height), |clip| {
             measure_climb(&rig, clip, &vertices, origin, &grip)
         });
         let points = |units: f32| f64::from(units * points_per_unit);
+        let lie_seconds = clip("lie")
+            .map(|index| f64::from(rig.clips[index].duration))
+            .filter(|seconds| *seconds > 0.0);
+        let can_think = clip("think").is_some();
         Ok(Self {
             pet: Pet {
                 rig,
@@ -353,12 +351,13 @@ impl Asset {
                     grip_reach: points(grip_top),
                     length: points(diameter.x),
                     climb_top,
+                    lie_seconds,
+                    can_think,
                 },
                 walk_yaw,
                 matcap_fill,
                 shadow_half_width,
                 actions,
-                climb_top_action,
                 capsules,
             },
             vertices,
@@ -367,39 +366,37 @@ impl Asset {
     }
 }
 
+fn state_clip(actions: Option<&[(&str, usize)]>, clips: &[Clip], name: &str) -> Option<usize> {
+    if let Some(actions) = actions {
+        actions
+            .iter()
+            .find(|(state, _)| *state == name)
+            .map(|(_, clip)| *clip)
+    } else {
+        clips.iter().position(|clip| clip.name == name)
+    }
+}
+
 impl Pet {
     pub fn action(&self, name: &str, repeat: bool) -> Action {
-        let clip = if name == "climb-top" && self.climb_top_action.is_some() {
-            self.climb_top_action
-        } else if let Some(actions) = self.actions {
-            STATES
-                .iter()
-                .position(|state| *state == name)
-                .map(|index| actions[index])
-        } else {
-            self.rig.clips.iter().position(|clip| clip.name == name)
-        };
         Action {
-            clip: clip.unwrap_or(0),
+            clip: state_clip(self.actions.as_deref(), &self.rig.clips, name).unwrap_or(0),
             repeat,
         }
     }
 
     pub fn demo_action(&self, step: usize) -> Action {
-        if let Some(actions) = self.actions {
-            let state = step % (STATES.len() + usize::from(self.climb_top_action.is_some()));
-            if state == STATES.len() {
-                return self.action("climb-top", false);
-            }
+        if let Some(actions) = &self.actions {
+            let (state, clip) = actions[step % actions.len()];
             Action {
-                clip: actions[state],
-                repeat: !matches!(STATES[state], "land" | "sit"),
+                clip,
+                repeat: !matches!(state, "land" | "sit" | "climb-top" | "lie" | "think"),
             }
         } else {
             let clip = step % self.rig.clips.len();
             Action {
                 clip,
-                repeat: self.rig.clips[clip].name != "land",
+                repeat: !matches!(self.rig.clips[clip].name.as_str(), "land" | "lie" | "think"),
             }
         }
     }
@@ -754,6 +751,7 @@ mod tests {
         assert_eq!(pet.matcap_fill, 0.0);
         assert_eq!(pet.rig.joints.len(), 3);
         assert_eq!(pet.rig.clips.len(), 7);
+        assert!(pet.body.lie_seconds.is_none() && !pet.body.can_think);
         for name in ["idle", "walk", "climb", "fall", "land", "dangle", "sit"] {
             let action = pet.action(name, name != "land");
             assert_eq!(pet.rig.clips[action.clip].name, name);
@@ -1016,13 +1014,14 @@ mod tests {
         let Asset { pet, indices, .. } = Asset::load(None).unwrap();
         assert!(indices.len() / 3 <= 12_000);
         assert!((4..=MAX_JOINTS).contains(&pet.rig.joints.len()));
-        assert_eq!(pet.rig.clips.len(), STATES.len() + 1);
+        assert_eq!(pet.rig.clips.len(), STATES.len() + OPTIONAL_STATES.len());
         assert_eq!(pet.origin, Vec3::ZERO);
         assert_ne!(pet.body.walk_speed, DEFAULT_WALK_SPEED);
         assert_ne!(pet.body.climb_speed, DEFAULT_CLIMB_SPEED);
         assert!(pet.matcap_fill > 0.0);
 
-        for (index, state) in STATES.into_iter().chain(["climb-top"]).enumerate() {
+        assert!(pet.body.lie_seconds.is_some() && pet.body.can_think);
+        for (index, state) in STATES.into_iter().chain(OPTIONAL_STATES).enumerate() {
             let action = pet.demo_action(index);
             assert_eq!(pet.rig.clips[action.clip].name, state);
             assert_eq!(pet.action(state, action.repeat).clip, action.clip);

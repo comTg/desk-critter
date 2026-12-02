@@ -19,6 +19,8 @@ fall = "fall"
 land = "land"
 dangle = "dangle"
 sit = "sit"
+lie = "lie"
+think = "think"
 
 [[hit-capsules]]
 joint = "hips"

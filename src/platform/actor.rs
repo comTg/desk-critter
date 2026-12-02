@@ -82,7 +82,7 @@ impl Actor {
 
     /// Advances behavior and animation to `elapsed` seconds. `cursor` is given
     /// while dragging or following. Returns whether the pose is now held, as
-    /// after a finished sit, so the frame on screen can stay.
+    /// after a rest animation finishes, so the frame on screen can stay.
     pub fn step(
         &mut self,
         now: Instant,
@@ -137,7 +137,10 @@ impl Actor {
             None
         };
         self.animator.select(&self.pet.rig, action, elapsed, held);
-        let phase = self.simulation.as_ref().and_then(Simulation::climb_phase);
+        let phase = self
+            .simulation
+            .as_ref()
+            .and_then(Simulation::animation_phase);
         if let Some((phase, rate)) = phase {
             self.animator.set_phase(phase, rate, elapsed);
         } else {
@@ -448,6 +451,42 @@ mod tests {
         assert!(!held && actor.still_pose_time.is_none());
         assert!(matches!(state(&actor), State::Idle(_)));
         assert_eq!(actor.frame_rate(120, held), 60);
+    }
+
+    #[test]
+    fn lying_down_holds_the_last_frame_then_reverses_to_get_up() {
+        let mut actor = actor(Mode::Desktop);
+        let sim = actor.simulation.as_mut().unwrap();
+        let duration = sim.critter.body.lie_seconds.unwrap();
+        sim.critter.state = State::Lie(duration + 1.0);
+        let initial_feet = sim.critter.feet;
+        let now = Instant::now();
+        let mut saw_hold = false;
+        let mut last_phase = f64::INFINITY;
+        for frame in 0..((2.0 * duration + 2.0) * 60.0) as u32 {
+            let elapsed = f64::from(frame) / 60.0;
+            let held = actor.step(now, elapsed, None, Activity::Free, 1.0);
+            actor.animator.sample(&actor.pet.rig, elapsed);
+            assert_eq!(feet(&actor), initial_feet);
+            if held {
+                saw_hold = true;
+                actor.still_pose_time = Some(elapsed);
+                assert_eq!(actor.frame_rate(60, held), 10);
+            }
+            if matches!(state(&actor), State::Rise(_)) {
+                let sim = actor.simulation.as_ref().unwrap();
+                let (phase, rate) = sim.animation_phase().unwrap();
+                assert!(saw_hold && !held && actor.still_pose_time.is_none());
+                assert_eq!(rate, -1.0);
+                assert!(phase <= duration && phase < last_phase);
+                last_phase = phase;
+            }
+            if matches!(state(&actor), State::Idle(_)) {
+                assert!(last_phase < 1.0 / 30.0);
+                return;
+            }
+        }
+        panic!("the pet did not finish getting up");
     }
 
     #[test]

@@ -4,8 +4,8 @@ use std::{error::Error, fs, io, path::Path};
 #[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Size {
-    Small,
     #[default]
+    Small,
     Medium,
     Large,
 }
@@ -46,7 +46,7 @@ impl Default for Settings {
         Self {
             paused: false,
             hidden: false,
-            size: Size::Medium,
+            size: Size::default(),
             activity: Activity::Free,
             current_screen_only: false,
             hide_fullscreen: true,
@@ -89,6 +89,12 @@ mod tests {
 
     #[test]
     fn settings_round_trip_and_supply_defaults_for_omitted_fields() {
+        assert_eq!(Settings::default().size, Size::Small);
+        assert_eq!(toml::from_str::<Settings>("").unwrap().size, Size::Small);
+        assert_eq!(
+            toml::from_str::<Settings>("size = 'medium'").unwrap().size,
+            Size::Medium
+        );
         let original = Settings {
             size: Size::Large,
             activity: Activity::Follow,

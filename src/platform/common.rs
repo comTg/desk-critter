@@ -253,8 +253,11 @@ impl Simulation {
         }
     }
 
-    pub fn climb_phase(&self) -> Option<(f64, f64)> {
+    pub fn animation_phase(&self) -> Option<(f64, f64)> {
         let pet = self.critter;
+        if let State::Rise(remaining) = pet.state {
+            return Some((remaining, -1.0));
+        }
         let top = pet.body.climb_top?;
         let size = self.world.size;
         let speed = pet.body.climb_speed * size;
@@ -290,9 +293,9 @@ impl Simulation {
         self.shadow
     }
 
-    /// A finished sit, with its shadow settled, keeps the same picture until something changes.
+    /// A finished rest animation can keep its last frame once the shadow is settled.
     pub fn holds_pose(&self, elapsed: f64, clip_seconds: f64) -> bool {
-        matches!(self.critter.state, State::Sit(_))
+        self.critter.state.holds_final_pose()
             && elapsed - self.state_since >= clip_seconds
             && self.shadow == self.critter.state.shadow()
     }
@@ -757,7 +760,7 @@ mod tests {
                 yaw += (sim.facing_yaw(&pet) - yaw).clamp(-10.0 / 60.0, 10.0 / 60.0);
                 let (name, repeat) = sim.critter.state.animation();
                 animator.select(&pet.rig, pet.action(name, repeat), elapsed, None);
-                if let Some((phase, rate)) = sim.climb_phase() {
+                if let Some((phase, rate)) = sim.animation_phase() {
                     animator.set_phase(phase, rate, elapsed);
                 } else {
                     animator.set_rate(sim.playback_rate(size), elapsed);
