@@ -262,14 +262,14 @@ macOS 用轮询，宠物跟随窗口会滞后一两帧，拖窗口时能看出�
 ### M8 打包与瘦身
 
 - 资产编进二进制；看各依赖的体积占比，调优化级别。
-- macOS：脚本组 .app 出 dmg，先只出 arm64。Intel 另出一个包，不做通用二进制，那样体积翻倍。
+- macOS：脚本组装完整 `.app` 后做临时签名（ad hoc），严格校验通过后再打包；先只出 arm64。Intel 另出一个包，不做通用二进制，那样体积翻倍。
 - Windows：单个 exe，嵌入图标和 Per-Monitor V2 清单。
 - DX12 按本场景缩小资源分配。组合窗口使用 layered window 的点击穿透，并保留 DirectComposition 的预乘透明度。
 - 终测：安装包体积、冷启动后的内存、连续跑 1 小时后的内存（查泄漏）、CPU。
 
 通过标准：第一节的四项指标全部在目标内，或者在上限内并写明差在哪。
 
-签名、公证、发布要用你的开发者账号，也是你的决定，到这一步再问。不签名的话，macOS 会被 Gatekeeper 拦，Windows 会弹 SmartScreen 提示。
+临时签名覆盖应用的可执行文件和资源，不代表 macOS 信任其发行来源。Apple Developer ID 签名、公证和对外发布都需先确认。未公证的 macOS 包从浏览器下载后仍可能被 Gatekeeper 拦截；未正式签名的 Windows 包可能有 SmartScreen 提示。
 
 ### M9 macOS 流畅度修复
 
@@ -356,7 +356,7 @@ M10 只能让爬速和现有动作的行程大致对上。现有 climb 的手按
 ### GitHub Release 与应用更新
 
 - 手动启动 Release workflow 时构建两个平台并上传 Actions artifacts。推送与 `Cargo.toml` 版本一致的稳定版 `vX.Y.Z` 标签时，把两个平台的成品一起发布到 GitHub Release。
-- 保留 macOS ARM64 DMG 和 Windows x64 ZIP。workflow 一并发布更新清单、macOS `.app` ZIP 和 Windows 单独的 EXE。应用通过 Release 下载地址读取清单并检查 SHA-256。
+- 保留 macOS ARM64 DMG 和 Windows x64 ZIP。workflow 一并发布更新清单、macOS `.app` ZIP 和 Windows 单独的 EXE。DMG 和更新 ZIP 使用同一份已签名的 `.app`，脚本还会从更新 ZIP 解压应用并复验签名和启动版本。应用通过 Release 下载地址读取清单并检查 SHA-256。
 - 发行包启动后在后台检查稳定版本。没有待安装版本时，每 24 小时复查一次，托盘也可立即检查。下载完成后点击重启安装。macOS 需要将 `.app` 拷到可写的目录，Windows 需要先解压到可写的目录。应用沿用原安装路径和用户设置。
 - 通过标准包括双平台打包、稳定版筛选和摘要验证、失败时保留原安装，以及用旧版通过托盘更新后读取新版版本。
 

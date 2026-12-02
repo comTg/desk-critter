@@ -36,6 +36,9 @@ cat > "$app/Contents/Info.plist" <<PLIST
 </plist>
 PLIST
 plutil -lint "$app/Contents/Info.plist"
+# The linker signs only the executable; seal the completed application bundle.
+codesign --force --sign - "$app"
+codesign --verify --deep --strict --verbose=2 "$app"
 ln -s /Applications "$root/Applications"
 name="desk-critter-$version-macos-arm64.dmg"
 update="desk-critter-$version-macos-arm64-update.zip"
@@ -44,4 +47,13 @@ hdiutil verify "$dist/$name"
 ditto -c -k --keepParent "$app" "$root/$update"
 mv -f "$root/$update" "$dist/$update"
 unzip -tq "$dist/$update"
+mkdir "$root/check"
+ditto -x -k "$dist/$update" "$root/check"
+unpacked="$root/check/Desk Critter.app"
+codesign --verify --deep --strict --verbose=2 "$unpacked"
+actual_version=$("$unpacked/Contents/MacOS/desk-critter" --version)
+if [[ "$actual_version" != "desk-critter $version" ]]; then
+    printf 'Expected desk-critter %s in the update ZIP, got %s\n' "$version" "$actual_version" >&2
+    exit 1
+fi
 (cd "$dist" && shasum -a 256 "$name" "$update" > "$name.sha256")

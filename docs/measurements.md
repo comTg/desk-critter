@@ -536,3 +536,9 @@ GitHub 托管运行、Windows MSVC 成品和通过正式 Release 下载升级待
 2026-12-01，Apple M2 Mac mini（arm64），macOS 15.7.3（24G419），Blender 4.5.2。以原坐卧动作的 `.blend` 为源替换 `lie`，按 `tools/build-naiwa.py` 的设置导出未压缩 GLB。`git show 5bedaf8:assets/pets/naiwa/model.glb | wc -c` 为 505,228 字节，`wc -c assets/pets/naiwa/model.glb` 为 505,912 字节。对比 GLB 访问器数据，网格和其余九段动画不变。glTF Validator 2.0.0-dev.3.10 返回 0 错误、0 警告。
 
 Blender 回读后以每关键帧间隔四等分采样，共 169 个姿势，网格最低点始终位于地板上方 0.0036～0.0056 Blender 单位。macOS 通过 `cargo fmt --check`、`cargo clippy --locked --all-targets -- -D warnings`、`cargo test --locked`（61 项）和 `cargo build --locked --release`。趴下和起身的观感待用户确认。
+
+## macOS 整包临时签名
+
+2026-12-02，Apple M2 Mac mini（arm64），macOS 15.7.3（24G419）。用 `bash tools/package-macos.sh` 构建本地 `0.1.2` 候选包（`aarch64-apple-darwin`，`--locked --release`，最低部署版本 12.0）。`wc -c` 实测 DMG 2,766,894 字节、更新 ZIP 2,279,896 字节。两个产物均通过 `shasum -a 256 -c`。
+
+用 `hdiutil attach -readonly` 挂载 DMG，并用 `ditto -x -k` 解出更新 ZIP。两份应用均通过 `codesign --verify --deep --strict`，运行包内可执行文件的 `--version` 均返回 `desk-critter 0.1.2`。这次验证的是本地候选包，不代表带浏览器下载隔离标记的应用会通过 Gatekeeper。
