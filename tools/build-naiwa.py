@@ -570,11 +570,13 @@ def climb_contact(phase):
 def configure_pose(rig, action, phase):
     crossing_top = action == "climb-top"
     climbing = action in {"climb", "climb-top"}
-    stride_phase = 0.0 if crossing_top or action == "think" else phase
+    prone = action == "lie"
+    stride_phase = 0.0 if crossing_top or prone or action == "think" else phase
     stand = smooth(.30, .93, phase) if crossing_top else 0.0
-    recline = smooth(.24, 1, phase) if action == "lie" else 0.0
-    sitting = action in {"sit", "lie"}
-    lower = smooth(0, .45 if action == "lie" else 1, phase) * (1 - .72 * recline)
+    brace = smooth(.02, .67, phase) if prone else 0.0
+    lean = smooth(.18, .96, phase) if prone else 0.0
+    settle = smooth(.42, .97, phase) if prone else 0.0
+    lower = smooth(0, 1, phase) if action == "sit" else 0.0
     t = math.tau * stride_phase
     wave = math.sin(t)
     inhale = 0.5 - 0.5 * math.cos(t)
@@ -582,13 +584,18 @@ def configure_pose(rig, action, phase):
     hips_angles = (0., 0., 0.)
     chest_angles = (0.0, 0.014 * wave, 0.016 * wave)
     head_angles = (0.006 * inhale, -0.025 * wave, -0.021 * wave)
-    if action in {"idle", "think"}:
+    if action in {"idle", "think"} or prone:
         look = smooth(.12, 1, phase) if action == "think" else 0.0
         root = Vector((.013 + .006 * wave, .008, -.019))
         hips_angles = (.012, -.016, .014)
         chest_angles = (-.021 * inhale - .07 * look, .009 * wave, -.015)
         head_angles = (-.018 + .024 * inhale - .24 * look,
                        .011 * wave - .19 * look, .047 * wave + .28 * look)
+        if prone:
+            root *= 1 - brace
+            hips_angles = mix(hips_angles, (0, 0, 0), brace)
+            chest_angles = mix(chest_angles, (.04, 0, 0), brace)
+            head_angles = mix(head_angles, (-.37, 0, 0), lean)
     elif action == "walk":
         passing = .5 - .5 * math.cos(2 * t - .45)
         root = Vector((.037 * wave, -.004, -.066 + .026 * passing))
@@ -616,11 +623,11 @@ def configure_pose(rig, action, phase):
         hips_angles = (-.07, .105 * wave, .07 * wave)
         chest_angles = (.055, .095 * wave, -.04 * wave)
         head_angles = (.12, -.03 * wave, -.04 * wave)
-    elif sitting:
+    elif action == "sit":
         root = Vector((0, .073 * lower, -.308 * lower))
         hips_angles = (-.15 * lower, 0, 0)
         chest_angles = (.17 * lower, 0, 0)
-        head_angles = (.055 * lower + .06 * recline, -.05 * lower, .06 * recline)
+        head_angles = (.055 * lower, -.05 * lower, 0)
 
     rest = {bone.name: bone.matrix_local for bone in rig.data.bones}
     posed = {"root_motion": rest["root_motion"]}
@@ -632,6 +639,15 @@ def configure_pose(rig, action, phase):
         pivot = bone.head_local
         rotation = Euler(angles).to_matrix().to_4x4()
         posed[name] = inherited @ Matrix.Translation(pivot) @ rotation @ Matrix.Translation(-pivot) @ rest[name]
+
+    if prone:
+        # Pitch the torso first, so the limb targets can stay in floor space.
+        crouch = smooth(0, .36, phase) * (1 - settle)
+        pivot = Vector((0, 0, .59))
+        shift = Vector((0, .46 * lean, -.20 * crouch))
+        tilt = Matrix.Rotation(1.54 * lean, 4, "X")
+        displacement = Matrix.Translation(pivot + shift) @ tilt @ Matrix.Translation(-pivot)
+        posed = {name: displacement @ matrix for name, matrix in posed.items()}
 
     def point(bone, rest_point):
         return (posed[bone] @ rest[bone].inverted()) @ rest_point
@@ -661,14 +677,23 @@ def configure_pose(rig, action, phase):
         step = math.sin(math.tau * stride)
         foot = ankle.copy()
         foot_pitch = 0.0
+        leg_pole = side((.12, -1, 0), sign)
         reach = point("spine", side((.304, -.558, 1.168), sign))
         fingers = side((-.69, -.41, -.38), sign)
         arm_pole = side((1, 0.09, -0.35), sign)
-        if hands_on_belly:
+        if hands_on_belly or prone:
             reach = side((.374, -.527 + .003 * sign, 1.127 + .015 * sign), sign)
             fingers = side((-.95, -.46, -.285 + .025 * sign), sign)
             arm_pole = side((.62, .38, -1.), sign)
-        if action in {"idle", "think"}:
+        if prone:
+            foot.y += sign * .033
+            foot = foot.lerp(side((.37, .60, .16), sign), settle)
+            foot_pitch = 2.48 * settle
+            leg_pole = leg_pole.lerp(side((.50, -.16, -1), sign), settle)
+            reach = (chest @ reach).lerp(side((.43, -.63, .075), sign), brace)
+            fingers = (chest.to_3x3() @ fingers).lerp(side((.17, -1, -.08), sign), brace)
+            arm_pole = (chest.to_3x3() @ arm_pole).lerp(side((1, .12, -.45), sign), brace)
+        elif action in {"idle", "think"}:
             foot.y += sign * .033
         elif action == "walk":
             # The stance foot cancels desktop travel after projection. A cycloid
@@ -716,7 +741,7 @@ def configure_pose(rig, action, phase):
             fingers = side((.14, -.18, -1), sign)
             foot = point("hips", ankle) + side((.023, -.072 + .104 * step, .018 + .04 * step), sign)
             foot_pitch = -.26 + .13 * step
-        elif sitting:
+        elif action == "sit":
             foot.y -= .271 * lower
             foot.x += sign * .076 * lower
             foot.z += .021 * lower
@@ -725,7 +750,7 @@ def configure_pose(rig, action, phase):
 
         start = point("hips", hip)
         joint, end = solve_joint(start, foot, (knee - hip).length,
-                                 (ankle - knee).length, Vector((sign * .12, -1, 0)))
+                                 (ankle - knee).length, leg_pole)
         aim(f"thigh.{lr}", start, joint)
         aim(f"shin.{lr}", joint, end)
         name = f"foot.{lr}"
@@ -745,16 +770,19 @@ def configure_pose(rig, action, phase):
         aim(f"upper_arm.{lr}", start, joint)
         aim(f"forearm.{lr}", joint, end)
         hand = f"hand.{lr}"
-        if hands_on_belly:
-            # Lay the palm against the flank with the thumb above the other pads.
+        if hands_on_belly or prone:
+            # Lay the palm against the flank, or turn it toward the floor to brace.
             bone = rig.data.bones[hand]
             bind = palm_frame(bone.tail_local - bone.head_local, side((1, .10, 0), sign))
             spread = side((.12, -.40, -1), sign)
+            if prone:
+                spread = (chest.to_3x3() @ spread).lerp(side((1, .10, 0), sign), brace)
             wrist_rotation = palm_frame(fingers, spread) @ bind.transposed()
             posed[hand] = wrist_rotation.to_4x4() @ rest[hand]
             posed[hand].translation = end
-            for segment in (collar_name, f"upper_arm.{lr}", f"forearm.{lr}", hand):
-                posed[segment] = chest @ posed[segment]
+            if hands_on_belly:
+                for segment in (collar_name, f"upper_arm.{lr}", f"forearm.{lr}", hand):
+                    posed[segment] = chest @ posed[segment]
         else:
             aim(hand, end, end + fingers, sign * (.12 if climbing else -.09))
             if crossing_top:
@@ -772,11 +800,6 @@ def configure_pose(rig, action, phase):
         forward = 2.45 * smooth(.51, .97, phase)
         lift = 1.98 * smooth(0, .60, phase)
         displacement = Matrix.Translation((0, -forward, lift))
-        posed = {name: displacement @ matrix for name, matrix in posed.items()}
-    elif action == "lie":
-        pivot = Vector((0, 0, 1.04))
-        tilt = Matrix.Rotation(-math.pi / 2 * recline, 4, "X")
-        displacement = Matrix.Translation(pivot) @ tilt @ Matrix.Translation(-pivot)
         posed = {name: displacement @ matrix for name, matrix in posed.items()}
 
     for name, matrix in posed.items():
@@ -801,7 +824,7 @@ def animate(rig, body):
             phase = 0 if loop and frame == frames else frame / frames
             configure_pose(rig, name, phase)
             if name == "lie":
-                # Anchor the soles, then the back, to the same floor as the standing pose.
+                # Keep the lowest contact on the standing floor throughout the descent.
                 bpy.context.view_layer.update()
                 mesh = body.evaluated_get(bpy.context.evaluated_depsgraph_get()).data
                 lowest = min(vertex.co.z for vertex in mesh.vertices)

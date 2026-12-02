@@ -530,3 +530,9 @@ macOS 本机构建和单测通过。首次运行时会话锁屏，170 秒内提�
 本机 macOS 与 191 的 Windows 10 使用本地 `0.1.1` 候选包完成安装替换，原路径回读到新版本。macOS 测试与 Windows 实机验证覆盖新进程创建失败时恢复 `0.1.0`。本机通过格式检查、两个平台的 Clippy 检查、58 个单测和 `actionlint`。公开仓库的最新更新清单地址当前返回 404，应用将其处理为无可用更新。
 
 GitHub 托管运行、Windows MSVC 成品和通过正式 Release 下载升级待首次发行时验证。
+
+## 奶娃趴下动作
+
+2026-12-01，Apple M2 Mac mini（arm64），macOS 15.7.3（24G419），Blender 4.5.2。以原坐卧动作的 `.blend` 为源替换 `lie`，按 `tools/build-naiwa.py` 的设置导出未压缩 GLB。`git show 5bedaf8:assets/pets/naiwa/model.glb | wc -c` 为 505,228 字节，`wc -c assets/pets/naiwa/model.glb` 为 505,912 字节。对比 GLB 访问器数据，网格和其余九段动画不变。glTF Validator 2.0.0-dev.3.10 返回 0 错误、0 警告。
+
+Blender 回读后以每关键帧间隔四等分采样，共 169 个姿势，网格最低点始终位于地板上方 0.0036～0.0056 Blender 单位。macOS 通过 `cargo fmt --check`、`cargo clippy --locked --all-targets -- -D warnings`、`cargo test --locked`（61 项）和 `cargo build --locked --release`。趴下和起身的观感待用户确认。

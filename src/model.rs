@@ -1008,6 +1008,27 @@ mod tests {
     }
 
     #[test]
+    fn naiwa_lies_belly_down_without_sinking_through_the_floor() {
+        let Asset { pet, vertices, .. } = Asset::load(None).unwrap();
+        let [spine] = naiwa_joints(["spine"]);
+        let lie = pet.action("lie", false);
+        let clip = &pet.rig.clips[lie.clip];
+        let mut animator = Animator::new(&pet.rig, lie);
+        for time in sample_times(clip, 4) {
+            let palette = animator.sample(&pet.rig, f64::from(time));
+            let floor = vertices
+                .iter()
+                .map(|vertex| skinned(palette, vertex).y - pet.origin.y)
+                .fold(f32::INFINITY, f32::min)
+                * pet.points_per_unit;
+            assert!(floor.abs() < 1.0, "floor contact at {time}s: {floor}pt");
+        }
+        let palette = animator.sample(&pet.rig, f64::from(clip.duration));
+        let belly = palette[spine].transform_vector3(Vec3::Z).normalize();
+        assert!(belly.y < -0.97, "the belly should face the floor: {belly}");
+    }
+
+    #[test]
     fn bundled_naiwa_meets_asset_budget_and_plays_all_state_mappings() {
         let bytes = include_bytes!("../assets/pets/naiwa/model.glb");
         assert!(bytes.len() <= 1_500_000);
