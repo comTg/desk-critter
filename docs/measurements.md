@@ -11,8 +11,8 @@
 | `184666a` | `34a441b` | M5 桌面行为与 M6 窗口感知 |
 | `446ceb7` | `ea575a4` | M5、M6 解锁后复核 |
 | `20fe802` | `955979c` | M7 生命周期与 M8 打包 |
-| `1e567e4` | `953f569` | M3 奶娃模型 |
-| `78e3acc` | `31cfbfb` | 奶娃站姿与行走调整 |
+| `1e567e4` | `953f569` | M3 奶蛙模型 |
+| `78e3acc` | `31cfbfb` | 奶蛙站姿与行走调整 |
 | `d5262da` | `b96cb43` | M9 macOS 流畅度修复 |
 | `6b697b6` | `bebf432` | M10 攀爬 |
 | `7cff422` | `8572872` | M10.5 共用帧逻辑 |
@@ -85,7 +85,7 @@ cargo build --release
 - 用 `--mode still` 启动，在宠物轮廓外点击下方应用，再按住蛋形拖动，观察落点和前台焦点。
 - 播放三档原始录屏，或以对应 `--mode` 启动，观察直道和转弯时的轮廓稳定性。
 
-## M3 奶娃模型
+## M3 奶蛙模型
 
 ### 扶肚站姿与行走
 
@@ -99,7 +99,7 @@ cargo build --release
 
 ### 初版与历史测量
 
-2026-11-25 在 191 的 Blender 4.5.2 LTS 中，按已有正、侧、背三视图重建奶娃。先融合高密度身体和四肢表面，再简化网格并细化腹部色带边。眼球保留独立几何，连同嘴线和身体合入一个蒙皮网格。模型用顶点色，17 根关节的权重已归一化，每个顶点最多 4 个影响。
+2026-11-25 在 191 的 Blender 4.5.2 LTS 中，按已有正、侧、背三视图重建奶蛙。先融合高密度身体和四肢表面，再简化网格并细化腹部色带边。眼球保留独立几何，连同嘴线和身体合入一个蒙皮网格。模型用顶点色，17 根关节的权重已归一化，每个顶点最多 4 个影响。
 
 | 项目 | 实测 | 方案上限 |
 | --- | ---: | ---: |
@@ -112,11 +112,11 @@ cargo build --release
 
 针对抬臂时的腋下折痕，按蒙皮表面的距离混合躯干和手臂权重，加入两根锁骨过渡关节，并调整攀爬和下落的抬臂姿势。在相同模型坐标范围和帧率下比较，攀爬时腋下区域最大的网格边拉长量由 0.2023 降至 0.1068 模型单位，下降 47.2%。待机和行走分别下降 36.2% 和 38.9%。[修正前后同阶段姿势](evidence/m3/shoulder-comparison.png) · [腋下测量范围与逐动作对照](evidence/m3/shoulder-comparison.json)
 
-macOS 和 Windows 默认内嵌 `assets/pets/naiwa/model.glb` 和同目录的 `pet.toml`。当前中号身高 140 逻辑点，走速 42 逻辑点/秒。脚底原点和按关节绑定的点击胶囊体使用 glTF 模型坐标。材质底色系数设为白色，奶娃用 `matcap-fill = 0.32` 抬高暗部再转换为 sRGB。`--model PATH.glb` 仍可预览独立 GLB，若同目录有 `pet.toml` 则应用其配置。
+macOS 和 Windows 默认内嵌 `assets/pets/naiwa/model.glb` 和同目录的 `pet.toml`。当前中号身高 140 逻辑点，走速 42 逻辑点/秒。脚底原点和按关节绑定的点击胶囊体使用 glTF 模型坐标。材质底色系数设为白色，奶蛙用 `matcap-fill = 0.32` 抬高暗部再转换为 sRGB。`--model PATH.glb` 仍可预览独立 GLB，若同目录有 `pet.toml` 则应用其配置。
 
 用相同视角和位置截取 macOS 深、浅背景。修正后颈部取样区的 8 位亮度由 131.6 升至 159.2，腹部由 140.4 升至 178.0，两个背景的读数一致。[桌面亮度前后对照](evidence/m3/desktop-lighting.png) · [像素采样范围与读数](evidence/m3/desktop-lighting.json)
 
-用两个 release 二进制在可见桌面播放内嵌奶娃的七段动作。Apple M2、macOS 15.7.3 提交 1,093 帧，合成录屏覆盖 842 帧。191 的 Windows 10 22H2 和 GTX 1050 Ti 在交互会话提交 944 帧，每段动作各截取一个合成画面。macOS 默认启动验证了 42 逻辑点/秒的走速，旧占位 GLB 也可通过单文件入口预览。macOS release 为 4,352,656 字节，相对 M8 增加 464,416 字节。Windows release 为 5,181,952 字节，相对 M8 增加 471,552 字节。两端通过构建和 Clippy，macOS 另通过格式检查和 21 项单测。[macOS 合成录屏](evidence/m3/macos-demo.mp4) · [Windows 合成截图](evidence/m3/windows-poses.png) · [运行日志与哈希](evidence/m3/runtime.log)
+用两个 release 二进制在可见桌面播放内嵌奶蛙的七段动作。Apple M2、macOS 15.7.3 提交 1,093 帧，合成录屏覆盖 842 帧。191 的 Windows 10 22H2 和 GTX 1050 Ti 在交互会话提交 944 帧，每段动作各截取一个合成画面。macOS 默认启动验证了 42 逻辑点/秒的走速，旧占位 GLB 也可通过单文件入口预览。macOS release 为 4,352,656 字节，相对 M8 增加 464,416 字节。Windows release 为 5,181,952 字节，相对 M8 增加 471,552 字节。两端通过构建和 Clippy，macOS 另通过格式检查和 21 项单测。[macOS 合成录屏](evidence/m3/macos-demo.mp4) · [Windows 合成截图](evidence/m3/windows-poses.png) · [运行日志与哈希](evidence/m3/runtime.log)
 
 ```sh
 cargo test --locked --offline
@@ -130,7 +130,7 @@ shasum -a 256 -c docs/evidence/m3/assets.sha256
 
 ## M4 骨骼动画渲染
 
-该轮按方案使用三节骨骼胶囊体。M2 的 Windows 实机验证顺延到 M6 后。该轮还生成了奶娃的三视图，供 M3 正式资产使用。[奶娃正、侧、背三视图](reference/naiwa-turnaround/README.md)
+该轮按方案使用三节骨骼胶囊体。M2 的 Windows 实机验证顺延到 M6 后。该轮还生成了奶蛙的三视图，供 M3 正式资产使用。[奶蛙正、侧、背三视图](reference/naiwa-turnaround/README.md)
 
 ```sh
 cargo build --release
@@ -228,7 +228,7 @@ M6 拖动原生窗口 A 的标题栏，窗口移动 51×18 点，宠物脚点移
 
 在 Apple M2 Mac mini（arm64）、macOS 15.7.3（24G419）、Rust 1.95.0 上通过 `cargo fmt --check`、`cargo clippy --locked --all-targets -- -D warnings`、`cargo test --locked` 和 `cargo build --release --locked`。17 项单测涵盖构造窗口遮挡、净空、窗口附着失效、窗侧攀爬和跨窗落点。相同 release 配置下，M5 为 3,735,568 字节，加入窗口跟踪及 Core Graphics/Core Foundation 直接绑定后为 3,736,752 字节，增加 1,184 字节。M6 二进制 SHA-256 为 `ceccfaa738ed3d97d64fd9cee6dcab6edb083d686d4a85a9c133b9f2bc67a67b`。
 
-M5、M6 使用占位模型，活动范围为主屏。按方案顺延 Windows M2 实机验证，奶娃正式模型仍处于独立的 M3 美术流程。
+M5、M6 使用占位模型，活动范围为主屏。按方案顺延 Windows M2 实机验证，奶蛙正式模型仍处于独立的 M3 美术流程。
 
 ## M7 托盘、设置与生命周期
 
@@ -386,7 +386,7 @@ release 二进制由 4,286,592 字节（改前加计数）变为 4,320,096 字�
 `cargo test --locked` 共 35 项。M10 新增的单测：
 
 - 攀爬时朝向是 ±90°，脸朝墙。屏幕两侧和窗口两侧四种墙都覆盖。
-- 用真实奶娃模型，按平台的转身限速（每秒 10 弧度）和 0.2 秒交叉淡化，从走向窗口左侧到攀爬，逐帧算渲染出的最靠前的点。小、中、大三档都没有一帧伸进窗口。转身和淡化结束后，到窗口边的距离不超过 1 点乘大小。
+- 用真实奶蛙模型，按平台的转身限速（每秒 10 弧度）和 0.2 秒交叉淡化，从走向窗口左侧到攀爬，逐帧算渲染出的最靠前的点。小、中、大三档都没有一帧伸进窗口。转身和淡化结束后，到窗口边的距离不超过 1 点乘大小。
 - 走过去起爬、跳上墙起爬和到顶小跳。这三段连续过程里，每帧位移不超过前后两帧状态的正常单帧位移。
 - 手够着顶边时结束攀爬。顶边可站时，小跳落在离边缘一个身位处。顶角被盖住，或顶边上方净空不够时，往外掉下。
 - 从窗口顶起跳，可以落到另一个窗口或地面，不会落回原窗口。
@@ -496,7 +496,7 @@ cargo clippy --locked --target aarch64-apple-darwin --all-targets -- -D warnings
 
 ## M11 攀爬动作重做
 
-用 191 的 Blender 4.5.2 生成奶娃 GLB。爬墙时对侧手脚交替支撑，支撑半周期的动作速度和 `climb-speed = 55.13` 点/秒匹配。翻越由 `climb-top` 的根轨迹带动，先抬高身体再向窗内跨，倒放后接倒放的 `climb` 下墙。在运行时以贴墙支撑和窗顶落点校准根运动的两端，姿态继续使用 0.2 秒交叉淡化。缺少 `climb-top` 映射的旧模型仍走 M10 的小跳路径。
+用 191 的 Blender 4.5.2 生成奶蛙 GLB。爬墙时对侧手脚交替支撑，支撑半周期的动作速度和 `climb-speed = 55.13` 点/秒匹配。翻越由 `climb-top` 的根轨迹带动，先抬高身体再向窗内跨，倒放后接倒放的 `climb` 下墙。在运行时以贴墙支撑和窗顶落点校准根运动的两端，姿态继续使用 0.2 秒交叉淡化。缺少 `climb-top` 映射的旧模型仍走 M10 的小跳路径。
 
 | 指标 | M10 基线 | M11 |
 | --- | ---: | ---: |
@@ -531,7 +531,7 @@ macOS 本机构建和单测通过。首次运行时会话锁屏，170 秒内提�
 
 GitHub 托管运行、Windows MSVC 成品和通过正式 Release 下载升级待首次发行时验证。
 
-## 奶娃趴下动作
+## 奶蛙趴下动作
 
 2026-12-01，Apple M2 Mac mini（arm64），macOS 15.7.3（24G419），Blender 4.5.2。以原坐卧动作的 `.blend` 为源替换 `lie`，按 `tools/build-naiwa.py` 的设置导出未压缩 GLB。`git show 5bedaf8:assets/pets/naiwa/model.glb | wc -c` 为 505,228 字节，`wc -c assets/pets/naiwa/model.glb` 为 505,912 字节。对比 GLB 访问器数据，网格和其余九段动画不变。glTF Validator 2.0.0-dev.3.10 返回 0 错误、0 警告。
 
@@ -545,13 +545,13 @@ Blender 回读后以每关键帧间隔四等分采样，共 169 个姿势，网�
 
 ## M11 补修：屏幕虚拟墙
 
-2026-12-02，用户确认 macOS 和 Windows 的窗口攀爬和拖放通过，但偶尔看到奶娃空中攀爬。新增回归测试在改前的空桌面得到 3 个表面（地面和两面虚拟墙），在改后得到 1 个（地面）。无窗口固定种子模拟 10 分钟只在地面活动；双侧真实窗墙的攀爬、翻越和下墙单测通过。用户已用修复版复验通过。
+2026-12-02，用户确认 macOS 和 Windows 的窗口攀爬和拖放通过，但偶尔看到奶蛙空中攀爬。新增回归测试在改前的空桌面得到 3 个表面（地面和两面虚拟墙），在改后得到 1 个（地面）。无窗口固定种子模拟 10 分钟只在地面活动；双侧真实窗墙的攀爬、翻越和下墙单测通过。用户已用修复版复验通过。
 
 Apple M2 Mac mini（Mac14,3），macOS 15.7.3（24G419），Rust 1.95.0。macOS arm64 用 `cargo build --release`，Windows GNU x64 用 `cargo zigbuild --locked --offline --release --target x86_64-pc-windows-gnu`，均以 0.1.2 本地基线和同样参数对照。用 `wc -c` 测未打包的可执行文件：Mac 改前后均 4,470,768 字节，Windows 改前后均 5,336,576 字节。本轮未测内存或 CPU。
 
 macOS Clippy 和 62 项单测通过，两个 Release 构建成功。当时的默认工具链缺少 `rustfmt`，`cargo fmt --check` 未能运行。
 
-## M12 奶娃的窗台玩法
+## M12 奶蛙的窗台玩法
 
 2026-12-02，Apple M2 Mac mini（Mac14,3），macOS 15.7.3（24G419），Rust 1.95.0。以 M11 去掉虚拟墙的构建为基线，同机用 `cargo build --release` 构建 macOS arm64、`cargo zigbuild --locked --offline --release --target x86_64-pc-windows-gnu` 构建 Windows GNU x64。用 `wc -c` 量未打包的可执行文件和 GLB：
 
@@ -559,7 +559,7 @@ macOS Clippy 和 62 项单测通过，两个 Release 构建成功。当时的默
 | --- | ---: | ---: | ---: |
 | macOS arm64 可执行文件 | 4,470,768 | 4,487,328 | 16,560 |
 | Windows GNU x64 EXE | 5,336,576 | 5,350,912 | 14,336 |
-| 奶娃 GLB | 505,912 | 517,284 | 11,372 |
+| 奶蛙 GLB | 505,912 | 517,284 | 11,372 |
 
 现有 Blender 4.5.2 LTS 的 `bpy` 环境用 [追加脚本](../tools/add-naiwa-poke.py) 生成 `poke`，没有重导网格或其余十段动作。Khronos glTF Validator 2.0.0-dev.3.10 为 0 错误、0 警告。Blender 以 97 个时刻回读 0.80 秒的片段，350 个鞋底顶点在片段内没有位移。运行时由其他姿势向 `poke` 淡化的观感留给人工确认。
 
@@ -584,3 +584,12 @@ macOS 可见桌面以默认小号和隔离配置逐组运行 `--mode still|200 -
 - 趴卧以距地面 0.01 模型单位作为接触阈值，双掌在约 0.83 秒达到，腹部在约 1.29 秒达到，中间有固定水平腕落点的一段。169 个采样姿势的网格最低点为 −0.00025 至 0.00582 模型单位，末帧腹部仍朝下。起身沿原路倒放。
 
 格式检查、macOS 和 Windows GNU 目标的 Clippy、70 项单测及两端 Release 构建通过。macOS 隔离配置 `--mode demo --duration 22` 中记录到两段动画均被选中，全程呈现 1,312 帧、2 次超过帧预算的间隔；这是诊断回放，不代替实际点击和休息观感验收。
+
+## v0.1.3 正式发行包
+
+2026-12-02，用 `gh release view v0.1.3 --repo comTg/desk-critter --json assets` 读取正式发行文件的 `size` 字段。产物由 GitHub Actions 的 `macos-15`（ARM64）和 `windows-2025`（x64 MSVC）运行器按发行脚本以 Release 配置构建。下表是下载包的大小，不是解包后的占用；MB 按十进制换算。
+
+| 产物 | 字节 | MB |
+| --- | ---: | ---: |
+| macOS ARM64 DMG | 2,759,846 | 2.76 |
+| Windows x64 ZIP | 2,533,777 | 2.53 |

@@ -20,12 +20,15 @@ Rust + winit + wgpu，单进程，原生透明窗口。不引入 WebView，不�
 | `docs/plan.md` | 方案与里程碑 |
 | `docs/measurements.md` | 各里程碑的实测记录，M0 起建 |
 | `docs/reference/` | 参考图 |
+| `docs/showcase/` | README 用的宣传封面、实机截图和短演示；验收原始素材不放这里 |
 | `src/` | 应用代码 |
 | `src/platform/` | 所有平台相关代码：`macos.rs`、`windows.rs`。其余模块不出现 `cfg(target_os)` |
 | `assets/pets/<名字>/` | 运行时资产，编进二进制：`model.glb`、`pet.toml` |
 | `art/` | 美术源文件（生成的原始模型、.blend）。体积大，不入库 |
 | `tools/` | 构建期脚本（资产检查、打包） |
 | `target/`、`dist/` | 构建产物，不入库 |
+
+`docs/showcase/` 用小写短横线命名，只保留 README 正在引用的轻量成品。宣传插画和实机画面分别标注，旧版录屏标注来源；草稿和抽帧留在临时目录。
 
 ## 验证命令
 
