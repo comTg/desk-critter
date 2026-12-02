@@ -7,6 +7,7 @@ use super::common::{
     apply_command, centered_origin, edge_margin, load_settings, pixels, screen_at, screen_clip,
 };
 use super::tray::{Command, Tray};
+use super::update::{self, Status, Updater};
 use crate::animation::MAX_JOINTS;
 use crate::model::Asset;
 use crate::motion::{Mode, Point};
@@ -37,16 +38,21 @@ use winit::{
     window::{Window, WindowId, WindowLevel},
 };
 
-#[derive(Clone, Copy)]
 enum Event {
     Menu(Command),
+    Update(Status),
     WindowsChanged,
     DisplaysChanged,
     Power(bool),
 }
 
 pub fn run() -> AppResult<()> {
-    let Some(options) = Options::parse()? else {
+    let mut args = std::env::args_os().skip(1).peekable();
+    if update::handle_arguments(&mut args)? {
+        return Ok(());
+    }
+    let args: Vec<_> = args.collect();
+    let Some(options) = Options::parse_from(args.iter().cloned())? else {
         println!("{USAGE}");
         return Ok(());
     };
@@ -64,10 +70,16 @@ pub fn run() -> AppResult<()> {
         proxy,
         overlay: None,
         tray: None,
+        updates: Updater::default(),
         error: None,
     };
     event_loop.run_app(&mut application)?;
-    application.error.map_or(Ok(()), Err)
+    if let Some(error) = application.error {
+        return Err(error);
+    }
+    drop(application.overlay);
+    drop(application.tray);
+    application.updates.finish(args)
 }
 
 struct App {
@@ -77,14 +89,19 @@ struct App {
     proxy: EventLoopProxy<Event>,
     overlay: Option<Overlay>,
     tray: Option<Tray>,
+    updates: Updater,
     error: Option<Box<dyn std::error::Error>>,
 }
 
 impl App {
-    fn initialize(&self, events: &ActiveEventLoop) -> AppResult<(Overlay, Tray)> {
+    fn initialize(&mut self, events: &ActiveEventLoop) -> AppResult<(Overlay, Tray)> {
         let overlay = Overlay::new(events, &self.options, self.settings, self.proxy.clone())?;
         let proxy = self.proxy.clone();
-        let tray = Tray::new(self.settings, move |command| {
+        self.updates = Updater::new(self.options.duration.is_none(), move |status| {
+            let _ = proxy.send_event(Event::Update(status));
+        });
+        let proxy = self.proxy.clone();
+        let tray = Tray::new(self.settings, self.updates.enabled(), move |command| {
             let _ = proxy.send_event(Event::Menu(command));
         })?;
         Ok((overlay, tray))
@@ -113,6 +130,18 @@ impl ApplicationHandler<Event> for App {
         };
         let now = Instant::now();
         match event {
+            Event::Update(status) => {
+                if let Some(tray) = &self.tray {
+                    self.updates.receive(status, tray);
+                }
+            }
+            Event::Menu(Command::Update) => {
+                if let Some(tray) = &self.tray
+                    && self.updates.click(tray)
+                {
+                    events.exit();
+                }
+            }
             Event::Menu(Command::Quit) => {
                 overlay.report("quit");
                 events.exit();

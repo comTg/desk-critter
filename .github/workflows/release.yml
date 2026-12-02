@@ -1,0 +1,94 @@
+name: Release
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+
+jobs:
+  package:
+    name: Package ${{ matrix.platform }}
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      matrix:
+        include:
+          - runner: macos-15
+            platform: macos-arm64
+            script: tools/package-macos.sh
+          - runner: windows-2025
+            platform: windows-x86_64
+            script: tools/package-windows.sh
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Check release version
+        shell: bash
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml)
+          if ! [[ "$version" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+            echo "Cargo.toml must specify a stable X.Y.Z version." >&2
+            exit 1
+          fi
+          if [[ "$GITHUB_EVENT_NAME" == push && "$GITHUB_REF_NAME" != "v$version" ]]; then
+            echo "Expected tag v$version, got $GITHUB_REF_NAME." >&2
+            exit 1
+          fi
+      - name: Build, test and package
+        shell: bash
+        env:
+          PACKAGE_SCRIPT: ${{ matrix.script }}
+          DIST_DIR: dist
+        run: |
+          rustup show active-toolchain
+          cargo test --locked
+          bash "$PACKAGE_SCRIPT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: ${{ matrix.platform }}
+          path: dist/desk-critter-*-${{ matrix.platform }}*
+          if-no-files-found: error
+          compression-level: 0
+
+  publish:
+    name: Publish GitHub Release
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: package
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Verify and publish both platforms
+        working-directory: dist
+        env:
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          version=${TAG#v}
+          macos="desk-critter-$version-macos-arm64.dmg"
+          windows="desk-critter-$version-windows-x86_64.zip"
+          macos_update="desk-critter-$version-macos-arm64-update.zip"
+          windows_update="desk-critter-$version-windows-x86_64-update.exe"
+          manifest=desk-critter-update.json
+          sha256sum --check "$macos.sha256" "$windows.sha256"
+          for asset in "$macos_update" "$windows_update"; do
+            digest=$(sha256sum "$asset")
+            size=$(wc -c < "$asset")
+            jq -n --arg name "$asset" --arg sha256 "${digest%% *}" --argjson size "$size" \
+              '{name: $name, sha256: $sha256, size: $size}'
+          done | jq -s --arg tag "$TAG" '{tag_name: $tag, assets: .}' > "$manifest"
+          gh release create "$TAG" --verify-tag --draft --title "$TAG" --generate-notes \
+            "$macos" "$macos.sha256" "$macos_update" \
+            "$windows" "$windows.sha256" "$windows_update" "$manifest"
+          gh release edit "$TAG" --draft=false --latest

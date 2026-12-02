@@ -7,6 +7,7 @@ use super::common::{
     apply_command, centered_origin, edge_margin, load_settings, pixels, screen_at, screen_clip,
 };
 use super::tray::{Command, Tray};
+use super::update::{Status, Updater};
 use crate::animation::MAX_JOINTS;
 use crate::model::Asset;
 use crate::motion::{HELD_RATE, Mode, Point};
@@ -70,11 +71,17 @@ pub fn run() -> AppResult<()> {
         settings,
         tray: None,
         proxy: event_loop.create_proxy(),
+        updates: Updater::default(),
         overlay: Rc::new(SharedOverlay::default()),
         error: None,
     };
     event_loop.run_app(&mut app)?;
-    app.error.map_or(Ok(()), Err)
+    if let Some(error) = app.error {
+        return Err(error);
+    }
+    drop(app.overlay);
+    drop(app.tray);
+    app.updates.finish(std::env::args_os().skip(1))
 }
 
 enum OverlayEvent {
@@ -82,6 +89,7 @@ enum OverlayEvent {
     Up(NSPoint),
     Context(NSPoint),
     Menu(Command),
+    Update(Status),
     Power(bool),
     Displays,
     SpaceChanged,
@@ -178,6 +186,7 @@ struct App {
     settings: Settings,
     tray: Option<Tray>,
     proxy: EventLoopProxy<OverlayEvent>,
+    updates: Updater,
     overlay: Rc<SharedOverlay>,
     error: Option<Box<dyn Error>>,
 }
@@ -192,7 +201,11 @@ impl ApplicationHandler<OverlayEvent> for App {
             let initialized =
                 Overlay::new(&self.options, view_state, self.settings).and_then(|overlay| {
                     let proxy = self.proxy.clone();
-                    let tray = Tray::new(self.settings, move |command| {
+                    self.updates = Updater::new(self.options.duration.is_none(), move |status| {
+                        let _ = proxy.send_event(OverlayEvent::Update(status));
+                    });
+                    let proxy = self.proxy.clone();
+                    let tray = Tray::new(self.settings, self.updates.enabled(), move |command| {
                         let _ = proxy.send_event(OverlayEvent::Menu(command));
                     })?;
                     Ok((overlay, tray))
@@ -211,6 +224,20 @@ impl ApplicationHandler<OverlayEvent> for App {
     }
 
     fn user_event(&mut self, event_loop: &ActiveEventLoop, event: OverlayEvent) {
+        if let OverlayEvent::Update(status) = event {
+            if let Some(tray) = &self.tray {
+                self.updates.receive(status, tray);
+            }
+            return;
+        }
+        if matches!(event, OverlayEvent::Menu(Command::Update)) {
+            if let Some(tray) = &self.tray
+                && self.updates.click(tray)
+            {
+                event_loop.exit();
+            }
+            return;
+        }
         if let OverlayEvent::RenderFailed(error) = event {
             self.error = Some(error.into());
             event_loop.exit();

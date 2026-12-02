@@ -14,7 +14,7 @@ use std::{
 };
 
 pub type AppResult<T> = Result<T, Box<dyn Error>>;
-pub const USAGE: &str = "Usage: desk-critter [--mode pet|desktop|60|200|800|idle|still|demo] [--seed INTEGER] [--trace] [--probe-windows] [--model PATH.glb] [--config PATH.toml] [--hide-after SECONDS] [--duration SECONDS]";
+pub const USAGE: &str = "Usage: desk-critter [--version] [--mode pet|desktop|60|200|800|idle|still|demo] [--seed INTEGER] [--trace] [--probe-windows] [--model PATH.glb] [--config PATH.toml] [--hide-after SECONDS] [--duration SECONDS]";
 pub const POINTER_PERIOD: Duration = Duration::from_nanos(1_000_000_000 / 30);
 pub const LIFECYCLE_PERIOD: Duration = Duration::from_millis(250);
 pub const PREVIEW_YAW: f32 = 0.25;
@@ -135,12 +135,13 @@ impl Default for Options {
 }
 
 impl Options {
+    #[cfg(target_os = "macos")]
     pub fn parse() -> AppResult<Option<Self>> {
         Self::parse_from(std::env::args_os().skip(1))
     }
 
     /// `None` means the caller asked for the usage text.
-    fn parse_from(args: impl IntoIterator<Item = OsString>) -> AppResult<Option<Self>> {
+    pub fn parse_from(args: impl IntoIterator<Item = OsString>) -> AppResult<Option<Self>> {
         let mut options = Self::default();
         let mut args = args.into_iter();
         while let Some(flag) = args.next() {

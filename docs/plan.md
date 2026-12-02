@@ -31,6 +31,7 @@
 | 平台接口 | `objc2-app-kit`、`objc2-core-graphics`、`windows-sys` | 窗口层级、窗口枚举、全屏检测 |
 | 配置 | `serde` + `toml` | M8 看体积占比再决定要不要换掉 |
 | 打包 | 自写脚本 | macOS 用脚本组 .app 再 `hdiutil` 出 dmg；Windows 直接发单个 exe。不需要安装器 |
+| 发行更新 | `ureq`、系统 TLS、`sha2` | 后台读取 GitHub Release 更新清单，通过系统证书验证 HTTPS，下载后校验文件摘要 |
 
 M0 采用当时的稳定版 winit 0.30.13 和 wgpu 30.0.2，锁进 `Cargo.lock`。wgpu 30 保留了 [DxgiFromVisual](https://docs.rs/wgpu/30.0.2/wgpu/enum.Dx12SwapchainKind.html)。
 
@@ -348,6 +349,15 @@ M10 只能让爬速和现有动作的行程大致对上。现有 climb 的手按
 - 在 Blender 回读 8 段动作，沿用 M3 的检查：没有明显穿模和网格撕裂，循环动作首尾一致；GLB 不超过 1.5 MB；glTF Validator 0 错误。
 - release 二进制体积前后各量一次。
 - 需要你确认：攀爬、翻上顶面、从顶边下墙的观感，macOS 和 191 的 Windows 各看一次。
+
+### GitHub Release 与应用更新
+
+- 手动启动 Release workflow 时构建两个平台并上传 Actions artifacts。推送与 `Cargo.toml` 版本一致的稳定版 `vX.Y.Z` 标签时，把两个平台的成品一起发布到 GitHub Release。
+- 保留 macOS ARM64 DMG 和 Windows x64 ZIP。workflow 一并发布更新清单、macOS `.app` ZIP 和 Windows 单独的 EXE。应用通过 Release 下载地址读取清单并检查 SHA-256。
+- 发行包启动后在后台检查稳定版本。没有待安装版本时，每 24 小时复查一次，托盘也可立即检查。下载完成后点击重启安装。macOS 需要将 `.app` 拷到可写的目录，Windows 需要先解压到可写的目录。应用沿用原安装路径和用户设置。
+- 通过标准包括双平台打包、稳定版筛选和摘要验证、失败时保留原安装，以及用旧版通过托盘更新后读取新版版本。
+
+构建和发布见 [发行操作](release.md)。
 
 ## 六、风险与备选
 

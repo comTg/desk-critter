@@ -15,6 +15,7 @@ pub enum Command {
     CurrentScreen,
     Fullscreen,
     Login,
+    Update,
     Quit,
 }
 
@@ -28,7 +29,7 @@ impl Command {
             Self::CurrentScreen => settings.current_screen_only = !settings.current_screen_only,
             Self::Fullscreen => settings.hide_fullscreen = !settings.hide_fullscreen,
             Self::Login => settings.start_at_login = !settings.start_at_login,
-            Self::Quit => {}
+            Self::Update | Self::Quit => {}
         }
     }
 }
@@ -36,12 +37,14 @@ impl Command {
 pub struct Tray {
     pub menu: Menu,
     checks: Vec<(Command, CheckMenuItem)>,
+    update_action: Option<MenuItem>,
     _icon: TrayIcon,
 }
 
 impl Tray {
     pub fn new(
         settings: Settings,
+        updates: bool,
         emit: impl Fn(Command) + Send + Sync + 'static,
     ) -> AppResult<Self> {
         let menu = Menu::new();
@@ -77,12 +80,25 @@ impl Tray {
             }
             checks.push((command, item));
         }
-        let quit = MenuItem::new("Quit Desk Critter", true, None);
-        menu.append_items(&[&PredefinedMenuItem::separator(), &quit])?;
         let mut commands: Vec<_> = checks
             .iter()
             .map(|(command, item)| (item.id().clone(), *command))
             .collect();
+        menu.append(&PredefinedMenuItem::separator())?;
+        let update_action = if updates {
+            let submenu = Submenu::new("Updates", true);
+            let version =
+                MenuItem::new(concat!("Version ", env!("CARGO_PKG_VERSION")), false, None);
+            let action = MenuItem::new("Check for updates…", true, None);
+            submenu.append_items(&[&version, &action])?;
+            menu.append(&submenu)?;
+            commands.push((action.id().clone(), Command::Update));
+            Some(action)
+        } else {
+            None
+        };
+        let quit = MenuItem::new("Quit Desk Critter", true, None);
+        menu.append(&quit)?;
         commands.push((quit.id().clone(), Command::Quit));
         MenuEvent::set_event_handler(Some(move |event: MenuEvent| {
             if let Some((_, command)) = commands.iter().find(|(id, _)| *id == event.id) {
@@ -102,10 +118,18 @@ impl Tray {
         let tray = Self {
             menu,
             checks,
+            update_action,
             _icon: tray,
         };
         tray.update(settings);
         Ok(tray)
+    }
+
+    pub fn update_action(&self, label: &str, enabled: bool) {
+        if let Some(action) = &self.update_action {
+            action.set_text(label);
+            action.set_enabled(enabled);
+        }
     }
 
     pub fn update(&self, settings: Settings) {
@@ -118,7 +142,7 @@ impl Tray {
                 Command::CurrentScreen => settings.current_screen_only,
                 Command::Fullscreen => settings.hide_fullscreen,
                 Command::Login => settings.start_at_login,
-                Command::Quit => false,
+                Command::Update | Command::Quit => false,
             });
         }
     }

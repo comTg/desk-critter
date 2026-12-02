@@ -1,6 +1,8 @@
 mod actor;
 mod common;
 mod tray;
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+mod update;
 
 pub use common::AppResult;
 

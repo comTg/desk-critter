@@ -4,10 +4,13 @@ cd "$(dirname "$0")/.."
 target=aarch64-apple-darwin
 export MACOSX_DEPLOYMENT_TARGET=12.0
 export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-target}"
+export DESK_CRITTER_RELEASE=1
 cargo build --locked --release --target "$target"
 version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml)
-mkdir -p dist
-root=$(mktemp -d "$PWD/dist/.macos.XXXXXX")
+dist=${DIST_DIR:-dist}
+mkdir -p "$dist"
+dist=$(cd "$dist" && pwd)
+root=$(mktemp -d "$dist/.macos.XXXXXX")
 trap 'rm -rf "$root"' EXIT
 app="$root/Desk Critter.app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
@@ -35,6 +38,10 @@ PLIST
 plutil -lint "$app/Contents/Info.plist"
 ln -s /Applications "$root/Applications"
 name="desk-critter-$version-macos-arm64.dmg"
-hdiutil create -ov -format UDZO -volname "Desk Critter" -srcfolder "$root" "dist/$name"
-hdiutil verify "dist/$name"
-(cd dist && shasum -a 256 "$name" > "$name.sha256")
+update="desk-critter-$version-macos-arm64-update.zip"
+hdiutil create -ov -format UDZO -volname "Desk Critter" -srcfolder "$root" "$dist/$name"
+hdiutil verify "$dist/$name"
+ditto -c -k --keepParent "$app" "$root/$update"
+mv -f "$root/$update" "$dist/$update"
+unzip -tq "$dist/$update"
+(cd "$dist" && shasum -a 256 "$name" "$update" > "$name.sha256")
