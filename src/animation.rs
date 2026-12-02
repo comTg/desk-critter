@@ -2,6 +2,7 @@ use glam::{Mat4, Quat, Vec3, Vec4};
 
 pub const MAX_JOINTS: usize = 40;
 pub const FADE: f64 = 0.2;
+const QUICK_FADE: f64 = 0.08;
 
 #[derive(Clone, Copy, Debug)]
 pub struct Transform {
@@ -162,6 +163,13 @@ impl Rig {
 pub struct Action {
     pub clip: usize,
     pub repeat: bool,
+    pub quick_entry: bool,
+}
+
+impl Action {
+    fn fade_in(self) -> f64 {
+        if self.quick_entry { QUICK_FADE } else { FADE }
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -226,16 +234,16 @@ impl Animator {
             }
             return;
         }
-        self.source = Some(
-            if held_at.is_some() || (self.source.is_some() && now - self.current.start < FADE) {
-                // Keep the visible pose when leaving a hold or interrupting a fade.
-                self.sample_pose(rig, held_at.unwrap_or(now));
-                self.from.copy_from_slice(&self.pose);
-                Source::Frozen
-            } else {
-                Source::Playing(self.current)
-            },
-        );
+        let interrupting =
+            self.source.is_some() && now - self.current.start < self.current.action.fade_in();
+        self.source = Some(if held_at.is_some() || interrupting {
+            // Keep the visible pose when leaving a hold or interrupting a fade.
+            self.sample_pose(rig, held_at.unwrap_or(now));
+            self.from.copy_from_slice(&self.pose);
+            Source::Frozen
+        } else {
+            Source::Playing(self.current)
+        });
         self.current = Playback::new(action, now);
     }
 
@@ -255,7 +263,8 @@ impl Animator {
 
     fn sample_pose(&mut self, rig: &Rig, now: f64) {
         self.current.sample(rig, now, &mut self.pose);
-        let progress = ((now - self.current.start) / FADE).clamp(0.0, 1.0) as f32;
+        let progress =
+            ((now - self.current.start) / self.current.action.fade_in()).clamp(0.0, 1.0) as f32;
         if progress >= 1.0 {
             self.source = None;
         }
@@ -406,7 +415,11 @@ mod tests {
             }],
             clips: vec![clip(0.0, 10.0), clip(20.0, 30.0), clip(40.0, 50.0)],
         };
-        let action = |clip, repeat| Action { clip, repeat };
+        let action = |clip, repeat| Action {
+            clip,
+            repeat,
+            quick_entry: false,
+        };
         let mut animator = Animator::new(&rig, action(0, true));
         animator.select(&rig, action(1, true), 0.3, None);
         let sample = |animator: &mut Animator, time| animator.sample(&rig, time)[0].w_axis.x;
@@ -421,5 +434,20 @@ mod tests {
         let frozen = sample(&mut animator, 2.8);
         animator.select(&rig, action(1, true), 3.0, Some(2.8));
         assert!((sample(&mut animator, 3.0) - frozen).abs() < 1e-5);
+
+        let quick = Action {
+            quick_entry: true,
+            ..action(2, false)
+        };
+        let from = sample(&mut animator, 3.4);
+        animator.select(&rig, quick, 3.4, None);
+        assert!((sample(&mut animator, 3.4) - from).abs() < 1e-5);
+        assert!((sample(&mut animator, 3.49) - 40.9).abs() < 1e-5);
+        assert!(!animator.is_fading());
+
+        // Entering an ordinary clip after a quick one uses the ordinary fade.
+        animator.select(&rig, action(0, true), 3.5, None);
+        assert!((sample(&mut animator, 3.6) - 21.5).abs() < 1e-5);
+        assert!(animator.is_fading());
     }
 }

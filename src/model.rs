@@ -12,7 +12,7 @@ use serde::Deserialize;
 use std::{collections::BTreeMap, error::Error, fs, io, path::Path};
 
 const STATES: [&str; 7] = ["idle", "walk", "climb", "fall", "land", "dangle", "sit"];
-const OPTIONAL_STATES: [&str; 3] = ["climb-top", "lie", "think"];
+const OPTIONAL_STATES: [&str; 4] = ["climb-top", "lie", "think", "poke"];
 
 type LoadResult<T> = Result<T, Box<dyn Error>>;
 
@@ -334,9 +334,13 @@ impl Asset {
             measure_climb(&rig, clip, &vertices, origin, &grip)
         });
         let points = |units: f32| f64::from(units * points_per_unit);
-        let lie_seconds = clip("lie")
-            .map(|index| f64::from(rig.clips[index].duration))
-            .filter(|seconds| *seconds > 0.0);
+        let duration = |name| {
+            clip(name)
+                .map(|index| f64::from(rig.clips[index].duration))
+                .filter(|seconds| seconds.is_finite() && *seconds > 0.0)
+        };
+        let lie_seconds = duration("lie");
+        let poke_seconds = duration("poke");
         let can_think = clip("think").is_some();
         Ok(Self {
             pet: Pet {
@@ -352,6 +356,7 @@ impl Asset {
                     length: points(diameter.x),
                     climb_top,
                     lie_seconds,
+                    poke_seconds,
                     can_think,
                 },
                 walk_yaw,
@@ -382,6 +387,7 @@ impl Pet {
         Action {
             clip: state_clip(self.actions.as_deref(), &self.rig.clips, name).unwrap_or(0),
             repeat,
+            quick_entry: name == "poke",
         }
     }
 
@@ -390,13 +396,19 @@ impl Pet {
             let (state, clip) = actions[step % actions.len()];
             Action {
                 clip,
-                repeat: !matches!(state, "land" | "sit" | "climb-top" | "lie" | "think"),
+                repeat: !matches!(
+                    state,
+                    "land" | "sit" | "climb-top" | "lie" | "think" | "poke"
+                ),
+                quick_entry: state == "poke",
             }
         } else {
             let clip = step % self.rig.clips.len();
+            let name = self.rig.clips[clip].name.as_str();
             Action {
                 clip,
-                repeat: !matches!(self.rig.clips[clip].name.as_str(), "land" | "lie" | "think"),
+                repeat: !matches!(name, "land" | "lie" | "think" | "poke"),
+                quick_entry: name == "poke",
             }
         }
     }
@@ -694,6 +706,7 @@ fn measure_climb(
         Action {
             clip,
             repeat: false,
+            quick_entry: false,
         },
     );
     let mut front = f32::MIN;
@@ -1045,7 +1058,8 @@ mod tests {
         for (index, state) in STATES.into_iter().chain(OPTIONAL_STATES).enumerate() {
             let action = pet.demo_action(index);
             assert_eq!(pet.rig.clips[action.clip].name, state);
-            assert_eq!(pet.action(state, action.repeat).clip, action.clip);
+            assert!(pet.action(state, action.repeat) == action);
+            assert_eq!(action.quick_entry, state == "poke");
             let duration = f64::from(pet.rig.clips[action.clip].duration);
             let mut animator = Animator::new(
                 &pet.rig,

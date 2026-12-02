@@ -121,17 +121,13 @@ impl World {
             right: screen.right - inset,
             bottom: screen.bottom,
         };
-        let mut surfaces = vec![
-            Surface {
-                id: GROUND,
-                origin: screen.origin(),
-                fixed: bounds.bottom,
-                start: bounds.left,
-                end: bounds.right,
-            },
-            screen_wall(screen, bounds, Edge::Left, bounds.left),
-            screen_wall(screen, bounds, Edge::Right, bounds.right),
-        ];
+        let mut surfaces = vec![Surface {
+            id: GROUND,
+            origin: screen.origin(),
+            fixed: bounds.bottom,
+            start: bounds.left,
+            end: bounds.right,
+        }];
         let mut spans = Vec::new();
         for (index, window) in windows.iter().enumerate() {
             let rect = window.rect;
@@ -172,16 +168,6 @@ impl World {
             .iter()
             .copied()
             .find(|surface| surface.id == id && surface.contains(point))
-    }
-}
-
-fn screen_wall(screen: Rect, bounds: Rect, edge: Edge, fixed: f64) -> Surface {
-    Surface {
-        id: SurfaceId { window: None, edge },
-        origin: screen.origin(),
-        fixed,
-        start: bounds.top,
-        end: bounds.bottom,
     }
 }
 
@@ -255,6 +241,19 @@ mod tests {
             })
             .map(|surface| (surface.start, surface.end))
             .collect()
+    }
+
+    #[test]
+    fn an_empty_desktop_has_no_climbable_sides() {
+        let screen = rect(-1000.0, 24.0, 0.0, 800.0);
+        for size in [0.75, 1.0, 1.25] {
+            let world = World::with_size(screen, &[], size, crate::motion::PET_HEIGHT);
+            assert_eq!(world.surfaces.len(), 1);
+            let ground = world.surfaces[0];
+            assert_eq!(ground.id, GROUND);
+            assert_eq!(ground.start, screen.left + SIDE_CLEARANCE * size);
+            assert_eq!(ground.end, screen.right - SIDE_CLEARANCE * size);
+        }
     }
 
     #[test]

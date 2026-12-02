@@ -3,12 +3,24 @@ use super::common::{
     render_center, screen_at, viewport_size,
 };
 use crate::animation::Animator;
-use crate::behavior::Input;
+use crate::behavior::{Input, State};
 use crate::model::Pet;
 use crate::motion::{Mode, Point, Track};
 use crate::settings::Activity;
 use crate::world::{GROUND, Rect, Window};
-use std::{collections::VecDeque, time::Instant};
+use std::{
+    collections::VecDeque,
+    time::{Duration, Instant},
+};
+
+const DRAG_DISTANCE: f64 = 5.0;
+const POKE_TIME: Duration = Duration::from_millis(250);
+
+#[derive(Clone, Copy)]
+struct Press {
+    at: Instant,
+    cursor: Point,
+}
 
 /// The pet as both platforms present it: behavior, pose and drag state, in the
 /// desktop units of the display it is on. Nothing here touches a window or the GPU.
@@ -17,6 +29,7 @@ pub struct Actor {
     pub animator: Animator,
     pub simulation: Option<Simulation>,
     pub drag: Option<Drag>,
+    press: Option<Press>,
     pub mode: Mode,
     pub track: Track,
     pub center: Point,
@@ -60,6 +73,7 @@ impl Actor {
             animator,
             simulation,
             drag: None,
+            press: None,
             mode,
             track,
             center,
@@ -91,6 +105,9 @@ impl Actor {
         activity: Activity,
         size: f64,
     ) -> bool {
+        if let Some(cursor) = cursor {
+            self.pointer_moved(cursor);
+        }
         let action = if let Some(sim) = &mut self.simulation {
             let input = if let (Some(drag), Some(cursor)) = (&mut self.drag, cursor) {
                 drag.sample(now, cursor);
@@ -157,7 +174,7 @@ impl Actor {
 
     /// The frame tier for the state `step` last produced.
     pub fn frame_rate(&self, refresh_hz: u32, held: bool) -> u32 {
-        let moving = self.drag.is_some()
+        let moving = self.pointer_held()
             || self.animator.is_fading()
             || self
                 .simulation
@@ -166,24 +183,41 @@ impl Actor {
         self.mode.frame_rate(refresh_hz, moving, held)
     }
 
-    /// Picks the pet up at `cursor`. The caller has already hit-tested it.
-    pub fn grab(&mut self, now: Instant, elapsed: f64, cursor: Point, activity: Activity) {
-        let mut drag = Drag {
-            offset: cursor - self.center,
-            samples: VecDeque::new(),
-        };
-        if let Some(sim) = &mut self.simulation {
-            drag.offset = cursor - sim.critter.feet;
-            drag.sample(now, cursor);
-            sim.advance(elapsed, Input::Hold(sim.critter.feet), activity, cursor);
-        } else {
-            self.mode = Mode::Still;
-        }
-        self.drag = Some(drag);
+    pub fn pointer_held(&self) -> bool {
+        self.press.is_some() || self.drag.is_some()
     }
 
-    /// Lets go at `cursor`, throwing a simulated pet with the pointer's recent
-    /// velocity. Returns whether a drag was in progress.
+    /// The caller has already hit-tested the press. Leave the pet in place until it is dragged.
+    pub fn pointer_down(&mut self, now: Instant, cursor: Point) -> bool {
+        if self.pointer_held() {
+            return false;
+        }
+        self.press = Some(Press { at: now, cursor });
+        true
+    }
+
+    pub fn pointer_moved(&mut self, cursor: Point) {
+        let Some(press) = self.press else {
+            return;
+        };
+        let delta = cursor - press.cursor;
+        if delta.x.hypot(delta.y) < DRAG_DISTANCE {
+            return;
+        }
+        let anchor = if let Some(sim) = &self.simulation {
+            sim.critter.feet
+        } else {
+            self.mode = Mode::Still;
+            self.center
+        };
+        self.drag = Some(Drag {
+            offset: press.cursor - anchor,
+            samples: VecDeque::from([(press.at, press.cursor)]),
+        });
+        self.press = None;
+    }
+
+    /// A brief press pokes the pet; a drag throws it with the pointer's recent velocity.
     pub fn release(
         &mut self,
         now: Instant,
@@ -191,6 +225,15 @@ impl Actor {
         cursor: Point,
         activity: Activity,
     ) -> bool {
+        self.pointer_moved(cursor);
+        if let Some(press) = self.press.take() {
+            if now - press.at <= POKE_TIME
+                && let Some(sim) = &mut self.simulation
+            {
+                sim.advance(elapsed, Input::Poke(cursor.x), activity, cursor);
+            }
+            return true;
+        }
         let Some(mut drag) = self.drag.take() else {
             return false;
         };
@@ -211,12 +254,15 @@ impl Actor {
         true
     }
 
-    /// Ends a drag without a throw, as when the overlay hides mid-drag.
-    pub fn cancel_drag(&mut self) {
-        if self.drag.take().is_some()
-            && let Some(sim) = &mut self.simulation
-        {
-            sim.critter.relocate(&sim.world, sim.critter.feet, false);
+    /// Cancels a press or drag without a poke or throw, as when the overlay hides.
+    pub fn cancel_pointer(&mut self) {
+        self.press = None;
+        let was_dragging = self.drag.take().is_some();
+        if let Some(sim) = &mut self.simulation {
+            sim.critter.cancel_look();
+            if was_dragging {
+                sim.critter.relocate(&sim.world, sim.critter.feet, false);
+            }
         }
     }
 
@@ -274,7 +320,11 @@ impl Actor {
         activity: Activity,
     ) -> Option<(usize, f64)> {
         let sim = self.simulation.as_ref()?;
-        if sim.critter.support() != Some(GROUND) || activity == Activity::Stay {
+        if self.pointer_held()
+            || sim.critter.support() != Some(GROUND)
+            || matches!(sim.critter.state, State::Poke(_) | State::Look(_))
+            || activity == Activity::Stay
+        {
             return None;
         }
         let direction = f64::from(sim.critter.facing);
@@ -305,9 +355,7 @@ impl Actor {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::behavior::State;
     use crate::model::Asset;
-    use std::time::Duration;
 
     const SCREEN: Rect = Rect {
         left: 0.0,
@@ -360,7 +408,7 @@ mod tests {
         assert_eq!(actor.frame_rate(60, true), 10);
 
         let grip = start + Point::new(4.0, -6.0);
-        actor.grab(now, 0.2, grip, Activity::Free);
+        assert!(actor.pointer_down(now, grip));
         let cursor = grip + Point::new(30.0, 12.0);
         assert!(!actor.step(now, 0.3, Some(cursor), Activity::Free, 1.0));
         assert_eq!(actor.center, start + Point::new(30.0, 12.0));
@@ -374,13 +422,91 @@ mod tests {
     }
 
     #[test]
+    fn a_short_press_pokes_once_without_moving_the_feet() {
+        let mut actor = actor(Mode::Desktop);
+        let now = Instant::now();
+        let start = feet(&actor);
+        let grip = start + Point::new(-12.0, -70.0);
+        assert!(actor.pointer_down(now, grip));
+        assert!(actor.drag.is_none() && actor.pointer_held());
+        assert!(actor.release(
+            now + Duration::from_millis(80),
+            0.08,
+            grip + Point::new(2.0, 0.0),
+            Activity::Stay,
+        ));
+        assert!(!actor.pointer_held());
+        assert!(matches!(state(&actor), State::Poke(_)));
+        assert_eq!(actor.simulation.as_ref().unwrap().critter.facing, -1.0);
+        for frame in 5..90 {
+            let t = f64::from(frame) / 60.0;
+            actor.step(now, t, None, Activity::Stay, 1.0);
+            actor.animator.sample(&actor.pet.rig, t);
+            assert_eq!(feet(&actor), start);
+            if frame == 11 {
+                // Six 60 Hz frames after selecting the clip, its recoil is no longer blended away.
+                assert!(matches!(state(&actor), State::Poke(_)));
+                assert!(!actor.animator.is_fading());
+            }
+        }
+        assert!(matches!(state(&actor), State::Sit(_)));
+    }
+
+    #[test]
+    fn long_and_cancelled_presses_do_not_poke() {
+        let mut actor = actor(Mode::Desktop);
+        let now = Instant::now();
+        let grip = feet(&actor);
+        assert!(actor.pointer_down(now, grip));
+        assert!(actor.release(now + POKE_TIME, 0.25, grip, Activity::Free));
+        assert!(matches!(state(&actor), State::Poke(_)));
+        actor.simulation.as_mut().unwrap().critter.state = State::Idle(5.0);
+
+        let next = now + Duration::from_secs(1);
+        assert!(actor.pointer_down(next, grip));
+        assert!(actor.release(
+            next + POKE_TIME + Duration::from_millis(1),
+            1.3,
+            grip,
+            Activity::Free
+        ));
+        assert!(matches!(state(&actor), State::Idle(_)));
+
+        assert!(actor.pointer_down(next, grip));
+        actor.cancel_pointer();
+        assert!(!actor.release(next, 1.4, grip, Activity::Free));
+        assert!(matches!(state(&actor), State::Idle(_)));
+    }
+
+    #[test]
+    fn movement_latches_the_drag_even_if_the_pointer_returns_to_the_press() {
+        let mut actor = actor(Mode::Desktop);
+        let now = Instant::now();
+        let grip = feet(&actor);
+        let moved = grip + Point::new(DRAG_DISTANCE, 0.0);
+        for release in [grip, moved] {
+            assert!(actor.pointer_down(now, grip));
+            if release == grip {
+                actor.pointer_moved(moved);
+            }
+            assert!(actor.release(
+                now + Duration::from_millis(50),
+                0.05,
+                release,
+                Activity::Free
+            ));
+            assert!(matches!(state(&actor), State::Fall(_)));
+        }
+    }
+
+    #[test]
     fn simulated_pet_follows_the_grip_then_is_thrown_and_lands() {
         let mut actor = actor(Mode::Desktop);
         let now = Instant::now();
         let ground = feet(&actor);
         let grip = ground + Point::new(0.0, -70.0);
-        actor.grab(now, 0.0, grip, Activity::Free);
-        assert!(matches!(state(&actor), State::Held));
+        assert!(actor.pointer_down(now, grip));
+        assert!(matches!(state(&actor), State::Idle(_)));
 
         let lifted = grip + Point::new(-40.0, -300.0);
         actor.step(
@@ -390,6 +516,7 @@ mod tests {
             Activity::Free,
             1.0,
         );
+        assert!(matches!(state(&actor), State::Held));
         assert_eq!(feet(&actor), ground + Point::new(-40.0, -300.0));
         assert_eq!(
             actor.center,
@@ -508,7 +635,15 @@ mod tests {
 
         // A pet dragged across keeps hanging at the grip instead of snapping to the ground.
         let now = Instant::now();
-        actor.grab(now, 0.0, feet(&actor), Activity::Free);
+        let grip = feet(&actor);
+        assert!(actor.pointer_down(now, grip));
+        actor.step(
+            now,
+            0.0,
+            Some(grip + Point::new(8.0, -10.0)),
+            Activity::Free,
+            1.0,
+        );
         let carried = Point::new(900.0, 500.0);
         actor.place(SCREEN, &[], 1.0, Some(carried), false);
         assert_eq!(feet(&actor), carried);

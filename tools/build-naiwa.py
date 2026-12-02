@@ -573,9 +573,12 @@ def configure_pose(rig, action, phase):
     prone = action == "lie"
     stride_phase = 0.0 if crossing_top or prone or action == "think" else phase
     stand = smooth(.30, .93, phase) if crossing_top else 0.0
-    brace = smooth(.02, .67, phase) if prone else 0.0
-    lean = smooth(.18, .96, phase) if prone else 0.0
-    settle = smooth(.42, .97, phase) if prone else 0.0
+    # Separate the loaded squat, hand plant, weight transfer, and release of
+    # the rear feet. Reversing the clip uses the same planted hands to push up.
+    crouch = smooth(0, .23, phase) if prone else 0.0
+    plant = smooth(.17, .50, phase) if prone else 0.0
+    transfer = smooth(.57, .81, phase) if prone else 0.0
+    release = smooth(.81, .98, phase) if prone else 0.0
     lower = smooth(0, 1, phase) if action == "sit" else 0.0
     t = math.tau * stride_phase
     wave = math.sin(t)
@@ -592,10 +595,12 @@ def configure_pose(rig, action, phase):
         head_angles = (-.018 + .024 * inhale - .24 * look,
                        .011 * wave - .19 * look, .047 * wave + .28 * look)
         if prone:
-            root *= 1 - brace
-            hips_angles = mix(hips_angles, (0, 0, 0), brace)
-            chest_angles = mix(chest_angles, (.04, 0, 0), brace)
-            head_angles = mix(head_angles, (-.37, 0, 0), lean)
+            root *= 1 - crouch
+            hips_angles = mix(hips_angles, (0, 0, 0), crouch)
+            chest_angles = mix(chest_angles, (.04, 0, 0), plant)
+            head_angles = mix(head_angles, (-.22, 0, 0), plant)
+            head_angles = mix(head_angles, (-.58, 0, 0), transfer)
+            head_angles = mix(head_angles, (-.65, 0, 0), release)
     elif action == "walk":
         passing = .5 - .5 * math.cos(2 * t - .45)
         root = Vector((.037 * wave, -.004, -.066 + .026 * passing))
@@ -641,11 +646,12 @@ def configure_pose(rig, action, phase):
         posed[name] = inherited @ Matrix.Translation(pivot) @ rotation @ Matrix.Translation(-pivot) @ rest[name]
 
     if prone:
-        # Pitch the torso first, so the limb targets can stay in floor space.
-        crouch = smooth(0, .36, phase) * (1 - settle)
+        # Lower over the feet first, then counterbalance the forward torso
+        # tilt with the hips. Solve the floor contacts after this transform.
         pivot = Vector((0, 0, .59))
-        shift = Vector((0, .46 * lean, -.20 * crouch))
-        tilt = Matrix.Rotation(1.54 * lean, 4, "X")
+        shift = Vector((0, .09 * crouch + .21 * plant - .04 * transfer,
+                        -.20 * crouch + .085 * plant + .112 * transfer))
+        tilt = Matrix.Rotation(.13 * crouch + 1.07 * plant + .34 * transfer, 4, "X")
         displacement = Matrix.Translation(pivot + shift) @ tilt @ Matrix.Translation(-pivot)
         posed = {name: displacement @ matrix for name, matrix in posed.items()}
 
@@ -687,12 +693,18 @@ def configure_pose(rig, action, phase):
             arm_pole = side((.62, .38, -1.), sign)
         if prone:
             foot.y += sign * .033
-            foot = foot.lerp(side((.37, .60, .16), sign), settle)
-            foot_pitch = 2.48 * settle
-            leg_pole = leg_pole.lerp(side((.50, -.16, -1), sign), settle)
-            reach = (chest @ reach).lerp(side((.43, -.63, .075), sign), brace)
-            fingers = (chest.to_3x3() @ fingers).lerp(side((.17, -1, -.08), sign), brace)
-            arm_pole = (chest.to_3x3() @ arm_pole).lerp(side((1, .12, -.45), sign), brace)
+            swing = smooth(.81, .94, phase)
+            rest_toes = smooth(.94, 1, phase)
+            foot = foot.lerp(side((.36, .62, .155), sign), swing)
+            # Clear the floor during the swing; only lower the toes once they
+            # point back, so the foot cannot lever the belly off the ground.
+            foot.z += .33 * math.sin(math.pi * swing)
+            foot = foot.lerp(side((.34, .565, .130), sign), rest_toes)
+            foot_pitch = 2.83 * swing - .35 * rest_toes
+            leg_pole = leg_pole.lerp(side((.50, -.16, -1), sign), release)
+            reach = (chest @ reach).lerp(side((.43, -.52, .071), sign), plant)
+            fingers = (chest.to_3x3() @ fingers).lerp(side((.17, -1, -.08), sign), plant)
+            arm_pole = (chest.to_3x3() @ arm_pole).lerp(side((1, .65, .30), sign), plant)
         elif action in {"idle", "think"}:
             foot.y += sign * .033
         elif action == "walk":
@@ -776,7 +788,7 @@ def configure_pose(rig, action, phase):
             bind = palm_frame(bone.tail_local - bone.head_local, side((1, .10, 0), sign))
             spread = side((.12, -.40, -1), sign)
             if prone:
-                spread = (chest.to_3x3() @ spread).lerp(side((1, .10, 0), sign), brace)
+                spread = (chest.to_3x3() @ spread).lerp(side((1, .10, 0), sign), plant)
             wrist_rotation = palm_frame(fingers, spread) @ bind.transposed()
             posed[hand] = wrist_rotation.to_4x4() @ rest[hand]
             posed[hand].translation = end
@@ -812,10 +824,10 @@ def configure_pose(rig, action, phase):
         )
 
 
-def animate(rig, body):
+def animate(rig, body, actions=ACTIONS):
     scene = bpy.context.scene
     scene.render.fps = FPS
-    for name, frames, loop in ACTIONS:
+    for name, frames, loop in actions:
         action = bpy.data.actions.new(name)
         action.use_fake_user = True
         rig.animation_data_create().action = action
@@ -905,13 +917,26 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--previews", action="store_true")
-    args = parser.parse_args(sys.argv[sys.argv.index("--") + 1:])
+    parser.add_argument("--rebuild-lie", type=Path, metavar="SOURCE_BLEND",
+                        help="replace only lie in the existing Naiwa art source")
+    argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else sys.argv[1:]
+    args = parser.parse_args(argv)
     args.out.mkdir(parents=True, exist_ok=True)
-    bpy.ops.wm.read_factory_settings(use_empty=True)
-    rig, body = rig_character()
-    animate(rig, body)
+    blend_out = args.out / "naiwa.blend"
+    if args.rebuild_lie:
+        if args.rebuild_lie.resolve() == blend_out.resolve():
+            parser.error("--out must not overwrite the source blend")
+        bpy.ops.wm.open_mainfile(filepath=str(args.rebuild_lie.resolve()))
+        rig = bpy.data.objects["Naiwa rig"]
+        body = bpy.data.objects["Naiwa"]
+        bpy.data.actions.remove(bpy.data.actions["lie"], do_unlink=True)
+        animate(rig, body, (action for action in ACTIONS if action[0] == "lie"))
+    else:
+        bpy.ops.wm.read_factory_settings(use_empty=True)
+        rig, body = rig_character()
+        animate(rig, body)
     select(rig, body)
-    bpy.ops.wm.save_as_mainfile(filepath=str(args.out / "naiwa.blend"), compress=True)
+    bpy.ops.wm.save_as_mainfile(filepath=str(blend_out), compress=True)
     bpy.ops.export_scene.gltf(
         filepath=str(args.out / "model.glb"), export_format="GLB", use_selection=True,
         export_yup=True, export_normals=True, export_texcoords=False, export_image_format="NONE",

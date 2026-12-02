@@ -542,3 +542,45 @@ Blender 回读后以每关键帧间隔四等分采样，共 169 个姿势，网�
 2026-12-02，Apple M2 Mac mini（arm64），macOS 15.7.3（24G419）。用 `bash tools/package-macos.sh` 构建本地 `0.1.2` 候选包（`aarch64-apple-darwin`，`--locked --release`，最低部署版本 12.0）。`wc -c` 实测 DMG 2,766,894 字节、更新 ZIP 2,279,896 字节。两个产物均通过 `shasum -a 256 -c`。
 
 用 `hdiutil attach -readonly` 挂载 DMG，并用 `ditto -x -k` 解出更新 ZIP。两份应用均通过 `codesign --verify --deep --strict`，运行包内可执行文件的 `--version` 均返回 `desk-critter 0.1.2`。这次验证的是本地候选包，不代表带浏览器下载隔离标记的应用会通过 Gatekeeper。
+
+## M11 补修：屏幕虚拟墙
+
+2026-12-02，用户确认 macOS 和 Windows 的窗口攀爬和拖放通过，但偶尔看到奶娃空中攀爬。新增回归测试在改前的空桌面得到 3 个表面（地面和两面虚拟墙），在改后得到 1 个（地面）。无窗口固定种子模拟 10 分钟只在地面活动；双侧真实窗墙的攀爬、翻越和下墙单测通过。用户已用修复版复验通过。
+
+Apple M2 Mac mini（Mac14,3），macOS 15.7.3（24G419），Rust 1.95.0。macOS arm64 用 `cargo build --release`，Windows GNU x64 用 `cargo zigbuild --locked --offline --release --target x86_64-pc-windows-gnu`，均以 0.1.2 本地基线和同样参数对照。用 `wc -c` 测未打包的可执行文件：Mac 改前后均 4,470,768 字节，Windows 改前后均 5,336,576 字节。本轮未测内存或 CPU。
+
+macOS Clippy 和 62 项单测通过，两个 Release 构建成功。当时的默认工具链缺少 `rustfmt`，`cargo fmt --check` 未能运行。
+
+## M12 奶娃的窗台玩法
+
+2026-12-02，Apple M2 Mac mini（Mac14,3），macOS 15.7.3（24G419），Rust 1.95.0。以 M11 去掉虚拟墙的构建为基线，同机用 `cargo build --release` 构建 macOS arm64、`cargo zigbuild --locked --offline --release --target x86_64-pc-windows-gnu` 构建 Windows GNU x64。用 `wc -c` 量未打包的可执行文件和 GLB：
+
+| 产物 | M11 补修基线（字节） | M12（字节） | 增量（字节） |
+| --- | ---: | ---: | ---: |
+| macOS arm64 可执行文件 | 4,470,768 | 4,487,328 | 16,560 |
+| Windows GNU x64 EXE | 5,336,576 | 5,350,912 | 14,336 |
+| 奶娃 GLB | 505,912 | 517,284 | 11,372 |
+
+现有 Blender 4.5.2 LTS 的 `bpy` 环境用 [追加脚本](../tools/add-naiwa-poke.py) 生成 `poke`，没有重导网格或其余十段动作。Khronos glTF Validator 2.0.0-dev.3.10 为 0 错误、0 警告。Blender 以 97 个时刻回读 0.80 秒的片段，350 个鞋底顶点在片段内没有位移。运行时由其他姿势向 `poke` 淡化的观感留给人工确认。
+
+macOS 可见桌面以默认小号和隔离配置逐组运行 `--mode still|200 --probe-windows --trace --config <隔离路径> --duration 92`。启动 5 秒后用 `footprint <pid>` 读物理内存（工具按 MB 显示），再用 `top -l 61 -s 1 -pid <pid> -stats pid,command,cpu` 采样；各组丢弃首条记录后均有 60 条单核 CPU 样本。
+
+| 场景 | CPU 基线 → M12 | 物理内存基线 → M12 | 呈现帧数基线 → M12 |
+| --- | ---: | ---: | ---: |
+| 冻结画面，窗口探测开启 | 0.650% → 0.635% | 20 → 17 MB | 1 → 1 |
+| 200 点/秒走动，窗口探测开启 | 5.382% → 3.545% | 29 → 29 MB | 5,513 → 5,513 |
+
+本轮 macOS 两种场景均在资源上限内。走动组用的是固定诊断轨迹，不把单轮 CPU 差值归因于 M12，也不把启动后一次内存读数当成长跑测试。`--mode demo --duration 22` 的可见运行在约第 20 秒进入 `poke`，全程呈现 1,317 帧，没有 `frame_gap`。本会话没有录屏权限，未接管指针。
+
+利用已存在的 `rustfmt` 工具链通过 `cargo fmt --check`，`cargo clippy --all-targets -- -D warnings`、70 项单测和两端 Release 构建通过。轻点和拖动分流、窗台奖励及回访包含自动回归。双平台手感、观感及 Windows 实机性能待验证。
+
+### 动作补修：戳肚子与趴卧
+
+2026-12-02，同一台 Apple M2、macOS 15.7.3（24G419）、Rust 1.95.0 和上述 Release 构建参数。以 M12 初版作对照。用 `wc -c` 实测：GLB 517,284 → 517,432 字节；Mac 可执行文件仍为 4,487,328 字节；Windows EXE 5,350,912 → 5,351,424 字节。本轮没有重测 CPU 或内存。
+
+用工作区已有的 Blender 4.5.2 LTS `bpy` 环境，执行 `python -I tools/build-naiwa.py --rebuild-lie art/naiwa/naiwa-prone.blend --out <新目录>`，再用 `python -I tools/add-naiwa-poke.py <新目录>/model.glb <输出.glb>`。网格、逆绑定矩阵和无关的 9 段动画采样数据逐字节相同；Khronos glTF Validator 2.0.0-dev.3.10 为 0 错误、0 警告。
+
+- 戳肚子入场淡入由 0.20 秒改为 0.08 秒，退出仍为 0.20 秒。Blender 回读峰值在 0.135 秒；小号轮廓最高点比首帧低 7.22 逻辑点，双手全幅护肚保持约 0.30 秒。不含淡入，275 个脚底顶点按 240 Hz 采样未见位移。
+- 趴卧以距地面 0.01 模型单位作为接触阈值，双掌在约 0.83 秒达到，腹部在约 1.29 秒达到，中间有固定水平腕落点的一段。169 个采样姿势的网格最低点为 −0.00025 至 0.00582 模型单位，末帧腹部仍朝下。起身沿原路倒放。
+
+格式检查、macOS 和 Windows GNU 目标的 Clippy、70 项单测及两端 Release 构建通过。macOS 隔离配置 `--mode demo --duration 22` 中记录到两段动画均被选中，全程呈现 1,312 帧、2 次超过帧预算的间隔；这是诊断回放，不代替实际点击和休息观感验收。

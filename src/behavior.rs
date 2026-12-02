@@ -56,6 +56,7 @@ pub struct Body {
     pub length: f64,
     pub climb_top: Option<ClimbTop>,
     pub lie_seconds: Option<f64>,
+    pub poke_seconds: Option<f64>,
     pub can_think: bool,
 }
 
@@ -69,6 +70,7 @@ impl Default for Body {
             length: 0.0,
             climb_top: None,
             lie_seconds: None,
+            poke_seconds: None,
             can_think: false,
         }
     }
@@ -77,6 +79,7 @@ impl Default for Body {
 #[derive(Clone, Copy)]
 pub enum Input {
     Free,
+    Poke(f64),
     Hold(Point),
     Release { feet: Point, velocity: Point },
 }
@@ -92,6 +95,9 @@ pub enum State {
     Lie(f64),
     Rise(f64),
     Think(f64),
+    Poke(f64),
+    Proud(f64),
+    Look(f64),
     Climb(f64),
     Traverse {
         elapsed: f64,
@@ -114,9 +120,10 @@ impl State {
         match self {
             Self::Idle(_) => ("idle", true),
             Self::Walk { .. } => ("walk", true),
-            Self::Sit(_) => ("sit", false),
+            Self::Sit(_) | Self::Proud(_) => ("sit", false),
             Self::Lie(_) | Self::Rise(_) => ("lie", false),
-            Self::Think(_) => ("think", false),
+            Self::Think(_) | Self::Look(_) => ("think", false),
+            Self::Poke(_) => ("poke", false),
             Self::Climb(_) | Self::Descend { .. } => ("climb", true),
             Self::Traverse { .. } => ("climb-top", false),
             Self::Jump { .. } | Self::Fall(_) => ("fall", true),
@@ -129,6 +136,8 @@ impl State {
         match self {
             Self::Jump { .. } => "jump",
             Self::Held => "held",
+            Self::Proud(_) => "proud",
+            Self::Look(_) => "look",
             Self::Rise(_) => "rise",
             Self::Traverse { down: true, .. } => "climb-down",
             Self::Descend { .. } => "descend",
@@ -150,7 +159,10 @@ impl State {
     }
 
     pub fn holds_final_pose(self) -> bool {
-        matches!(self, Self::Sit(_) | Self::Lie(_) | Self::Think(_))
+        matches!(
+            self,
+            Self::Sit(_) | Self::Lie(_) | Self::Think(_) | Self::Proud(_) | Self::Look(_)
+        )
     }
 
     /// Shadow opacity once a fade settles: only while resting on a horizontal surface.
@@ -158,7 +170,7 @@ impl State {
         if self.holds_final_pose()
             || matches!(
                 self,
-                Self::Idle(_) | Self::Walk { .. } | Self::Land(_) | Self::Rise(_)
+                Self::Idle(_) | Self::Walk { .. } | Self::Land(_) | Self::Rise(_) | Self::Poke(_)
             )
         {
             1.0
@@ -194,6 +206,9 @@ pub struct Critter {
     pub facing: f32,
     pub body: Body,
     attachment: Option<Attachment>,
+    tossed: bool,
+    favorite_window: Option<u32>,
+    look_at: Option<f64>,
     random: u64,
     special_cooldown: f64,
 }
@@ -209,6 +224,9 @@ impl Critter {
             facing: 1.0,
             body: Body::default(),
             attachment: None,
+            tossed: false,
+            favorite_window: None,
+            look_at: None,
             random: seed,
             special_cooldown: 0.0,
         };
@@ -243,6 +261,25 @@ impl Critter {
         self.state = State::Idle(3.0 + 4.0 * self.unit_random());
     }
 
+    pub fn cancel_look(&mut self) {
+        self.look_at = None;
+        if matches!(self.state, State::Look(_)) {
+            self.idle();
+        }
+    }
+
+    fn roomy_perch(self, world: &World, top: Surface) -> Option<u32> {
+        if top.horizontal() && top.end - top.start >= self.body.length * world.size {
+            top.id.window
+        } else {
+            None
+        }
+    }
+
+    fn favor_window(&mut self) -> Option<u32> {
+        self.favorite_window.filter(|_| self.unit_random() < 0.65)
+    }
+
     fn start_special_cooldown(&mut self) {
         self.special_cooldown = 18.0 + 12.0 * self.unit_random();
     }
@@ -274,24 +311,17 @@ impl Critter {
         }
     }
 
-    /// The feet height at which the gripping hands reach the top of a wall. A screen side
-    /// has no top to hold, so the climb ends where the head nears the usable area's top.
+    /// The feet height at which the gripping hands reach the top of a window side.
     fn climb_top(self, world: &World, wall: Surface) -> f64 {
-        if wall.id.window.is_some() {
-            (wall.start + self.body.grip_reach * world.size).min(wall.end)
-        } else {
-            wall.start
-        }
+        (wall.start + self.body.grip_reach * world.size).min(wall.end)
     }
 
     /// Where on `surface` the pet stands to start up `wall`, with its front at the wall line.
     fn approach(self, world: &World, surface: Surface, wall: Surface) -> Option<f64> {
         let x = wall.fixed - wall_facing(wall.id) * self.wall_gap(world);
         let rise = surface.fixed - wall.end;
-        let reaches = rise.abs() <= 1e-6
-            || (surface.id == GROUND
-                && wall.id.window.is_some()
-                && (0.0..=MAX_WALL_REACH).contains(&rise));
+        let reaches =
+            rise.abs() <= 1e-6 || (surface.id == GROUND && (0.0..=MAX_WALL_REACH).contains(&rise));
         (surface.contains(surface.point(x))
             && reaches
             && wall.end - self.climb_top(world, wall) >= MIN_CLIMB)
@@ -301,6 +331,8 @@ impl Critter {
     pub fn relocate(&mut self, world: &World, feet: Point, ground: bool) {
         self.feet = world.bounds.clamp(feet);
         self.attachment = None;
+        self.tossed = false;
+        self.look_at = None;
         if ground || self.feet.y == world.bounds.bottom {
             self.feet.y = world.bounds.bottom;
             self.attach(world.at(GROUND, self.feet).expect("screen ground"));
@@ -311,10 +343,10 @@ impl Critter {
     }
 }
 
-/// The direction a pet climbing this wall faces: toward the wall line.
+/// The direction a pet climbing a window side faces: toward the window.
 fn wall_facing(id: SurfaceId) -> f64 {
-    match (id.window.is_none(), id.edge) {
-        (true, Edge::Left) | (false, Edge::Right) => -1.0,
+    match id.edge {
+        Edge::Right => -1.0,
         _ => 1.0,
     }
 }
@@ -338,6 +370,8 @@ pub fn step_with_activity(
             pet.feet = world.bounds.clamp(feet);
             pet.state = State::Held;
             pet.attachment = None;
+            pet.tossed = false;
+            pet.look_at = None;
             return pet;
         }
         Input::Release { feet, velocity } => {
@@ -345,14 +379,39 @@ pub fn step_with_activity(
             pet.face(velocity.x);
             pet.state = State::Fall(velocity);
             pet.attachment = None;
+            pet.tossed = true;
+            pet.look_at = None;
             return pet;
         }
-        Input::Free => {}
+        Input::Free | Input::Poke(_) => {}
     }
 
+    let previous_support = pet.support();
     let surface = follow_support(world, &mut pet);
+    if activity != Activity::Free {
+        pet.cancel_look();
+    } else if surface.is_none()
+        && pet.body.can_think
+        && previous_support.is_some_and(|id| {
+            id.edge == Edge::Top && id.window.is_some() && id.window == pet.favorite_window
+        })
+    {
+        pet.look_at = Some(pet.feet.x);
+    }
+    if let Input::Poke(x) = input
+        && let Some(seconds) = pet.body.poke_seconds
+        && surface.is_some_and(Surface::horizontal)
+        && !matches!(pet.state, State::Poke(_) | State::Land(_))
+    {
+        pet.face(x - pet.feet.x);
+        pet.state = State::Poke(seconds);
+        return pet;
+    }
+    let reacting = matches!(pet.state, State::Poke(_) | State::Proud(_))
+        || (pet.tossed && matches!(pet.state, State::Land(_)));
     if let Some(surface) = surface
         && activity != Activity::Free
+        && !reacting
     {
         if !surface.horizontal() {
             pet.attachment = None;
@@ -377,6 +436,9 @@ pub fn step_with_activity(
         | State::Lie(ref mut time)
         | State::Rise(ref mut time)
         | State::Think(ref mut time)
+        | State::Poke(ref mut time)
+        | State::Proud(ref mut time)
+        | State::Look(ref mut time)
         | State::Land(ref mut time) => {
             if *time > dt {
                 *time -= dt;
@@ -385,6 +447,13 @@ pub fn step_with_activity(
                     State::Idle(_) => choose_activity(world, &mut pet, surface),
                     State::Lie(_) if let Some(duration) = pet.body.lie_seconds => {
                         pet.state = State::Rise(duration);
+                    }
+                    State::Land(_) if std::mem::take(&mut pet.tossed) => {
+                        pet.state = State::Proud(3.0);
+                    }
+                    State::Land(_) if let Some(x) = pet.look_at.take() => {
+                        pet.face(x - pet.feet.x);
+                        pet.state = State::Look(1.5);
                     }
                     _ => pet.idle(),
                 }
@@ -475,12 +544,24 @@ fn follow_support(world: &World, pet: &mut Critter) -> Option<Surface> {
     } else {
         pet.feet = world.bounds.clamp(previous);
         pet.attachment = None;
+        pet.tossed = false;
         pet.state = State::Fall(Point::default());
     }
     surface
 }
 
 fn choose_activity(world: &World, pet: &mut Critter, surface: Surface) {
+    if pet.favorite_window.is_some_and(|id| {
+        !world
+            .surfaces
+            .iter()
+            .any(|surface| surface.id.window == Some(id))
+    }) {
+        pet.favorite_window = None;
+    }
+    pet.favorite_window = pet
+        .favorite_window
+        .or_else(|| pet.roomy_perch(world, surface));
     let roll = pet.unit_random();
     let ground = surface.id == GROUND;
     let at_window_end =
@@ -569,24 +650,30 @@ fn choose_wall(world: &World, pet: &mut Critter, surface: Surface) -> Option<(Su
     if surface.id != GROUND {
         return None;
     }
+    let favor = pet.favor_window();
     let mut choice = None;
+    let mut preferred = None;
     let mut eligible = 0.0;
     for wall in world.surfaces.iter().copied().filter(|s| !s.horizontal()) {
-        let reach = if wall.id.window.is_some() {
-            440.0
-        } else {
-            310.0
-        };
         if let Some(x) = pet.approach(world, surface, wall)
-            && (x - pet.feet.x).abs() <= reach
+            && (x - pet.feet.x).abs() <= 440.0
         {
+            let distance = (x - pet.feet.x).abs();
+            if favor.is_some()
+                && wall.id.window == favor
+                && let Some((top, _, _)) = traversal_points(world, pet, wall)
+                && pet.roomy_perch(world, top).is_some()
+                && preferred.is_none_or(|(_, _, nearest)| distance < nearest)
+            {
+                preferred = Some((wall.id, x, distance));
+            }
             eligible += 1.0;
             if pet.unit_random() * eligible < 1.0 {
                 choice = Some((wall.id, x));
             }
         }
     }
-    choice
+    preferred.map(|(id, x, _)| (id, x)).or(choice)
 }
 
 fn start_climb(world: &World, pet: &mut Critter, id: SurfaceId) -> bool {
@@ -750,7 +837,7 @@ fn hop_onto_top(world: &World, pet: &Critter, wall: Surface) -> Option<Point> {
 
 /// Launch velocities for the jumps available from `origin`. From a window top they include
 /// the ground a body length beyond either end, when the arc clears the window on its way down.
-fn jumps(world: &World, pet: &Critter, origin: Surface) -> Vec<Point> {
+fn jumps(world: &World, pet: &Critter, origin: Surface) -> Vec<(Option<u32>, Point)> {
     let mut velocities = Vec::new();
     let length = pet.body.length * world.size;
     for surface in world.surfaces.iter().copied() {
@@ -775,7 +862,7 @@ fn jumps(world: &World, pet: &Critter, origin: Surface) -> Vec<Point> {
                     continue;
                 }
             }
-            velocities.push(velocity);
+            velocities.push((pet.roomy_perch(world, surface), velocity));
         }
     }
     velocities
@@ -786,8 +873,13 @@ fn choose_jump(world: &World, pet: &mut Critter, origin: Surface) -> Option<Poin
     if velocities.is_empty() {
         return None;
     }
+    if let Some(window) = pet.favor_window()
+        && let Some(&(_, velocity)) = velocities.iter().find(|(id, _)| *id == Some(window))
+    {
+        return Some(velocity);
+    }
     let pick = (pet.unit_random() * velocities.len() as f64) as usize;
-    velocities.get(pick.min(velocities.len() - 1)).copied()
+    Some(velocities[pick.min(velocities.len() - 1)].1)
 }
 
 fn jump_velocity(world: &World, from: Point, to: Point, rise: f64) -> Option<Point> {
@@ -849,6 +941,7 @@ fn fly(world: &World, pet: &mut Critter, mut velocity: Point, wall: Option<Surfa
     if let Some((_, point, surface)) = landing {
         pet.feet = point;
         pet.attach(surface);
+        pet.tossed &= surface.id.window.is_some();
         pet.state = State::Land(0.62);
         return;
     }
@@ -889,6 +982,7 @@ mod tests {
         length: 101.4,
         climb_top: None,
         lie_seconds: Some(1.75),
+        poke_seconds: None,
         can_think: true,
     };
 
@@ -1084,31 +1178,247 @@ mod tests {
     }
 
     #[test]
-    fn walks_inward_near_edge_or_connects_to_wall() {
+    fn a_poke_needs_a_clip_and_a_horizontal_support() {
         let world = World::new(SCREEN, &[]);
         let mut pet = naiwa(&world);
-        pet.feet.x = world.bounds.left;
-        pet.special_cooldown = 4.0;
-        let ground = world.at(GROUND, pet.feet).unwrap();
-        choose_activity(&world, &mut pet, ground);
-        assert!(matches!(pet.state, State::Walk { target, .. } if target > pet.feet.x));
-        let wall = SurfaceId {
-            window: None,
-            edge: Edge::Left,
+        let start = pet.feet;
+        let poke = Input::Poke(start.x - 20.0);
+        pet = step(&world, pet, FRAME, poke);
+        assert!(matches!(pet.state, State::Idle(_)));
+
+        pet.body.poke_seconds = Some(0.8);
+        pet = step(&world, pet, FRAME, poke);
+        assert!(matches!(pet.state, State::Poke(seconds) if seconds == 0.8));
+        assert_eq!(pet.feet, start);
+        assert_eq!(pet.support(), Some(GROUND));
+
+        pet.relocate(&world, start - Point::new(0.0, 150.0), false);
+        pet = step(&world, pet, FRAME, poke);
+        assert!(matches!(pet.state, State::Fall(_)));
+    }
+
+    #[test]
+    fn only_a_user_toss_that_lands_on_a_window_gets_a_proud_sit() {
+        let window = Window {
+            id: 7,
+            rect: Rect::from_origin_size(Point::new(450.0, 570.0), Point::new(300.0, 250.0)),
         };
-        let approach = world.bounds.left + NAIWA.wall_gap;
-        pet.feet.x = approach + 1.0;
-        pet.state = State::Walk {
-            target: approach,
-            wall: Some(wall),
+        let world = World::new(SCREEN, &[window]);
+        for (feet, tossed, expected) in [
+            (Point::new(550.0, 430.0), true, top_of(window)),
+            (Point::new(260.0, 430.0), true, GROUND),
+            (Point::new(550.0, 430.0), false, top_of(window)),
+        ] {
+            let mut pet = naiwa(&world);
+            let velocity = Point::new(110.0, -50.0);
+            if tossed {
+                pet = step(&world, pet, 0.0, Input::Hold(feet));
+                pet = step(&world, pet, 0.0, Input::Release { feet, velocity });
+            } else {
+                pet.relocate(&world, feet, false);
+                pet.state = State::Jump {
+                    velocity,
+                    wall: None,
+                };
+            }
+            let mut saw_landing = false;
+            let mut saw_proud = false;
+            for _ in 0..120 {
+                pet = step(&world, pet, FRAME, Input::Free);
+                if matches!(pet.state, State::Land(_)) {
+                    assert_eq!(pet.support(), Some(expected));
+                    saw_landing = true;
+                }
+                if matches!(pet.state, State::Proud(_)) {
+                    assert!(saw_landing);
+                    assert_eq!(pet.support(), Some(expected));
+                    assert!(pet.state.holds_final_pose());
+                    saw_proud = true;
+                }
+            }
+            assert!(saw_landing);
+            assert_eq!(saw_proud, tossed && expected != GROUND);
+        }
+    }
+
+    #[test]
+    fn losing_the_first_landing_or_picking_up_again_cancels_the_toss_reward() {
+        let upper = Window {
+            id: 7,
+            rect: Rect::from_origin_size(Point::new(450.0, 510.0), Point::new(300.0, 260.0)),
         };
-        pet = step(&world, pet, 0.05, Input::Free);
-        assert_eq!(pet.support(), Some(wall));
-        assert!(matches!(pet.state, State::Climb(_)));
-        assert_eq!(pet.feet.x, approach);
-        let next = step(&world, pet, 0.05, Input::Free);
-        assert!(next.feet.y < pet.feet.y);
-        assert_eq!(next.feet.x, approach);
+        let lower = Window {
+            id: 8,
+            rect: Rect::from_origin_size(Point::new(440.0, 705.0), Point::new(320.0, 130.0)),
+        };
+        let world = World::new(SCREEN, &[upper, lower]);
+        let feet = Point::new(600.0, 330.0);
+        let mut pet = step(
+            &world,
+            naiwa(&world),
+            0.0,
+            Input::Release {
+                feet,
+                velocity: Point::default(),
+            },
+        );
+        let held = step(&world, pet, FRAME, Input::Hold(feet));
+        assert!(matches!(held.state, State::Held) && !held.tossed);
+        for _ in 0..80 {
+            if matches!(pet.state, State::Land(_)) {
+                break;
+            }
+            pet = step(&world, pet, FRAME, Input::Free);
+        }
+        assert!(matches!(pet.state, State::Land(_)));
+        assert_eq!(pet.support(), Some(top_of(upper)));
+        let cover = Window {
+            id: 9,
+            rect: upper.rect,
+        };
+        let moved = Window {
+            rect: Rect::from_origin_size(Point::new(710.0, 510.0), Point::new(300.0, 260.0)),
+            ..upper
+        };
+        for windows in [vec![lower], vec![cover, upper, lower], vec![moved, lower]] {
+            let changed = World::new(SCREEN, &windows);
+            let mut falling = step(&changed, pet, FRAME, Input::Free);
+            assert!(!falling.tossed && falling.support() != Some(top_of(upper)));
+            // A cover at exactly the same height can catch the pet immediately.
+            assert!(matches!(falling.state, State::Fall(_) | State::Land(_)));
+            for _ in 0..100 {
+                falling = step(&changed, falling, FRAME, Input::Free);
+                assert!(!matches!(falling.state, State::Proud(_)));
+            }
+        }
+    }
+
+    #[test]
+    fn favorite_biases_reachable_climbs_and_jumps_without_excluding_other_windows() {
+        let home = Window {
+            id: 7,
+            rect: Rect::from_origin_size(Point::new(370.0, 520.0), Point::new(310.0, 390.0)),
+        };
+        let other = Window {
+            id: 8,
+            rect: Rect::from_origin_size(Point::new(760.0, 520.0), Point::new(310.0, 390.0)),
+        };
+        let world = World::new(SCREEN, &[home, other]);
+        let jumping = World::new(
+            SCREEN,
+            &[
+                Window {
+                    rect: Rect {
+                        top: 730.0,
+                        ..home.rect
+                    },
+                    ..home
+                },
+                Window {
+                    rect: Rect {
+                        top: 740.0,
+                        ..other.rect
+                    },
+                    ..other
+                },
+            ],
+        );
+        let mut climb_visits = [0; 2];
+        let mut jump_visits = [0; 2];
+        for seed in 0..256 {
+            for (index, favorite) in [None, Some(home.id)].into_iter().enumerate() {
+                let mut pet = naiwa(&world);
+                pet.favorite_window = favorite;
+                pet.random = seed;
+                let ground = world.at(GROUND, pet.feet).unwrap();
+                let (wall, _) = choose_wall(&world, &mut pet, ground).unwrap();
+                climb_visits[index] += usize::from(wall.window == Some(home.id));
+
+                pet.random = seed;
+                let ground = jumping.at(GROUND, pet.feet).unwrap();
+                let velocity = choose_jump(&jumping, &mut pet, ground).unwrap();
+                let intended = jumps(&jumping, &pet, ground)
+                    .into_iter()
+                    .find(|(_, candidate)| *candidate == velocity)
+                    .unwrap()
+                    .0;
+                jump_visits[index] += usize::from(intended == Some(home.id));
+            }
+        }
+        for [unbiased, favored] in [climb_visits, jump_visits] {
+            assert!(
+                favored > unbiased + 40 && favored < 256,
+                "{unbiased} -> {favored}"
+            );
+        }
+
+        let hidden = World::new(SCREEN, &[other]);
+        let mut pet = naiwa(&hidden);
+        pet.favorite_window = Some(home.id);
+        let ground = hidden.at(GROUND, pet.feet).unwrap();
+        assert_eq!(
+            choose_wall(&hidden, &mut pet, ground).unwrap().0.window,
+            Some(other.id)
+        );
+        choose_activity(&hidden, &mut pet, ground);
+        assert_eq!(pet.favorite_window, None);
+    }
+
+    #[test]
+    fn loses_the_favorite_perch_then_looks_back_once_only_in_free_activity() {
+        let home = Window {
+            id: 7,
+            rect: Rect::from_origin_size(Point::new(400.0, 510.0), Point::new(320.0, 250.0)),
+        };
+        let with_perch = World::new(SCREEN, &[home]);
+        let empty = World::new(SCREEN, &[]);
+        let mut perched = naiwa(&with_perch);
+        perched.feet = Point::new(550.0, home.rect.top);
+        let top = with_perch.at(top_of(home), perched.feet).unwrap();
+        perched.attach(top);
+        choose_activity(&with_perch, &mut perched, top);
+        assert_eq!(perched.favorite_window, Some(home.id));
+        perched.state = State::Idle(4.0);
+
+        for (activity, paused) in [
+            (Activity::Free, false),
+            (Activity::Free, true),
+            (Activity::Stay, false),
+            (Activity::Follow, false),
+        ] {
+            let cursor = Point::new(700.0, SCREEN.bottom);
+            let mut pet = step_with_activity(&empty, perched, FRAME, Input::Free, activity, cursor);
+            assert!(matches!(pet.state, State::Fall(_)));
+            if paused {
+                pet.cancel_look();
+            }
+            let mut looks = 0;
+            let mut looking = false;
+            for _ in 0..240 {
+                pet = step_with_activity(&empty, pet, FRAME, Input::Free, activity, cursor);
+                let next = matches!(pet.state, State::Look(_));
+                if next {
+                    assert_eq!(pet.support(), Some(GROUND));
+                    assert_eq!(pet.feet.y, SCREEN.bottom);
+                    looks += usize::from(!looking);
+                }
+                looking = next;
+            }
+            assert_eq!(looks, usize::from(activity == Activity::Free && !paused));
+        }
+    }
+
+    #[test]
+    fn walks_inward_from_either_edge_of_an_empty_desktop() {
+        let world = World::new(SCREEN, &[]);
+        for (x, direction) in [(world.bounds.left, 1.0), (world.bounds.right, -1.0)] {
+            let mut pet = naiwa(&world);
+            pet.feet.x = x;
+            let ground = world.at(GROUND, pet.feet).unwrap();
+            choose_activity(&world, &mut pet, ground);
+            assert!(matches!(pet.state, State::Walk { target, wall: None }
+                if (target - x) * direction > 0.0));
+        }
     }
 
     #[test]
@@ -1122,6 +1432,7 @@ mod tests {
             let previous = pet;
             pet = step(&world, pet, FRAME, Input::Free);
             assert_eq!(world.bounds.clamp(pet.feet), pet.feet);
+            assert_eq!(pet.support(), Some(GROUND), "{:?}", pet.state);
             moving += usize::from(pet.feet != previous.feet);
             if pet.state.holds_final_pose() {
                 assert_eq!(pet.feet, previous.feet);
@@ -1239,13 +1550,11 @@ mod tests {
             rect: Rect::from_origin_size(Point::new(400.0, 300.0), Point::new(245.0, 650.0)),
         };
         let world = World::new(SCREEN, &[window]);
-        for (window, edge) in [
-            (None, Edge::Left),
-            (None, Edge::Right),
-            (Some(window.id), Edge::Left),
-            (Some(window.id), Edge::Right),
-        ] {
-            let id = SurfaceId { window, edge };
+        for edge in [Edge::Left, Edge::Right] {
+            let id = SurfaceId {
+                window: Some(window.id),
+                edge,
+            };
             let wall = world
                 .surfaces
                 .iter()
@@ -1263,9 +1572,7 @@ mod tests {
             assert!((wall.fixed - pet.feet.x).abs() - NAIWA.wall_gap < 1e-9);
             assert_eq!(world.bounds.clamp(pet.feet), pet.feet);
             // Windows are climbed from outside: the body stays off their contents.
-            if window.is_some() {
-                assert!(pet.feet.x < 400.0 || pet.feet.x > 645.0);
-            }
+            assert!(pet.feet.x < window.rect.left || pet.feet.x > window.rect.right);
         }
     }
 
@@ -1433,7 +1740,7 @@ mod tests {
             pet.feet = Point::new(x, first.rect.top);
             pet.attach(world.at(top_of(first), pet.feet).unwrap());
             let origin = world.at(top_of(first), pet.feet).unwrap();
-            for velocity in jumps(&world, &pet, origin) {
+            for (_, velocity) in jumps(&world, &pet, origin) {
                 let mut jumper = pet;
                 jumper.attachment = None;
                 jumper.state = State::Jump {

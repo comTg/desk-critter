@@ -21,6 +21,7 @@ dangle = "dangle"
 sit = "sit"
 lie = "lie"
 think = "think"
+poke = "poke"
 
 [[hit-capsules]]
 joint = "hips"

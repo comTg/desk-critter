@@ -190,6 +190,13 @@ impl ApplicationHandler<Event> for App {
             WindowEvent::CloseRequested => events.exit(),
             WindowEvent::ScaleFactorChanged { .. } => overlay.update_displays(),
             WindowEvent::RedrawRequested if !overlay.hidden => overlay.redraw = true,
+            WindowEvent::CursorMoved { position, .. } if overlay.actor.pointer_held() => {
+                let cursor = Point::new(position.x, position.y);
+                let scale = overlay.scale();
+                let origin = physical_point(overlay.origin, scale);
+                let screen = cursor + Point::new(origin.x.round(), origin.y.round());
+                overlay.actor.pointer_moved(virtual_point(screen, scale));
+            }
             WindowEvent::MouseInput { state, button, .. } if overlay.active() => {
                 let cursor = desktop::cursor();
                 match (button, state) {
@@ -512,7 +519,7 @@ impl Overlay {
         } else {
             self.tracking = None;
             self.windows_due = None;
-            self.actor.cancel_drag();
+            self.actor.cancel_pointer();
             self.stopped_at.get_or_insert(now);
             self.capture(false);
         }
@@ -567,15 +574,11 @@ impl Overlay {
     }
 
     fn pointer_down(&mut self, physical: Point) {
-        if self.actor.drag.is_some() {
-            return;
-        }
         let cursor = virtual_point(physical, self.scale());
         let now = Instant::now();
-        let elapsed = self.elapsed(now);
-        self.actor
-            .grab(now, elapsed, cursor, self.settings.activity);
-        self.next_frame = now;
+        if self.actor.pointer_down(now, cursor) {
+            self.next_frame = now;
+        }
     }
 
     fn pointer_up(&mut self, physical: Point) {
@@ -613,7 +616,7 @@ impl Overlay {
             .unwrap_or_default();
         self.displays = displays;
         self.actor.center = virtual_point(reference, self.displays[index].scale);
-        self.actor.drag = None;
+        self.actor.cancel_pointer();
         self.select_display(index, feet, true);
     }
 
@@ -712,7 +715,7 @@ impl Overlay {
             self.next_frame = advance(self.next_frame, period, now);
         }
         if now >= self.next_pointer {
-            let captures = self.actor.drag.is_some() || self.hits(desktop::cursor());
+            let captures = self.actor.pointer_held() || self.hits(desktop::cursor());
             self.capture(captures);
             self.polls += 1;
             self.next_pointer = advance(self.next_pointer, POINTER_PERIOD, now);
@@ -725,7 +728,7 @@ impl Overlay {
         let activity = self.settings.activity;
         let size = self.settings.size.scale();
         let physical_cursor =
-            (self.actor.drag.is_some() || activity == Activity::Follow).then(desktop::cursor);
+            (self.actor.pointer_held() || activity == Activity::Follow).then(desktop::cursor);
         if !self.settings.current_screen_only {
             self.cross_displays(physical_cursor);
         }

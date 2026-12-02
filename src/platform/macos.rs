@@ -86,6 +86,7 @@ pub fn run() -> AppResult<()> {
 
 enum OverlayEvent {
     Down(NSPoint),
+    Drag(NSPoint),
     Up(NSPoint),
     Context(NSPoint),
     Menu(Command),
@@ -156,6 +157,11 @@ define_class!(
         #[unsafe(method(critterDisplays:))]
         fn critter_displays(&self, _: &NSNotification) {
             let _ = self.ivars().events.send_event(OverlayEvent::Displays);
+        }
+
+        #[unsafe(method(mouseDragged:))]
+        fn mouse_dragged(&self, event: &NSEvent) {
+            self.send(event, OverlayEvent::Drag);
         }
 
         #[unsafe(method(mouseUp:))]
@@ -303,6 +309,10 @@ impl ApplicationHandler<OverlayEvent> for App {
                 overlay.update_visibility(now);
             }
             OverlayEvent::Down(location) if overlay.active() => overlay.pointer_down(location),
+            OverlayEvent::Drag(location) if overlay.active() => {
+                let cursor = overlay.desktop_point(location);
+                overlay.actor.pointer_moved(cursor);
+            }
             OverlayEvent::Up(location) if overlay.active() => overlay.pointer_up(location),
             OverlayEvent::Context(location)
                 if overlay.active() && overlay.hits(overlay.desktop_point(location)) =>
@@ -714,7 +724,7 @@ impl Overlay {
                 self.next_pointer = now;
             }
         } else {
-            self.actor.cancel_drag();
+            self.actor.cancel_pointer();
             if self.stopped_at.is_none() {
                 self.stopped_at = Some(now);
                 self.last_present = None;
@@ -785,7 +795,7 @@ impl Overlay {
             .simulation
             .as_ref()
             .map(|sim| sim.critter.feet + Point::new(0.0, reference.y - self.actor.center.y));
-        self.actor.drag = None;
+        self.actor.cancel_pointer();
         self.actor.center = reference;
         self.select_screen(index, feet, same.is_none());
         self.last_still_frame = None;
@@ -815,11 +825,8 @@ impl Overlay {
 
     fn pointer_down(&mut self, location: NSPoint) {
         let cursor = self.desktop_point(location);
-        if self.hits(cursor) && self.actor.drag.is_none() {
-            let now = Instant::now();
-            let elapsed = self.elapsed(now);
-            self.actor
-                .grab(now, elapsed, cursor, self.settings.activity);
+        let now = Instant::now();
+        if self.hits(cursor) && self.actor.pointer_down(now, cursor) {
             self.next_frame = now;
             self.sync_display_link();
         }
@@ -857,7 +864,7 @@ impl Overlay {
         let elapsed = elapsed.max(self.actor.pose_time);
         let activity = self.settings.activity;
         let size = self.settings.size.scale();
-        let cursor = (self.actor.drag.is_some() || activity == Activity::Follow)
+        let cursor = (self.actor.pointer_held() || activity == Activity::Follow)
             .then(|| self.desktop_point(NSEvent::mouseLocation()));
         if !self.settings.current_screen_only {
             self.cross_displays(cursor);
@@ -886,7 +893,7 @@ impl Overlay {
             self.next_frame = advance(self.next_frame, self.frame_budget, now);
         }
         if now >= self.next_pointer {
-            let captures = self.actor.drag.is_some()
+            let captures = self.actor.pointer_held()
                 || self.hits(self.desktop_point(NSEvent::mouseLocation()));
             if self.panel.ignoresMouseEvents() == captures {
                 self.panel.setIgnoresMouseEvents(!captures);
