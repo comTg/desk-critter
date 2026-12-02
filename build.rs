@@ -21,7 +21,6 @@ fn main() {
     let target = env::var("TARGET").expect("Cargo TARGET");
     let resource = out.join("desk-critter.res");
     let mut compiler = if target.ends_with("-gnu") {
-        println!("cargo:rustc-link-arg-bin=desk-critter=-Wl,--subsystem,windows");
         let machine = target.split('-').next().expect("target architecture");
         let windres = env::var_os("WINDRES")
             .unwrap_or_else(|| format!("{machine}-w64-mingw32-windres").into());

@@ -40,10 +40,17 @@ from pathlib import Path
 from zipfile import ZIP_DEFLATED, ZipFile
 
 package, update = sys.argv[1:]
+executable = Path(update).read_bytes()
+pe_offset = int.from_bytes(executable[0x3c:0x40], "little")
+optional_header = pe_offset + 24
+subsystem = int.from_bytes(executable[optional_header + 68:optional_header + 70], "little")
+if (executable[:2] != b"MZ" or executable[pe_offset:pe_offset + 6] != b"PE\0\0\x64\x86"
+        or subsystem != 2):  # IMAGE_SUBSYSTEM_WINDOWS_GUI
+    raise SystemExit("Expected a Windows x64 GUI executable")
 with ZipFile(package, "w", ZIP_DEFLATED, compresslevel=9) as archive:
     archive.write("desk-critter.exe")
 with ZipFile(package) as archive:
-    if archive.read("desk-critter.exe") != Path(update).read_bytes():
+    if archive.read("desk-critter.exe") != executable:
         raise SystemExit("Windows update EXE does not match the ZIP")
 checksums = "".join(
     f"{hashlib.sha256(Path(name).read_bytes()).hexdigest()}  {name}\n"
