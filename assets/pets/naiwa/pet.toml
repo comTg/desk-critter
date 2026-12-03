@@ -22,6 +22,7 @@ sit = "sit"
 lie = "lie"
 think = "think"
 poke = "poke"
+peek = "peek"
 
 [[hit-capsules]]
 joint = "hips"

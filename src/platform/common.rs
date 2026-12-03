@@ -258,6 +258,12 @@ impl Simulation {
         if let State::Rise(remaining) = pet.state {
             return Some((remaining, -1.0));
         }
+        if let State::Peek { remaining, .. } = pet.state {
+            return pet
+                .body
+                .peek_seconds
+                .map(|duration| (duration - remaining, 1.0));
+        }
         let top = pet.body.climb_top?;
         let size = self.world.size;
         let speed = pet.body.climb_speed * size;

@@ -572,7 +572,7 @@ macOS 可见桌面以默认小号和隔离配置逐组运行 `--mode still|200 -
 
 本轮 macOS 两种场景均在资源上限内。走动组用的是固定诊断轨迹，不把单轮 CPU 差值归因于 M12，也不把启动后一次内存读数当成长跑测试。`--mode demo --duration 22` 的可见运行在约第 20 秒进入 `poke`，全程呈现 1,317 帧，没有 `frame_gap`。本会话没有录屏权限，未接管指针。
 
-利用已存在的 `rustfmt` 工具链通过 `cargo fmt --check`，`cargo clippy --all-targets -- -D warnings`、70 项单测和两端 Release 构建通过。轻点和拖动分流、窗台奖励及回访包含自动回归。双平台手感、观感及 Windows 实机性能待验证。
+利用已存在的 `rustfmt` 工具链通过 `cargo fmt --check`，`cargo clippy --all-targets -- -D warnings`、70 项单测和两端 Release 构建通过。轻点和拖动分流、窗台奖励及回访包含自动回归。此次测试未覆盖双平台的人工体验验收，也没有 Windows 可见桌面性能读数。
 
 ### 动作补修：戳肚子与趴卧
 
@@ -585,6 +585,23 @@ macOS 可见桌面以默认小号和隔离配置逐组运行 `--mode still|200 -
 
 格式检查、macOS 和 Windows GNU 目标的 Clippy、70 项单测及两端 Release 构建通过。macOS 隔离配置 `--mode demo --duration 22` 中记录到两段动画均被选中，全程呈现 1,312 帧、2 次超过帧预算的间隔；这是诊断回放，不代替实际点击和休息观感验收。
 
+**2026-12-03 人工验收：** 用户确认 M12 的交互手感和动作观感通过。Windows 性能另行补测如下。
+
+### Windows 实机性能补测
+
+2026-12-03，AMD Ryzen 5 5600、32 GB RAM、GeForce RTX 5070（驱动 32.0.16.1088），Windows 11 专业版 26H2（10.0.26300.9974）。在已解锁的本地控制台会话运行，主屏为 2560×1440、144 Hz、144 DPI，另有一块启用的虚拟屏。测量只按测试进程 PID 读取；桌面上原有的奶蛙实例未改动。
+
+以 `811e64f` 的源码和锁文件，用 Rust 1.96.0（`x86_64-pc-windows-msvc`）执行 `cargo build --locked --release`，不额外设置 `RUSTFLAGS`，测本地 Release，不是 GitHub 发行包。`wc -c` 得到可执行文件 5,030,912 字节；`sha256sum` 为 `77363360c1001b69ec130c7ca409455c58752143c0abd16292bbbc3f07fdb06b`。
+
+两组分别用 `desk-critter.exe --mode still|200 --probe-windows --trace --config <隔离空 TOML> --duration 75`，默认小号。确认宠物窗可见且未被 DWM 隐藏后预热 5 秒，每秒用 `Get-CimInstance -ClassName Win32_PerfRawData_PerfProc_Process -Filter "IDProcess = <PID>"` 读取 `WorkingSetPrivate`。用 `Process.TotalProcessorTime` 的首末差除以 `Stopwatch` 墙钟时长算单核 CPU 均值，每组 61 个快照、60 个间隔。两组完整诊断各运行约 75 秒并正常退出；帧数为整个诊断运行记录，内存为采样窗口内的十进制 MB。
+
+| 场景 | 单核 CPU 均值 | 专用工作集均值 | 专用工作集峰值 | 提交帧数 |
+| --- | ---: | ---: | ---: | ---: |
+| 冻结 | 0.130% | 50.123 MB | 50.196 MB | 2 |
+| 200 逻辑点/秒走动 | 2.682% | 52.509 MB | 52.613 MB | 4,500 |
+
+两组均走 DX12，并实际执行了窗口探测（冻结 14 次，走动 8 次）；另用走动诊断的两张桌面合成画面确认奶蛙在固定大小的透明窗内移动。CPU 和内存均达到第一节目标。该结果仅覆盖本机短时冻结与固定速度走动，不代表其他机型、长时间运行或所有自由活动场景，也不与不同机器的 M8 读数作性能增减对比。[冻结原始样本](evidence/m12/windows-still.csv) · [走动原始样本](evidence/m12/windows-walk-200.csv)
+
 ## v0.1.3 正式发行包
 
 2026-12-02，用 `gh release view v0.1.3 --repo comTg/desk-critter --json assets` 读取正式发行文件的 `size` 字段。产物由 GitHub Actions 的 `macos-15`（ARM64）和 `windows-2025`（x64 MSVC）运行器按发行脚本以 Release 配置构建。下表是下载包的大小，不是解包后的占用；MB 按十进制换算。
@@ -593,3 +610,40 @@ macOS 可见桌面以默认小号和隔离配置逐组运行 `--mode still|200 -
 | --- | ---: | ---: |
 | macOS ARM64 DMG | 2,759,846 | 2.76 |
 | Windows x64 ZIP | 2,533,777 | 2.53 |
+
+## M13 窗沿探头
+
+2026-12-03，在 [M12 Windows 实机补测](#windows-实机性能补测)的同一台 Ryzen 5 5600、RTX 5070、Windows 11 专业版 26H2（10.0.26300.9974）上，用 Rust 1.96.0（`x86_64-pc-windows-msvc`）执行 `cargo build --locked --release`，不加 `RUSTFLAGS`。M12 基线为干净的 `811e64f`，M13 为含探头的工作区。用 `wc -c` 及 Python `zipfile` 的 `ZIP_DEFLATED`、压缩级别 9 量体积；两个本地测试 ZIP 均只包含一个同名 EXE，并非正式发行包。
+
+| 产物 | M12（字节） | M13（字节） | 增量（字节） |
+| --- | ---: | ---: | ---: |
+| Windows x64 MSVC EXE | 5,030,912 | 5,042,688 | +11,776 |
+| Windows 测试 ZIP | 2,212,162 | 2,214,281 | +2,119 |
+| 奶蛙 GLB | 517,432 | 527,632 | +10,200 |
+
+使用 [动作追加脚本](../tools/add-naiwa-poke.py)的 `--clip peek` 生成 0.88 秒片段，既有网格、蒙皮和 11 段动画数据保持不变。Blender 5.1.2 回读 213 个时刻，228 个鞋底顶点未见位移。Khronos glTF Validator 2.0.0-dev.3.10 返回 0 错误、0 警告。`cargo test -- --nocapture naiwa_peek_leans_down` 按中号逻辑点读回：头部采样点最多前探 35.408 点、压低 18.531 点；进场沿用最后一个步态姿势逐渐收步，鞋底与窗顶最大重叠 0.768 点；转身接下墙前的淡化没有测到重叠。主片段内未测到脚底滑移。
+
+Windows 格式检查、Clippy、74 项单测及 Release 构建通过；`cargo clippy --locked --target aarch64-apple-darwin --all-targets -- -D warnings` 通过，但不代替 macOS 本机 Release 构建、观感及性能验收。
+
+在 Windows 可见桌面放置两扇原生测试窗，用同一 M13 Release 执行 `--mode pet --seed 943 --trace --config <隔离空 TOML> --duration 32`。小号奶蛙沿真实窗口左侧攀上顶面，走到下墙起点，停在同一脚点探头 0.883 秒，再转身接现有下墙。已检查合成画面中的俯身和脚底接触；该自动回放不代替人工判断观感和手感。[Windows 状态轨迹](evidence/m13/windows-peek-trace.txt) · [Windows 实机一帧](evidence/m13/windows-peek.png)
+
+在同一台 Windows 的 3840×2160、192 DPI 主屏上，用相同种子另跑 31 秒；在探头期间隐藏正在支撑奶蛙的 WinForms 测试窗。轨迹从 `peek` 经过 0.041 秒进入 `fall`，从探头起算 0.941 秒落到桌面，中途未进入下墙状态。时间按应用轨迹之差计算，不是隐藏事件的延迟。[Windows 中断轨迹](evidence/m13/windows-peek-cancel.txt)
+
+### README 投掷对照
+
+在上述 Windows 的可见桌面以 `811e64f` 的 M12 代码录制。临时构建只在进程内回放鼠标坐标至既有按下、拖动和松手处理，未更改碰撞、动画、渲染或项目的发行代码。通过 `--mode pet --seed 42 --trace --config <隔离空 TOML> --duration 8` 跑两次，GDI 采集真实测试窗和奶蛙浮窗的合成画面。命中组实际落在窗口顶边后进入 `proud`，落空组实际落在桌面且未进入 `proud`。[运行轨迹](evidence/m13/windows-toss-replay.txt)
+
+两组各采 112 帧，后期只裁切、加标题并排汇合。动图为 740×356、约 4.3 秒，`wc -c` 得 197,544 字节，仅供 [README](../README.md#实机演示)引用，不进入安装包。
+
+### Windows 性能
+
+沿用 M12 的本地控制台、主屏 2560×1440 / 144 Hz / 144 DPI、DX12、小号和隔离配置。每组执行 `--mode still|200 --probe-windows --trace --config <隔离空 TOML> --duration 75`，可见后预热 5 秒，按 PID 读 `TotalProcessorTime` 和 `WorkingSetPrivate`，用实际墙钟首末差计算单核 CPU。两组均有 61 个快照，采样窗口约 60 秒；冻结组因局部采样抖动，最大间隔 2.795 秒。下表内存为采样峰值、帧数为整个诊断运行的提交数。既有宠物实例未改动。
+
+| 场景 | M12 已记录 CPU / 峰值内存 | M13 首轮 CPU / 峰值内存 | M13 帧数 |
+| --- | ---: | ---: | ---: |
+| 冻结 | 0.130% / 50.196 MB | 0.182% / 52.265 MB | 2 |
+| 200 逻辑点/秒走动 | 2.682% / 52.613 MB | 6.119% / 52.519 MB | 4,499 |
+
+[冻结原始样本](evidence/m13/windows-still.csv) · [走动首轮原始样本](evidence/m13/windows-walk-first.csv)。走动首轮超过 5% CPU 目标，仍在 10% 上限内。
+
+连续以同名 EXE、同样参数配对复测走动：M12 为 5.860% 单核 CPU、52.736 MB 峰值、4,500 帧；M13 为 2.787%、53.199 MB 峰值、4,499 帧。两版的单轮结果都出现过 2.7% 左右和 5% 以上的读数，本轮只能确认 Windows 读数低于上限，不能认定有稳定的性能增减。固定速度诊断不进入探头状态。[M12 配对原始样本](evidence/m13/windows-walk-pair-m12.csv) · [M13 配对原始样本](evidence/m13/windows-walk-pair-m13.csv)

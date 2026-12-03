@@ -1,0 +1,18 @@
+Windows 11 26H2 / RTX 5070 / DX12 / seed 943 / default small / isolated TOML
+The test harness hid only the WinForms fixture supplying the active window top, mid-peek.
+
+seed=943 visible=Rect { left: 0.0, top: 0.0, right: 1920.0, bottom: 1032.0 } feet_bounds=Rect { left: 65.0, top: 148.0, right: 1855.0, bottom: 1032.0 }
+backend=Dx12 adapter=NVIDIA GeForce RTX 5070 type=DiscreteGpu
+t=16.712 state=walk feet=1122.52,550.00 support=1378992:Top
+t=16.728 state=peek feet=1122.52,550.00 support=1378992:Top
+t=16.769 state=fall feet=1122.52,550.03 support=-
+t=16.869 state=fall feet=1122.52,556.84 support=-
+t=16.986 state=fall feet=1122.52,579.73 support=-
+t=17.086 state=fall feet=1122.52,612.14 support=-
+t=17.203 state=fall feet=1122.52,664.76 support=-
+t=17.303 state=fall feet=1122.52,722.79 support=-
+t=17.419 state=fall feet=1122.52,805.28 support=-
+t=17.519 state=fall feet=1122.52,888.85 support=-
+t=17.636 state=fall feet=1122.52,1000.72 support=-
+t=17.669 state=land feet=1122.52,1032.00 support=screen:Top
+finished frames=1352 pointer_polls=930 hidden=false window_polls=8

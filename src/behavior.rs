@@ -57,6 +57,7 @@ pub struct Body {
     pub climb_top: Option<ClimbTop>,
     pub lie_seconds: Option<f64>,
     pub poke_seconds: Option<f64>,
+    pub peek_seconds: Option<f64>,
     pub can_think: bool,
 }
 
@@ -71,6 +72,7 @@ impl Default for Body {
             climb_top: None,
             lie_seconds: None,
             poke_seconds: None,
+            peek_seconds: None,
             can_think: false,
         }
     }
@@ -98,6 +100,10 @@ pub enum State {
     Poke(f64),
     Proud(f64),
     Look(f64),
+    Peek {
+        remaining: f64,
+        wall: SurfaceId,
+    },
     Climb(f64),
     Traverse {
         elapsed: f64,
@@ -124,6 +130,7 @@ impl State {
             Self::Lie(_) | Self::Rise(_) => ("lie", false),
             Self::Think(_) | Self::Look(_) => ("think", false),
             Self::Poke(_) => ("poke", false),
+            Self::Peek { .. } => ("peek", false),
             Self::Climb(_) | Self::Descend { .. } => ("climb", true),
             Self::Traverse { .. } => ("climb-top", false),
             Self::Jump { .. } | Self::Fall(_) => ("fall", true),
@@ -149,6 +156,7 @@ impl State {
         matches!(
             self,
             Self::Walk { .. }
+                | Self::Peek { .. }
                 | Self::Climb(_)
                 | Self::Traverse { .. }
                 | Self::Descend { .. }
@@ -170,7 +178,12 @@ impl State {
         if self.holds_final_pose()
             || matches!(
                 self,
-                Self::Idle(_) | Self::Walk { .. } | Self::Land(_) | Self::Rise(_) | Self::Poke(_)
+                Self::Idle(_)
+                    | Self::Walk { .. }
+                    | Self::Land(_)
+                    | Self::Rise(_)
+                    | Self::Poke(_)
+                    | Self::Peek { .. }
             )
         {
             1.0
@@ -242,7 +255,7 @@ impl Critter {
     /// Model yaw: the walk angle while walking, side-on and facing the wall while climbing.
     pub fn yaw(self, walk_yaw: f32) -> f32 {
         let angle = match self.state {
-            State::Walk { .. } => walk_yaw,
+            State::Walk { .. } | State::Peek { .. } => walk_yaw,
             State::Lie(_) | State::Rise(_) => 1.0,
             State::Climb(_) | State::Traverse { .. } | State::Descend { .. } => FRAC_PI_2,
             _ => REST_YAW,
@@ -264,6 +277,12 @@ impl Critter {
     pub fn cancel_look(&mut self) {
         self.look_at = None;
         if matches!(self.state, State::Look(_)) {
+            self.idle();
+        }
+    }
+
+    pub fn cancel_peek(&mut self) {
+        if matches!(self.state, State::Peek { .. }) {
             self.idle();
         }
     }
@@ -390,6 +409,7 @@ pub fn step_with_activity(
     let surface = follow_support(world, &mut pet);
     if activity != Activity::Free {
         pet.cancel_look();
+        pet.cancel_peek();
     } else if surface.is_none()
         && pet.body.can_think
         && previous_support.is_some_and(|id| {
@@ -472,6 +492,22 @@ pub fn step_with_activity(
                     }
                 } else {
                     pet.feet.x += distance.signum() * stride;
+                }
+            }
+        }
+        State::Peek { remaining, wall } => {
+            if let Some(top) = surface {
+                if let Some(side) = wall_at_descent_start(world, &pet, top, wall) {
+                    if remaining > dt {
+                        pet.state = State::Peek {
+                            remaining: remaining - dt,
+                            wall,
+                        };
+                    } else {
+                        start_descent(&mut pet, side);
+                    }
+                } else {
+                    pet.cancel_peek();
                 }
             }
         }
@@ -677,26 +713,26 @@ fn choose_wall(world: &World, pet: &mut Critter, surface: Surface) -> Option<(Su
 }
 
 fn start_climb(world: &World, pet: &mut Critter, id: SurfaceId) -> bool {
-    if pet
-        .support()
-        .is_some_and(|top| top.edge == Edge::Top && top.window == id.window)
-        && id.window.is_some()
+    if let Some(top_id) = pet.support()
+        && top_id.edge == Edge::Top
+        && top_id.window == id.window
+        && top_id.window.is_some()
     {
-        let Some(wall) = world.surfaces.iter().copied().find(|wall| {
-            wall.id == id
-                && traversal_points(world, pet, *wall).is_some_and(|(_, _, top)| {
-                    (top.x - pet.feet.x).abs() < 1e-6 && (top.y - pet.feet.y).abs() < 1e-6
-                })
-        }) else {
+        let Some(wall) = world
+            .at(top_id, pet.feet)
+            .and_then(|top| wall_at_descent_start(world, pet, top, id))
+        else {
             return false;
         };
-        pet.face(wall_facing(id));
-        pet.attach(wall);
-        // Give the pose time to turn back toward the window before moving off its top.
-        pet.state = State::Traverse {
-            elapsed: -0.30,
-            down: true,
-        };
+        if let Some(remaining) = pet.body.peek_seconds {
+            pet.face(-wall_facing(id));
+            pet.state = State::Peek {
+                remaining,
+                wall: id,
+            };
+        } else {
+            start_descent(pet, wall);
+        }
         return true;
     }
     let contact = pet.contact(world, id, pet.feet);
@@ -784,19 +820,47 @@ fn traversal_points(
         .then_some((top, base, landing))
 }
 
-fn choose_descent(world: &World, pet: &Critter, top: Surface) -> Option<(SurfaceId, f64)> {
+fn descent_start(world: &World, pet: &Critter, top: Surface, wall: Surface) -> Option<Point> {
     pet.body.climb_top?;
-    let window = top.id.window?;
+    if wall.horizontal() || wall.id.window != top.id.window {
+        return None;
+    }
+    let (span, base, point) = traversal_points(world, pet, wall)?;
+    (top.contains(point) && span.origin == top.origin && wall.end - base.y >= MIN_CLIMB)
+        .then_some(point)
+}
+
+fn choose_descent(world: &World, pet: &Critter, top: Surface) -> Option<(SurfaceId, f64)> {
+    top.id.window?;
     world
         .surfaces
         .iter()
-        .filter(|wall| !wall.horizontal() && wall.id.window == Some(window))
-        .filter_map(|&wall| {
-            let (landing, base, point) = traversal_points(world, pet, wall)?;
-            (top.contains(point) && landing.origin == top.origin && wall.end - base.y >= MIN_CLIMB)
-                .then_some((wall.id, point.x))
-        })
+        .filter_map(|&wall| descent_start(world, pet, top, wall).map(|point| (wall.id, point.x)))
         .min_by(|(_, a), (_, b)| (a - pet.feet.x).abs().total_cmp(&(b - pet.feet.x).abs()))
+}
+
+fn wall_at_descent_start(
+    world: &World,
+    pet: &Critter,
+    top: Surface,
+    id: SurfaceId,
+) -> Option<Surface> {
+    world.surfaces.iter().copied().find(|&wall| {
+        wall.id == id
+            && descent_start(world, pet, top, wall).is_some_and(|point| {
+                (point.x - pet.feet.x).abs() < 1e-6 && (point.y - pet.feet.y).abs() < 1e-6
+            })
+    })
+}
+
+fn start_descent(pet: &mut Critter, wall: Surface) {
+    pet.face(wall_facing(wall.id));
+    pet.attach(wall);
+    // Give the pose time to turn back toward the window before moving off its top.
+    pet.state = State::Traverse {
+        elapsed: -0.30,
+        down: true,
+    };
 }
 
 fn traverse(world: &World, pet: &mut Critter, wall: Surface, elapsed: f64, down: bool) {
@@ -983,6 +1047,7 @@ mod tests {
         climb_top: None,
         lie_seconds: Some(1.75),
         poke_seconds: None,
+        peek_seconds: None,
         can_think: true,
     };
 
@@ -1008,7 +1073,10 @@ mod tests {
 
     #[test]
     fn authored_traverse_reaches_both_supports_and_can_reverse() {
-        let body = crate::model::Asset::load(None).unwrap().pet.body;
+        let body = Body {
+            peek_seconds: None,
+            ..crate::model::Asset::load(None).unwrap().pet.body
+        };
         let window = Window {
             id: 7,
             rect: Rect::from_origin_size(Point::new(450.0, 400.0), Point::new(330.0, 500.0)),
@@ -1093,6 +1161,185 @@ mod tests {
         let falling = step(&covered, carried, FRAME, Input::Free);
         assert_eq!(falling.support(), None);
         assert!(matches!(falling.state, State::Fall(_)));
+    }
+
+    const PEEK_WINDOW: Window = Window {
+        id: 27,
+        rect: Rect {
+            left: 400.0,
+            top: 400.0,
+            right: 850.0,
+            bottom: SCREEN.bottom,
+        },
+    };
+
+    fn walking_to_corner(world: &World, edge: Edge) -> (Critter, SurfaceId, Point) {
+        let corner = SurfaceId {
+            window: Some(PEEK_WINDOW.id),
+            edge,
+        };
+        let mut pet = Critter::new(world, 42);
+        pet.body = Body {
+            peek_seconds: Some(0.8),
+            ..crate::model::Asset::load(None).unwrap().pet.body
+        };
+        let wall = world
+            .surfaces
+            .iter()
+            .find(|wall| wall.id == corner)
+            .unwrap();
+        let (top, _, point) = traversal_points(world, &pet, *wall).unwrap();
+        pet.feet = point + Point::new(wall_facing(corner) * 1.0, 0.0);
+        pet.attach(top);
+        assert_eq!(choose_descent(world, &pet, top), Some((corner, point.x)));
+        pet.state = State::Walk {
+            target: point.x,
+            wall: Some(corner),
+        };
+        (pet, corner, point)
+    }
+
+    #[test]
+    fn peeks_once_at_each_real_corner_then_descends_at_all_sizes() {
+        for size in [0.75, 1.0, 1.25] {
+            let world = World::with_size(SCREEN, &[PEEK_WINDOW], size, 140.0);
+            for edge in [Edge::Left, Edge::Right] {
+                let (mut pet, corner, point) = walking_to_corner(&world, edge);
+                pet = step(&world, pet, 0.05, Input::Free);
+                let mut frames = 0;
+                while let State::Peek { wall, .. } = pet.state {
+                    assert_eq!(wall, corner);
+                    assert_eq!(pet.support(), Some(top_of(PEEK_WINDOW)));
+                    assert_eq!(pet.feet, point);
+                    assert_eq!(f64::from(pet.facing), -wall_facing(corner));
+                    assert_eq!(pet.state.shadow(), 1.0);
+                    frames += 1;
+                    assert!(frames <= 49);
+                    pet = step(&world, pet, FRAME, Input::Free);
+                }
+                assert!((48..=49).contains(&frames));
+                assert!(matches!(pet.state, State::Traverse { down: true, .. }));
+                assert_eq!(pet.support(), Some(corner));
+                assert_eq!(pet.feet, point);
+                assert_eq!(f64::from(pet.facing), wall_facing(corner));
+                for _ in 0..720 {
+                    assert!(!matches!(pet.state, State::Peek { .. }));
+                    if pet.support() == Some(GROUND) {
+                        break;
+                    }
+                    pet = step(&world, pet, FRAME, Input::Free);
+                }
+                assert_eq!(pet.support(), Some(GROUND));
+            }
+        }
+    }
+
+    #[test]
+    fn peek_follows_its_window_but_cancels_if_the_corner_no_longer_connects() {
+        let original = World::new(SCREEN, &[PEEK_WINDOW]);
+        let (pet, _, point) = walking_to_corner(&original, Edge::Left);
+        let pet = step(&original, pet, 0.05, Input::Free);
+        assert!(matches!(pet.state, State::Peek { .. }));
+        let shift = Point::new(12.0, -8.0);
+        let moved = Window {
+            rect: Rect {
+                left: PEEK_WINDOW.rect.left + shift.x,
+                top: PEEK_WINDOW.rect.top + shift.y,
+                right: PEEK_WINDOW.rect.right + shift.x,
+                bottom: PEEK_WINDOW.rect.bottom + shift.y,
+            },
+            ..PEEK_WINDOW
+        };
+        let moved_world = World::new(SCREEN, &[moved]);
+        let carried = step(&moved_world, pet, FRAME, Input::Free);
+        assert_eq!(carried.feet, point + shift);
+        assert!(matches!(carried.state, State::Peek { .. }));
+
+        // Split the top between the stance and the corner, preserving both the original
+        // side and the bit of top the pet is on. The detached top span is not a corner.
+        let cover = Window {
+            id: 28,
+            rect: Rect::from_origin_size(
+                Point::new(moved.rect.left + 32.0, moved.rect.top - 20.0),
+                Point::new(30.0, 55.0),
+            ),
+        };
+        let split_world = World::new(SCREEN, &[cover, moved]);
+        let on_top = step(&split_world, carried, FRAME, Input::Free);
+        assert_eq!(on_top.support(), Some(top_of(moved)));
+        assert_eq!(on_top.feet, carried.feet);
+        assert!(matches!(on_top.state, State::Idle(_)));
+
+        let covered = World::new(
+            SCREEN,
+            &[
+                Window {
+                    rect: Rect {
+                        top: moved.rect.top - 20.0,
+                        ..moved.rect
+                    },
+                    ..cover
+                },
+                moved,
+            ],
+        );
+        let empty = World::new(SCREEN, &[]);
+        for world in [&covered, &empty] {
+            let falling = step(world, carried, FRAME, Input::Free);
+            assert!(matches!(falling.state, State::Fall(_)));
+            assert_eq!(falling.support(), None);
+        }
+    }
+
+    #[test]
+    fn clipping_and_interruptions_do_not_start_or_resume_a_peek() {
+        let world = World::new(SCREEN, &[PEEK_WINDOW]);
+        let (walking, corner, _) = walking_to_corner(&world, Edge::Left);
+        let cut_screen = Rect {
+            left: 350.0,
+            ..SCREEN
+        };
+        let clipped = World::new(cut_screen, &[PEEK_WINDOW]);
+        assert!(!clipped.surfaces.iter().any(|span| span.id == corner));
+        let stopped = step(&clipped, walking, 0.05, Input::Free);
+        assert!(matches!(stopped.state, State::Idle(_)));
+        assert_eq!(stopped.support(), Some(top_of(PEEK_WINDOW)));
+
+        let original_behavior = step(
+            &world,
+            Critter {
+                body: Body {
+                    peek_seconds: None,
+                    ..walking.body
+                },
+                ..walking
+            },
+            0.05,
+            Input::Free,
+        );
+        assert!(matches!(
+            original_behavior.state,
+            State::Traverse { down: true, .. }
+        ));
+        assert_eq!(original_behavior.support(), Some(corner));
+
+        let peeking = step(&world, walking, 0.05, Input::Free);
+        assert!(matches!(peeking.state, State::Peek { .. }));
+        for activity in [Activity::Stay, Activity::Follow] {
+            let changed =
+                step_with_activity(&world, peeking, FRAME, Input::Free, activity, peeking.feet);
+            assert_eq!(changed.support(), Some(top_of(PEEK_WINDOW)));
+            assert!(!matches!(
+                changed.state,
+                State::Peek { .. } | State::Traverse { .. }
+            ));
+        }
+        let grabbed = step(&world, peeking, FRAME, Input::Hold(peeking.feet));
+        assert!(matches!(grabbed.state, State::Held));
+        assert_eq!(grabbed.support(), None);
+        let poked = step(&world, peeking, FRAME, Input::Poke(peeking.feet.x));
+        assert!(matches!(poked.state, State::Poke(_)));
+        assert_eq!(poked.support(), Some(top_of(PEEK_WINDOW)));
     }
 
     #[test]

@@ -12,7 +12,7 @@ use serde::Deserialize;
 use std::{collections::BTreeMap, error::Error, fs, io, path::Path};
 
 const STATES: [&str; 7] = ["idle", "walk", "climb", "fall", "land", "dangle", "sit"];
-const OPTIONAL_STATES: [&str; 4] = ["climb-top", "lie", "think", "poke"];
+const OPTIONAL_STATES: [&str; 5] = ["climb-top", "lie", "think", "poke", "peek"];
 
 type LoadResult<T> = Result<T, Box<dyn Error>>;
 
@@ -341,6 +341,7 @@ impl Asset {
         };
         let lie_seconds = duration("lie");
         let poke_seconds = duration("poke");
+        let peek_seconds = duration("peek");
         let can_think = clip("think").is_some();
         Ok(Self {
             pet: Pet {
@@ -357,6 +358,7 @@ impl Asset {
                     climb_top,
                     lie_seconds,
                     poke_seconds,
+                    peek_seconds,
                     can_think,
                 },
                 walk_yaw,
@@ -398,7 +400,7 @@ impl Pet {
                 clip,
                 repeat: !matches!(
                     state,
-                    "land" | "sit" | "climb-top" | "lie" | "think" | "poke"
+                    "land" | "sit" | "climb-top" | "lie" | "think" | "poke" | "peek"
                 ),
                 quick_entry: state == "poke",
             }
@@ -407,7 +409,7 @@ impl Pet {
             let name = self.rig.clips[clip].name.as_str();
             Action {
                 clip,
-                repeat: !matches!(name, "land" | "lie" | "think" | "poke"),
+                repeat: !matches!(name, "land" | "lie" | "think" | "poke" | "peek"),
                 quick_entry: name == "poke",
             }
         }
@@ -1039,6 +1041,99 @@ mod tests {
         let palette = animator.sample(&pet.rig, f64::from(clip.duration));
         let belly = palette[spine].transform_vector3(Vec3::Z).normalize();
         assert!(belly.y < -0.97, "the belly should face the floor: {belly}");
+    }
+
+    #[test]
+    fn naiwa_peek_leans_down_with_planted_soles_and_clears_the_perch() {
+        let Asset { pet, vertices, .. } = Asset::load(None).unwrap();
+        let [head] = naiwa_joints(["head"]);
+        let peek = pet.action("peek", false);
+        let duration = pet.body.peek_seconds.unwrap();
+        let mut animator = Animator::new(&pet.rig, peek);
+        let start = *animator.sample(&pet.rig, 0.0);
+        let soles: Vec<_> = vertices
+            .iter()
+            .filter(|vertex| vertex.position[1] < 0.006)
+            .map(|vertex| (vertex, skinned(&start, vertex)))
+            .collect();
+        assert!(!soles.is_empty());
+        let mut slip = 0.0_f32;
+        let mut lowest = f32::INFINITY;
+        let mut downward = 0.0_f32;
+        let mut forward = 0.0_f32;
+        let head_tip = Vec3::new(0.0, 1.94, 0.085);
+        let starting_tip = start[head].transform_point3(head_tip);
+        for time in sample_times(&pet.rig.clips[peek.clip], 8) {
+            let pose = animator.sample(&pet.rig, f64::from(time));
+            for &(vertex, planted) in &soles {
+                slip = slip.max((skinned(pose, vertex) - planted).length());
+            }
+            lowest = lowest.min(
+                vertices
+                    .iter()
+                    .map(|v| skinned(pose, v).y)
+                    .fold(f32::INFINITY, f32::min),
+            );
+            let tip = pose[head].transform_point3(head_tip);
+            downward = downward.max(starting_tip.y - tip.y);
+            forward = forward.max(tip.z - starting_tip.z);
+        }
+        let point_scale = pet.points_per_unit;
+        println!(
+            "peek duration={duration:.3}s soles={:.3}pt min_y={:.3}pt head_down={:.3}pt head_forward={:.3}pt",
+            slip * point_scale,
+            lowest * point_scale,
+            downward * point_scale,
+            forward * point_scale
+        );
+        assert!(slip * point_scale < 0.5);
+        assert!(lowest * point_scale > -0.5);
+        assert!(downward * point_scale > 3.0 && forward * point_scale > 3.0);
+        assert!(
+            start
+                .iter()
+                .zip(animator.sample(&pet.rig, duration))
+                .all(|(a, b)| a.abs_diff_eq(*b, 1e-4))
+        );
+
+        let yaw = |from: f32, to: f32, t: f64| {
+            from + (to - from).clamp(-10.0 * t as f32, 10.0 * t as f32)
+        };
+        let path = pet.body.climb_top.unwrap();
+        let (mut ingress_overlap, mut egress_overlap) = (0.0_f32, 0.0_f32);
+        for side in [-1.0_f32, 1.0] {
+            // Window occupies x*side >= 0, y <= 0, with feet one body width in from the corner.
+            let offset = pet.body.length as f32 * side;
+            let stand = |vertex: Vec3, angle: f32| {
+                let x = (Quat::from_rotation_y(angle) * vertex).x * point_scale + offset;
+                (x * side).min(-vertex.y * point_scale)
+            };
+            for phase in [0.0, 0.25, 0.5, 0.75] {
+                let mut ingress = Animator::new(&pet.rig, pet.action("walk", true));
+                ingress.select(&pet.rig, peek, phase, Some(phase));
+                for frame in 0..=24 {
+                    let pose = ingress.sample(&pet.rig, phase + f64::from(frame) / 120.0);
+                    for vertex in &vertices {
+                        ingress_overlap =
+                            ingress_overlap.max(stand(skinned(pose, vertex), -side * pet.walk_yaw));
+                    }
+                }
+            }
+            let mut egress = Animator::new(&pet.rig, peek);
+            let top = pet.action("climb-top", false);
+            egress.select(&pet.rig, top, duration, None);
+            egress.set_phase(path.duration, 0.0, duration);
+            for frame in 0..=36 {
+                let dt = f64::from(frame) / 120.0;
+                let pose = egress.sample(&pet.rig, duration + dt);
+                let angle = yaw(-side * pet.walk_yaw, side * std::f32::consts::FRAC_PI_2, dt);
+                for vertex in &vertices {
+                    egress_overlap = egress_overlap.max(stand(skinned(pose, vertex), angle));
+                }
+            }
+        }
+        println!("peek transition penetration in={ingress_overlap:.3}pt out={egress_overlap:.3}pt");
+        assert!(ingress_overlap < 1.0 && egress_overlap < 0.8);
     }
 
     #[test]

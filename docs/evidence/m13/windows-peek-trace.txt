@@ -1,0 +1,17 @@
+Windows 11 26H2 / RTX 5070 / native DX12 / seed 943 / default small / isolated TOML
+Application trace: walk to a real window corner, peek, turn, then descend
+peek_seconds=0.883 unchanged_anchor=1016.02,430.00
+seed=943 visible=Rect { left: 0.0, top: 0.0, right: 1706.6666666666667, bottom: 912.0 } feet_bounds=Rect { left: 65.0, top: 148.0, right: 1641.6666666666667, bottom: 912.0 }
+backend=Dx12 adapter=NVIDIA GeForce RTX 5070 type=DiscreteGpu
+t=16.664 state=walk feet=1016.02,430.00 support=725400:Top
+t=16.681 state=peek feet=1016.02,430.00 support=725400:Top
+t=16.798 state=peek feet=1016.02,430.00 support=725400:Top
+t=16.914 state=peek feet=1016.02,430.00 support=725400:Top
+t=17.014 state=peek feet=1016.02,430.00 support=725400:Top
+t=17.131 state=peek feet=1016.02,430.00 support=725400:Top
+t=17.231 state=peek feet=1016.02,430.00 support=725400:Top
+t=17.348 state=peek feet=1016.02,430.00 support=725400:Top
+t=17.465 state=peek feet=1016.02,430.00 support=725400:Top
+t=17.564 state=climb-down feet=1016.02,430.00 support=725400:Left
+t=18.881 state=descend feet=897.14,523.77 support=725400:Left
+finished frames=1524 pointer_polls=960 hidden=false window_polls=11

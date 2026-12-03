@@ -32,6 +32,10 @@ macOS 发行包未经过 Apple 公证。如果首次打开被拦截，确认文�
 
 ## 实机演示
 
+![Windows 实机对照：左边扔中窗台后坐下，右边没扔中、落回桌面](docs/showcase/naiwa-window-toss-windows.webp)
+
+上面是 Windows 的两次抛掷对照：左边落在窗台上，奶蛙得意地坐下；右边落回桌面，奶蛙站起来。画面来自 M12 的实际桌面窗口，拖放手势由录制脚本回放。
+
 | macOS · 扶肚散步 | Windows · 翻上窗口顶边 |
 | --- | --- |
 | <img src="docs/showcase/naiwa-walk-macos.gif" height="210" alt="奶蛙扶着肚子，从停驻过渡到走路"> | <img src="docs/evidence/m11/windows-traverse.png" height="210" alt="奶蛙沿真实应用窗口的侧边攀爬，抬手伸向窗口顶边"> |

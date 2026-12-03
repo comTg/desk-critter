@@ -1,0 +1,20 @@
+Windows 11 26H2 / RTX 5070 / DX12 / main display 3840x2160, 192 DPI
+Toss replay: M12 commit 811e64f, temporary in-process pointer replay only; original Actor, collision, animation and rendering.
+Command: desk-critter --mode pet --seed 42 --trace --config <isolated empty TOML> --duration 8
+
+hit
+recording_down elapsed=0.348 cursor=1920.0,1972.0
+t=0.565 state=held feet=957.69,1025.17 support=-
+recording_up elapsed=1.532 cursor=1800,1396
+t=1.532 state=fall feet=900.00,744.00 support=-
+t=2.016 state=land feet=963.77,824.00 support=4395472:Top
+t=2.666 state=proud feet=963.77,824.00 support=4395472:Top
+finished frames=244 pointer_polls=241 hidden=false window_polls=2
+
+miss
+recording_down elapsed=0.347 cursor=1920.0,1972.0
+t=0.564 state=held feet=961.70,1025.43 support=-
+recording_up elapsed=1.531 cursor=2113.3333333333335,1396
+t=1.531 state=fall feet=1056.67,744.00 support=-
+t=2.348 state=land feet=1165.42,1032.00 support=screen:Top
+finished frames=340 pointer_polls=241 hidden=false window_polls=2

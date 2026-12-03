@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Add the M12 reaction to the trusted Naiwa Blender export, without re-exporting.
+"""Append Naiwa's poke (default) or peek to a trusted GLB, without re-exporting.
 
-After tools/build-naiwa.py exports a fresh model, run:
-    blender -b --factory-startup --python-exit-code 1 --python tools/add-naiwa-poke.py -- art/naiwa/model.glb assets/pets/naiwa/model.glb
-Or run the script directly with a Python interpreter that has Blender's bpy.
-The source must be a fresh export without poke. Existing GLB data stays intact.
+Run with Blender or a Python interpreter that has bpy. For example, after
+adding poke to a fresh export, append peek with:
+    blender -b --factory-startup --python-exit-code 1 --python tools/add-naiwa-poke.py -- --clip peek source.glb output.glb
+The source must not already contain the selected clip. Existing GLB data stays intact.
 """
 
 import argparse
@@ -125,10 +125,55 @@ def movement(poses):
         yield (hand, "rotation"), rotated(hand, [(4*h, 4*sign*h, 5*sign*h) for h in lift], lower_frame)
 
 
-def add_poke(source):
+# Lead with the chest, let the head dip a fraction later, hold just long
+# enough to read at small scale, and settle before turning onto the wall.
+# Time, spine lean, relative head nod (both normalized to peak).
+PEEK_BEATS = (
+    (.000, .00, .00),
+    (.045, .04, .00),
+    (.100, .25, .08),
+    (.170, .68, .32),
+    (.235, .95, .72),
+    (.310, 1.0, 1.0),
+    (.440, .99, .98),
+    (.545, .92, .94),
+    (.630, .69, .78),
+    (.715, .35, .43),
+    (.800, .08, .10),
+    (.880, .00, .00),
+)
+
+
+def peek_movement(poses):
+    def rotation(name):
+        x, y, z, w = poses[name, "rotation"]
+        return Quaternion((w, x, y, z)).normalized()
+
+    def pitch_keys(name, parent, degrees, cue):
+        axis = parent.inverted() @ Vector((1, 0, 0))
+        for beat in PEEK_BEATS:
+            strength = beat[cue]
+            if strength == 0:
+                yield poses[name, "rotation"]
+            else:
+                q = (Quaternion(axis, math.radians(degrees * strength)) @ rotation(name)).normalized()
+                yield (q.x, q.y, q.z, q.w)
+
+    # GLB scene axes: +Y is up, +Z is forward. Rotate the upper body only;
+    # hips, feet and root are held at the idle pose for the entire shot.
+    hips = rotation("root_motion") @ rotation("hips")
+    yield ("spine", "rotation"), list(pitch_keys("spine", hips, 22, 1))
+    base = Vector(poses["spine", "translation"])
+    forward_down = hips.inverted() @ Vector((0, -.105, .085))
+    yield ("spine", "translation"), [tuple(base + forward_down * lean) for _, lean, _ in PEEK_BEATS]
+    chest = hips @ rotation("spine")
+    yield ("head", "rotation"), list(pitch_keys("head", chest, 16, 2))
+
+
+def append_idle_clip(source, name, beats, animate):
     doc, original_blob = load_glb(source)
     names = {a["name"]: a for a in doc["animations"]}
-    require("idle" in names and "poke" not in names, "expected fresh Naiwa export with idle and no poke")
+    require("idle" in names and name not in names, f"expected Naiwa export with idle and no {name}")
     idle = names["idle"]
     blob = bytearray(original_blob)
 
@@ -147,7 +192,7 @@ def add_poke(source):
         return index
 
     fixed_time = accessor([(0.0,)], "SCALAR")
-    moving_time = accessor([(t,) for t, *_ in BEATS], "SCALAR")
+    moving_time = accessor([(t,) for t, *_ in beats], "SCALAR")
     base, tracks = {}, {}
     for channel in idle["channels"]:
         target = channel["target"]
@@ -160,8 +205,9 @@ def add_poke(source):
         )
         output = sampler["output"]
         base[key], tracks[key] = first_key(doc, original_blob, output), (target, output)
-    adjusted = dict(movement(base))
-    clip = {"name": "poke", "channels": [], "samplers": []}
+    adjusted = dict(animate(base))
+    require(adjusted.keys() <= tracks.keys(), "missing idle track for authored movement")
+    clip = {"name": name, "channels": [], "samplers": []}
     for key, (target, output) in tracks.items():
         acc = doc["accessors"][output]
         if key in adjusted:
@@ -183,13 +229,23 @@ def add_poke(source):
     return dump_glb(doc, blob)
 
 
+def add_poke(source):
+    return append_idle_clip(source, "poke", BEATS, movement)
+
+
+def add_peek(source):
+    return append_idle_clip(source, "peek", PEEK_BEATS, peek_movement)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--clip", choices=("poke", "peek"), default="poke")
     parser.add_argument("source", type=Path)
     parser.add_argument("output", type=Path)
     argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else sys.argv[1:]
     args = parser.parse_args(argv)
-    args.output.write_bytes(add_poke(args.source.read_bytes()))
+    append = add_peek if args.clip == "peek" else add_poke
+    args.output.write_bytes(append(args.source.read_bytes()))
 
 
 if __name__ == "__main__":

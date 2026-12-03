@@ -108,7 +108,9 @@ impl Actor {
         if let Some(cursor) = cursor {
             self.pointer_moved(cursor);
         }
+        let mut stopped_walking = None;
         let action = if let Some(sim) = &mut self.simulation {
+            let was_walking = matches!(sim.critter.state, State::Walk { .. });
             let input = if let (Some(drag), Some(cursor)) = (&mut self.drag, cursor) {
                 drag.sample(now, cursor);
                 Input::Hold(cursor - drag.offset)
@@ -116,6 +118,10 @@ impl Actor {
                 Input::Free
             };
             sim.advance(elapsed, input, activity, cursor.unwrap_or_default());
+            if was_walking && matches!(sim.critter.state, State::Peek { .. }) {
+                // Settle from the last step instead of playing another step while stationary.
+                stopped_walking = Some(elapsed);
+            }
             self.center = render_center(sim.rendered_feet(elapsed), size, self.pet.height_points);
             let target = sim.facing_yaw(&self.pet);
             let turn = (elapsed - self.pose_time).min(0.1) as f32 * 10.0;
@@ -153,7 +159,8 @@ impl Actor {
         } else {
             None
         };
-        self.animator.select(&self.pet.rig, action, elapsed, held);
+        self.animator
+            .select(&self.pet.rig, action, elapsed, held.or(stopped_walking));
         let phase = self
             .simulation
             .as_ref()
@@ -260,6 +267,7 @@ impl Actor {
         let was_dragging = self.drag.take().is_some();
         if let Some(sim) = &mut self.simulation {
             sim.critter.cancel_look();
+            sim.critter.cancel_peek();
             if was_dragging {
                 sim.critter.relocate(&sim.world, sim.critter.feet, false);
             }
@@ -419,6 +427,49 @@ mod tests {
         assert!(!actor.release(now, 0.4, drop, Activity::Free));
         assert_eq!(actor.center, start + Point::new(35.0, 17.0));
         assert!(actor.step(now, 0.5, None, Activity::Free, 1.0));
+    }
+
+    #[test]
+    fn lifecycle_cancellation_ends_the_peek_and_restores_the_idle_frame_tier() {
+        use crate::world::{Edge, SurfaceId};
+
+        let mut actor = actor(Mode::Pet);
+        let now = Instant::now();
+        let rect = Rect::from_origin_size(Point::new(450.0, 400.0), Point::new(500.0, 600.0));
+        let sim = actor.simulation.as_mut().unwrap();
+        sim.update_world(SCREEN, &[Window { id: 7, rect }], 1.0);
+        let x = rect.left + sim.critter.body.length;
+        let on_top = SurfaceId {
+            window: Some(7),
+            edge: Edge::Top,
+        };
+        sim.critter
+            .relocate(&sim.world, Point::new(x, rect.top - 10.0), false);
+        sim.advance(0.1, Input::Free, Activity::Free, Point::default());
+        sim.advance(0.2, Input::Free, Activity::Free, Point::default());
+        assert_eq!(sim.critter.support(), Some(on_top));
+        sim.critter.state = State::Walk {
+            target: x,
+            wall: Some(SurfaceId {
+                edge: Edge::Left,
+                ..on_top
+            }),
+        };
+        assert!(!actor.step(now, 0.2, None, Activity::Free, 1.0));
+        assert!(matches!(state(&actor), State::Peek { .. }));
+        assert_eq!(actor.frame_rate(144, false), 60);
+        let start = feet(&actor);
+
+        actor.cancel_pointer(); // Shared pause/hide path on both platforms.
+        assert!(matches!(state(&actor), State::Idle(_)));
+        for frame in 13..=44 {
+            let elapsed = f64::from(frame) / 60.0;
+            actor.step(now, elapsed, None, Activity::Free, 1.0);
+            actor.animator.sample(&actor.pet.rig, elapsed);
+            assert!(matches!(state(&actor), State::Idle(_)));
+            assert_eq!(feet(&actor), start);
+        }
+        assert_eq!(actor.frame_rate(144, false), 30);
     }
 
     #[test]
