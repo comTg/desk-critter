@@ -1,0 +1,7 @@
+animation=cola elapsed=24.010
+cola frame=idle phase=0.093 index_count=29292
+cola frame=lift phase=0.627 index_count=30276
+cola frame=sip phase=1.244 index_count=30276
+cola frame=recoil phase=1.595 index_count=30276
+cola frame=put-away phase=2.962 index_count=29292
+finished frames=1736 pointer_polls=869 hidden=false window_polls=0 fast_polls=0 frame_gaps=1

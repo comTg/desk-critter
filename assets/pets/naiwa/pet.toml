@@ -23,6 +23,36 @@ lie = "lie"
 think = "think"
 poke = "poke"
 peek = "peek"
+cola = "cola"
+magnifier = "magnifier"
+umbrella = "umbrella"
+fan = "fan"
+handkerchief = "handkerchief"
+
+[cola]
+material = "prop:cola"
+visible-from = 0.28
+visible-until = 2.78
+
+[props.magnifier]
+material = "prop:magnifier"
+visible-from = 0.36
+visible-until = 2.44
+
+[props.umbrella]
+material = "prop:umbrella"
+visible-from = 0.32
+visible-until = 3.36
+
+[props.fan]
+material = "prop:fan"
+visible-from = 0.28
+visible-until = 2.54
+
+[props.handkerchief]
+material = "prop:handkerchief"
+visible-from = 0.34
+visible-until = 3.24
 
 [[hit-capsules]]
 joint = "hips"

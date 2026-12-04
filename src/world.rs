@@ -32,6 +32,13 @@ impl Rect {
         )
     }
 
+    pub fn fits(self, inner: Self) -> bool {
+        inner.left >= self.left
+            && inner.right <= self.right
+            && inner.top >= self.top
+            && inner.bottom <= self.bottom
+    }
+
     pub fn center(self) -> Point {
         Point::new(
             (self.left + self.right) * 0.5,
@@ -104,6 +111,9 @@ pub struct World {
     pub surfaces: Vec<Surface>,
     /// The pet size the bounds were built for; pet measurements scale with it.
     pub size: f64,
+    pub prop_view: Option<(Rect, f32)>,
+    screen: Rect,
+    windows: Vec<Window>,
 }
 
 impl World {
@@ -160,6 +170,41 @@ impl World {
             bounds,
             surfaces,
             size,
+            prop_view: None,
+            screen,
+            windows: windows.to_vec(),
+        }
+    }
+
+    pub fn room_for_prop(&self, area: Rect, surface: Surface) -> bool {
+        // Foot meshes can cross the mathematical support plane by a fraction of a point.
+        let above = Rect {
+            bottom: area.bottom.min(surface.fixed),
+            ..area
+        };
+        if !self.screen.fits(above)
+            || self
+                .prop_view
+                .is_some_and(|(viewport, _)| !viewport.fits(area))
+        {
+            return false;
+        }
+        if let Some(id) = surface.id.window {
+            area.left >= surface.start
+                && area.right <= surface.end
+                && !self
+                    .windows
+                    .iter()
+                    .take_while(|window| window.id != id)
+                    .any(|window| {
+                        let r = window.rect;
+                        r.left < above.right
+                            && r.right > above.left
+                            && r.top < above.bottom
+                            && r.bottom > above.top
+                    })
+        } else {
+            true
         }
     }
 

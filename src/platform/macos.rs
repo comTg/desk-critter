@@ -763,6 +763,9 @@ impl Overlay {
         let old_size = self.settings.size.scale();
         let new_visibility = self.settings.hide_fullscreen != settings.hide_fullscreen
             || self.settings.hidden != settings.hidden;
+        if self.settings.activity != settings.activity {
+            self.actor.cancel_prop();
+        }
         self.settings = settings;
         if new_visibility {
             self.read_fullscreen_geometry();
@@ -878,6 +881,9 @@ impl Overlay {
         if !self.settings.current_screen_only {
             self.cross_displays(cursor);
         }
+        if self.actor.simulation.is_some() {
+            self.actor.set_prop_view(self.panel_origin());
+        }
         let freeze_after = self
             .actor
             .step(Instant::now(), elapsed, cursor, activity, size);
@@ -955,6 +961,7 @@ impl Overlay {
         let actor = &mut self.actor;
         let local = actor.center - origin;
         let sample_time = actor.still_pose_time.unwrap_or(elapsed);
+        let prop_phase = actor.prop_phase();
         let palette = actor.animator.sample(&actor.pet.rig, sample_time);
         let result = self.renderer.draw(
             Viewport {
@@ -967,6 +974,7 @@ impl Overlay {
                     .as_ref()
                     .map(|sim| screen_clip(sim.screen, origin, actor.viewport, scale)),
                 shadow: actor.simulation.as_ref().map_or(1.0, Simulation::shadow),
+                prop_phase,
             },
             actor.yaw,
             &actor.pet,

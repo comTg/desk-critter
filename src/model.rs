@@ -5,14 +5,16 @@ use crate::behavior::{
     Body, CLIMB_TOP_SAMPLES, ClimbTop, DEFAULT_CLIMB_SPEED, DEFAULT_WALK_SPEED, REST_YAW,
 };
 use crate::motion::{PET_HEIGHT, Point};
+use crate::prop::{PropKind, PropMotion, PropPhase, Sweep};
 use bytemuck::{Pod, Zeroable};
 use glam::{Mat4, Quat, Vec2, Vec3, Vec4};
 use gltf::{animation, buffer, mesh};
 use serde::Deserialize;
-use std::{collections::BTreeMap, error::Error, fs, io, path::Path};
+use std::{collections::BTreeMap, error::Error, fs, io, ops::Range, path::Path};
 
 const STATES: [&str; 7] = ["idle", "walk", "climb", "fall", "land", "dangle", "sit"];
 const OPTIONAL_STATES: [&str; 5] = ["climb-top", "lie", "think", "poke", "peek"];
+const PROP_PREFIX: &str = "prop:";
 
 type LoadResult<T> = Result<T, Box<dyn Error>>;
 
@@ -48,6 +50,23 @@ struct PetConfig {
     climb_top_root: Option<String>,
     animations: BTreeMap<String, String>,
     hit_capsules: Vec<CapsuleConfig>,
+    cola: Option<PropConfig>,
+    #[serde(default)]
+    props: BTreeMap<String, PropConfig>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "kebab-case", deny_unknown_fields)]
+struct PropConfig {
+    material: String,
+    visible_from: f64,
+    visible_until: f64,
+}
+
+struct Prop {
+    clip: usize,
+    visible: Range<f64>,
+    indices: Range<u32>,
 }
 
 #[derive(Deserialize)]
@@ -70,6 +89,8 @@ pub struct Pet {
     pub shadow_half_width: f32,
     actions: Option<Vec<(&'static str, usize)>>,
     capsules: Vec<Capsule>,
+    body_index_count: u32,
+    props: [Option<Prop>; PropKind::COUNT],
 }
 
 pub struct Asset {
@@ -98,7 +119,18 @@ impl Asset {
         }
     }
 
-    fn from_glb(bytes: &[u8], config: Option<PetConfig>) -> LoadResult<Self> {
+    #[cfg(test)]
+    pub(crate) fn load_bundled_body() -> LoadResult<Self> {
+        let mut config: PetConfig = toml::from_str(include_str!("../assets/pets/naiwa/pet.toml"))?;
+        config.cola = None;
+        config.props.clear();
+        Self::from_glb(
+            include_bytes!("../assets/pets/naiwa/model.glb"),
+            Some(config),
+        )
+    }
+
+    fn from_glb(bytes: &[u8], mut config: Option<PetConfig>) -> LoadResult<Self> {
         let asset = gltf::Gltf::from_slice(bytes)?;
         let blob = asset
             .blob
@@ -179,9 +211,15 @@ impl Asset {
 
         let mut vertices = Vec::new();
         let mut indices = Vec::new();
-        for primitive in mesh.primitives() {
+        for primitive in mesh.primitives().filter(|primitive| {
+            !primitive
+                .material()
+                .name()
+                .is_some_and(|name| name.starts_with(PROP_PREFIX))
+        }) {
             append_primitive(primitive, blob, joint_count, &mut vertices, &mut indices)?;
         }
+        let body_index_count = u32::try_from(indices.len())?;
         let bounds = Bounds::of(vertices.iter().map(|vertex| Vec3::from(vertex.position)))
             .ok_or("GLB mesh has no vertices")?;
         let height = bounds.max.y - bounds.min.y;
@@ -231,6 +269,22 @@ impl Asset {
                 .position(|node| node.name() == Some(name))
                 .ok_or_else(|| format!("pet.toml references missing joint {name}"))
         };
+        let mut prop_configs = [const { None }; PropKind::COUNT];
+        if let Some(config) = &mut config {
+            for kind in PropKind::ALL {
+                let mapping = config.props.remove(kind.name()).or_else(|| {
+                    if kind == PropKind::Cola {
+                        config.cola.take()
+                    } else {
+                        None
+                    }
+                });
+                prop_configs[kind as usize] = mapping.zip(config.animations.remove(kind.name()));
+            }
+            if !config.props.is_empty() {
+                return Err("pet.toml has an unknown prop".into());
+            }
+        }
         let mut climb_top = None;
         let (origin, height_points, speeds, grip, capsules, actions) = if let Some(config) = config
         {
@@ -340,9 +394,63 @@ impl Asset {
                 .filter(|seconds| seconds.is_finite() && *seconds > 0.0)
         };
         let lie_seconds = duration("lie");
+        let sit_seconds = duration("sit").unwrap_or(0.0);
         let poke_seconds = duration("poke");
         let peek_seconds = duration("peek");
         let can_think = clip("think").is_some();
+        let mut actions = actions;
+        let body_vertices = vertices.len();
+        let mut props = [const { None }; PropKind::COUNT];
+        let mut motions = [None; PropKind::COUNT];
+        for (kind, mapping) in PropKind::ALL.into_iter().zip(prop_configs) {
+            let Some((config, name)) = mapping else {
+                continue;
+            };
+            let Some(clip) = rig.clips.iter().position(|clip| clip.name == name) else {
+                continue;
+            };
+            let Some(primitive) = mesh.primitives().find(|primitive| {
+                config.material.starts_with(PROP_PREFIX)
+                    && primitive.material().name() == Some(config.material.as_str())
+            }) else {
+                continue;
+            };
+            let seconds = f64::from(rig.clips[clip].duration);
+            if !(2.0..=4.0).contains(&seconds) {
+                return Err(
+                    format!("pet.toml {} clip must last 2 to 4 seconds", kind.name()).into(),
+                );
+            }
+            let visible = config.visible_from..config.visible_until;
+            if !(0.0 <= visible.start && visible.start < visible.end && visible.end <= seconds) {
+                return Err(format!(
+                    "pet.toml has an invalid {} visibility interval",
+                    kind.name()
+                )
+                .into());
+            }
+            let start = u32::try_from(indices.len())?;
+            let vertex_start = vertices.len();
+            append_primitive(primitive, blob, joint_count, &mut vertices, &mut indices)?;
+            if let Some(actions) = &mut actions {
+                actions.push((kind.name(), clip));
+            }
+            let sweep = measure_prop(
+                &rig,
+                clip,
+                &vertices[..body_vertices],
+                &vertices[vertex_start..],
+                &visible,
+                origin,
+                points_per_unit,
+            );
+            props[kind as usize] = Some(Prop {
+                clip,
+                visible,
+                indices: start..u32::try_from(indices.len())?,
+            });
+            motions[kind as usize] = Some(PropMotion { seconds, sweep });
+        }
         Ok(Self {
             pet: Pet {
                 rig,
@@ -357,8 +465,10 @@ impl Asset {
                     length: points(diameter.x),
                     climb_top,
                     lie_seconds,
+                    sit_seconds,
                     poke_seconds,
                     peek_seconds,
+                    props: motions,
                     can_think,
                 },
                 walk_yaw,
@@ -366,6 +476,8 @@ impl Asset {
                 shadow_half_width,
                 actions,
                 capsules,
+                body_index_count,
+                props,
             },
             vertices,
             indices,
@@ -385,12 +497,38 @@ fn state_clip(actions: Option<&[(&str, usize)]>, clips: &[Clip], name: &str) -> 
 }
 
 impl Pet {
+    pub fn prop_for_clip(&self, clip: usize) -> Option<PropKind> {
+        PropKind::ALL.into_iter().find(|&kind| {
+            self.props[kind as usize]
+                .as_ref()
+                .is_some_and(|prop| prop.clip == clip)
+        })
+    }
+
+    pub fn draw_ranges(&self, phase: Option<PropPhase>) -> (Range<u32>, Option<Range<u32>>) {
+        let body = 0..self.body_index_count;
+        let prop = phase.and_then(|phase| {
+            self.props[phase.kind as usize]
+                .as_ref()
+                .filter(|prop| prop.visible.contains(&phase.elapsed))
+        });
+        match prop {
+            Some(prop) if prop.indices.start == body.end => (0..prop.indices.end, None),
+            Some(prop) => (body, Some(prop.indices.clone())),
+            None => (body, None),
+        }
+    }
+
     pub fn action(&self, name: &str, repeat: bool) -> Action {
         Action {
             clip: state_clip(self.actions.as_deref(), &self.rig.clips, name).unwrap_or(0),
             repeat,
             quick_entry: name == "poke",
         }
+    }
+
+    pub fn demo_len(&self) -> usize {
+        self.actions.as_ref().map_or(self.rig.clips.len(), Vec::len)
     }
 
     pub fn demo_action(&self, step: usize) -> Action {
@@ -401,7 +539,7 @@ impl Pet {
                 repeat: !matches!(
                     state,
                     "land" | "sit" | "climb-top" | "lie" | "think" | "poke" | "peek"
-                ),
+                ) && self.prop_for_clip(clip).is_none(),
                 quick_entry: state == "poke",
             }
         } else {
@@ -696,6 +834,51 @@ fn dominant_joint(vertex: &Vertex) -> usize {
 
 /// The front-most point of the climb clip and the highest point of the gripping joints
 /// (of the whole model when none are named), in model units from the foot origin.
+fn measure_prop(
+    rig: &Rig,
+    clip: usize,
+    body: &[Vertex],
+    prop: &[Vertex],
+    visible: &Range<f64>,
+    origin: Vec3,
+    points_per_unit: f32,
+) -> Sweep {
+    let duration = f64::from(rig.clips[clip].duration);
+    let mut animator = Animator::new(
+        rig,
+        Action {
+            clip,
+            repeat: false,
+            quick_entry: false,
+        },
+    );
+    let mut min = Vec3::splat(f32::INFINITY);
+    let mut max = Vec3::splat(f32::NEG_INFINITY);
+    let steps = (duration * 60.0).ceil().max(1.0) as u32;
+    // Include the visibility boundaries even when they lie between sample frames.
+    for time in (0..=steps)
+        .map(|i| duration * f64::from(i) / f64::from(steps))
+        .chain([visible.start, visible.end])
+    {
+        let pose = animator.sample(rig, time);
+        let prop = if time >= visible.start && time <= visible.end {
+            prop
+        } else {
+            &[]
+        };
+        for vertex in body.iter().chain(prop) {
+            let point = (skinned(pose, vertex) - origin) * points_per_unit;
+            min = min.min(point);
+            max = max.max(point);
+        }
+    }
+    // Leave a point of clearance around the sampled sweep, except at the feet.
+    Sweep {
+        min: (min - Vec3::new(1.0, 0.0, 1.0)).to_array().map(f64::from),
+        max: (max + Vec3::ONE).to_array().map(f64::from),
+    }
+}
+
 fn measure_climb(
     rig: &Rig,
     clip: usize,
@@ -795,7 +978,7 @@ mod tests {
 
     #[test]
     fn naiwa_climbs_with_its_front_at_the_wall_and_its_hands_at_the_top() {
-        let Asset { pet, vertices, .. } = Asset::load(None).unwrap();
+        let Asset { pet, vertices, .. } = Asset::load_bundled_body().unwrap();
         let climb = pet.action("climb", true);
         let hands = naiwa_joints(["hand.L", "hand.R"]);
         let mut animator = Animator::new(&pet.rig, climb);
@@ -837,7 +1020,7 @@ mod tests {
 
     #[test]
     fn naiwa_climb_keeps_each_planted_hand_and_opposite_foot_still() {
-        let Asset { pet, vertices, .. } = Asset::load(None).unwrap();
+        let Asset { pet, vertices, .. } = Asset::load_bundled_body().unwrap();
         let climb = pet.action("climb", true);
         let contact = f64::from(pet.rig.clips[climb.clip].duration) / 2.0;
         let names = ["hand.L", "foot.R", "hand.R", "foot.L"];
@@ -884,7 +1067,7 @@ mod tests {
 
     #[test]
     fn naiwa_top_pose_and_root_traverse_the_corner_in_both_directions() {
-        let Asset { pet, vertices, .. } = Asset::load(None).unwrap();
+        let Asset { pet, vertices, .. } = Asset::load_bundled_body().unwrap();
         let path = pet.body.climb_top.unwrap();
         let action = pet.action("climb-top", false);
         let mut crossing = Animator::new(&pet.rig, action);
@@ -976,7 +1159,7 @@ mod tests {
 
     #[test]
     fn naiwa_planted_sole_stays_on_the_ground_as_the_desktop_moves() {
-        let Asset { pet, vertices, .. } = Asset::load(None).unwrap();
+        let Asset { pet, vertices, .. } = Asset::load_bundled_body().unwrap();
         let walk = pet.action("walk", true);
         let (sin, cos) = pet.walk_yaw.sin_cos();
         for scale in [0.75, 1.0, 1.25] {
@@ -1024,7 +1207,7 @@ mod tests {
 
     #[test]
     fn naiwa_lies_belly_down_without_sinking_through_the_floor() {
-        let Asset { pet, vertices, .. } = Asset::load(None).unwrap();
+        let Asset { pet, vertices, .. } = Asset::load_bundled_body().unwrap();
         let [spine] = naiwa_joints(["spine"]);
         let lie = pet.action("lie", false);
         let clip = &pet.rig.clips[lie.clip];
@@ -1045,7 +1228,7 @@ mod tests {
 
     #[test]
     fn naiwa_peek_leans_down_with_planted_soles_and_clears_the_perch() {
-        let Asset { pet, vertices, .. } = Asset::load(None).unwrap();
+        let Asset { pet, vertices, .. } = Asset::load_bundled_body().unwrap();
         let [head] = naiwa_joints(["head"]);
         let peek = pet.action("peek", false);
         let duration = pet.body.peek_seconds.unwrap();
@@ -1137,20 +1320,180 @@ mod tests {
     }
 
     #[test]
+    fn cola_draws_only_with_a_complete_mapping_and_during_its_visible_interval() {
+        let bytes = include_bytes!("../assets/pets/naiwa/model.glb");
+        let config = || -> PetConfig {
+            toml::from_str(include_str!("../assets/pets/naiwa/pet.toml")).unwrap()
+        };
+        let Asset { pet, indices, .. } = Asset::from_glb(bytes, Some(config())).unwrap();
+        let cola = pet.props[PropKind::Cola as usize].as_ref().unwrap();
+        let action = pet.action("cola", false);
+        assert_eq!(pet.prop_for_clip(action.clip), Some(PropKind::Cola));
+        let body = pet.draw_ranges(None).0;
+        assert_eq!(body.end, cola.indices.start);
+        let phase = |elapsed| {
+            Some(PropPhase {
+                kind: PropKind::Cola,
+                elapsed,
+            })
+        };
+        assert_eq!(pet.draw_ranges(phase(0.0)), (body.clone(), None));
+        assert_eq!(
+            pet.draw_ranges(phase(cola.visible.start)),
+            (0..cola.indices.end, None)
+        );
+        assert_eq!(
+            pet.draw_ranges(phase(cola.visible.end)),
+            (body.clone(), None)
+        );
+        assert_eq!(pet.draw_ranges(phase(f64::NAN)), (body.clone(), None));
+
+        let mut no_clip = config();
+        no_clip.animations.remove("cola");
+        let mut no_mapping = config();
+        no_mapping.cola = None;
+        let mut unknown_clip = config();
+        unknown_clip
+            .animations
+            .insert("cola".to_owned(), "missing".to_owned());
+        let mut no_mesh = config();
+        no_mesh.cola.as_mut().unwrap().material = "prop:missing".to_owned();
+        for missing in [no_clip, no_mapping, unknown_clip, no_mesh] {
+            let asset = Asset::from_glb(bytes, Some(missing)).unwrap();
+            assert!(asset.pet.body.props[PropKind::Cola as usize].is_none());
+            assert_eq!(asset.pet.prop_for_clip(cola.clip), None);
+            assert_eq!(
+                &indices[..body.end as usize],
+                &asset.indices[..body.end as usize]
+            );
+            assert_eq!(asset.pet.points_per_unit, pet.points_per_unit);
+            assert_eq!(asset.pet.body.wall_gap, pet.body.wall_gap);
+        }
+    }
+
+    #[test]
+    fn later_prop_draws_do_not_include_earlier_prop_indices() {
+        let Asset { pet, indices, .. } = Asset::load(None).unwrap();
+        let (body, _) = pet.draw_ranges(None);
+        let cola_end = pet.props[PropKind::Cola as usize]
+            .as_ref()
+            .unwrap()
+            .indices
+            .end;
+        assert!(body.end < cola_end);
+        let mut last_end = cola_end;
+        for kind in PropKind::ALL.into_iter().skip(1) {
+            let Some(prop) = &pet.props[kind as usize] else {
+                continue;
+            };
+            let phase = |elapsed| Some(PropPhase { kind, elapsed });
+            assert_eq!(prop.indices.start, last_end);
+            assert_eq!(
+                pet.draw_ranges(phase(prop.visible.start)),
+                (body.clone(), Some(prop.indices.clone()))
+            );
+            assert_eq!(
+                pet.draw_ranges(phase(prop.visible.end)),
+                (body.clone(), None)
+            );
+            last_end = prop.indices.end;
+        }
+        assert_eq!(last_end as usize, indices.len());
+    }
+
+    #[test]
+    fn cola_is_rigid_and_feet_remain_planted() {
+        let Asset {
+            pet,
+            vertices,
+            indices,
+        } = Asset::load(None).unwrap();
+        let body = &indices[..pet.body_index_count as usize];
+        let range = &pet.props[PropKind::Cola as usize].as_ref().unwrap().indices;
+        let can = &indices[range.start as usize..range.end as usize];
+        let joint = vertices[can[0] as usize].joints[0];
+        assert!(can.iter().all(|&index| {
+            let vertex = &vertices[index as usize];
+            vertex.joints[0] == joint && vertex.weights == [1.0, 0.0, 0.0, 0.0]
+        }));
+        let mut animator = Animator::new(&pet.rig, pet.action("cola", false));
+        let initial = *animator.sample(&pet.rig, 0.0);
+        let soles: Vec<_> = body
+            .iter()
+            .map(|&index| &vertices[index as usize])
+            .filter(|vertex| skinned(&initial, vertex).y < 0.02)
+            .collect();
+        assert!(!soles.is_empty());
+        for i in 1..=120 {
+            let time =
+                pet.body.props[PropKind::Cola as usize].unwrap().seconds * f64::from(i) / 120.0;
+            let pose = animator.sample(&pet.rig, time);
+            assert!(soles.iter().all(|vertex| {
+                skinned(&initial, vertex).abs_diff_eq(skinned(pose, vertex), 1e-4)
+            }));
+        }
+    }
+
+    #[test]
+    fn the_open_umbrella_does_not_add_pointer_hits_outside_the_body() {
+        let Asset {
+            pet,
+            vertices,
+            indices,
+        } = Asset::load(None).unwrap();
+        let umbrella = pet.props[PropKind::Umbrella as usize].as_ref().unwrap();
+        let action = pet.action("umbrella", false);
+        let mut animator = Animator::new(&pet.rig, action);
+        let pose = animator.sample(&pet.rig, 1.9);
+        let mut checked = 0;
+        for &index in &indices[umbrella.indices.start as usize..umbrella.indices.end as usize] {
+            let prop_point =
+                (skinned(pose, &vertices[index as usize]) - pet.origin) * pet.points_per_unit;
+            if prop_point.y > pet.height_points + 8.0 {
+                for yaw in [-crate::behavior::REST_YAW, crate::behavior::REST_YAW] {
+                    let (sin, cos) = yaw.sin_cos();
+                    let x = cos * prop_point.x + sin * prop_point.z;
+                    let y = pet.height_points * 0.5 - prop_point.y;
+                    assert!(!pet.hits(Point::new(f64::from(x), f64::from(y)), yaw, pose));
+                    checked += 1;
+                }
+            }
+        }
+        assert!(
+            checked > 20,
+            "the umbrella had no sampled canopy above the pet"
+        );
+    }
+
+    #[test]
     fn bundled_naiwa_meets_asset_budget_and_plays_all_state_mappings() {
         let bytes = include_bytes!("../assets/pets/naiwa/model.glb");
         assert!(bytes.len() <= 1_500_000);
         let Asset { pet, indices, .. } = Asset::load(None).unwrap();
         assert!(indices.len() / 3 <= 12_000);
         assert!((4..=MAX_JOINTS).contains(&pet.rig.joints.len()));
-        assert_eq!(pet.rig.clips.len(), STATES.len() + OPTIONAL_STATES.len());
+        assert_eq!(
+            pet.rig.clips.len(),
+            STATES.len() + OPTIONAL_STATES.len() + pet.props.iter().flatten().count()
+        );
+        assert!(pet.props.iter().all(Option::is_some));
         assert_eq!(pet.origin, Vec3::ZERO);
         assert_ne!(pet.body.walk_speed, DEFAULT_WALK_SPEED);
         assert_ne!(pet.body.climb_speed, DEFAULT_CLIMB_SPEED);
         assert!(pet.matcap_fill > 0.0);
 
         assert!(pet.body.lie_seconds.is_some() && pet.body.can_think);
-        for (index, state) in STATES.into_iter().chain(OPTIONAL_STATES).enumerate() {
+        for (index, state) in STATES
+            .into_iter()
+            .chain(OPTIONAL_STATES)
+            .chain(
+                PropKind::ALL
+                    .into_iter()
+                    .filter(|kind| pet.props[*kind as usize].is_some())
+                    .map(PropKind::name),
+            )
+            .enumerate()
+        {
             let action = pet.demo_action(index);
             assert_eq!(pet.rig.clips[action.clip].name, state);
             assert!(pet.action(state, action.repeat) == action);

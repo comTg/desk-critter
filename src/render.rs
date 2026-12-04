@@ -1,6 +1,7 @@
 use crate::animation::MAX_JOINTS;
 use crate::model::{Pet, Vertex};
 use crate::motion::Point;
+use crate::prop::PropPhase;
 use bytemuck::{Pod, Zeroable};
 use glam::Mat4;
 use std::error::Error;
@@ -32,6 +33,7 @@ pub struct Viewport {
     pub clip: Option<[u32; 4]>,
     /// The foot shadow's opacity, 0 to 1.
     pub shadow: f32,
+    pub prop_phase: Option<PropPhase>,
 }
 
 pub struct Renderer<'window> {
@@ -47,7 +49,6 @@ pub struct Renderer<'window> {
     shadow_bindings: BindGroup,
     vertices: Buffer,
     indices: Buffer,
-    index_count: u32,
     color: TextureView,
     depth: TextureView,
 }
@@ -165,7 +166,6 @@ impl<'window> Renderer<'window> {
             layout: &shadow_pipeline.get_bind_group_layout(0),
             entries: &[scene_binding],
         });
-        let index_count = indices.len().try_into()?;
         let vertices = device.create_buffer_init(&util::BufferInitDescriptor {
             label: Some("pet vertices"),
             contents: bytemuck::cast_slice(vertices),
@@ -191,7 +191,6 @@ impl<'window> Renderer<'window> {
             shadow_bindings,
             vertices,
             indices,
-            index_count,
         })
     }
 
@@ -209,6 +208,7 @@ impl<'window> Renderer<'window> {
             pet_scale,
             clip,
             shadow,
+            prop_phase,
         } = viewport;
         if size != [self.config.width, self.config.height] {
             self.config.width = size[0];
@@ -292,7 +292,11 @@ impl<'window> Renderer<'window> {
             pass.set_bind_group(0, &self.pet_bindings, &[]);
             pass.set_vertex_buffer(0, self.vertices.slice(..));
             pass.set_index_buffer(self.indices.slice(..), IndexFormat::Uint32);
-            pass.draw_indexed(0..self.index_count, 0, 0..1);
+            let (body, prop) = pet.draw_ranges(prop_phase);
+            pass.draw_indexed(body, 0, 0..1);
+            if let Some(prop) = prop {
+                pass.draw_indexed(prop, 0, 0..1);
+            }
         }
         self.queue.submit([encoder.finish()]);
         self.queue.present(frame);

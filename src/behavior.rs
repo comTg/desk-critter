@@ -1,4 +1,5 @@
 use crate::motion::Point;
+use crate::prop::{PropKind, PropMotion, PropPhase};
 use crate::settings::Activity;
 use crate::world::{Edge, GROUND, Surface, SurfaceId, World};
 use std::f32::consts::FRAC_PI_2;
@@ -56,8 +57,10 @@ pub struct Body {
     pub length: f64,
     pub climb_top: Option<ClimbTop>,
     pub lie_seconds: Option<f64>,
+    pub sit_seconds: f64,
     pub poke_seconds: Option<f64>,
     pub peek_seconds: Option<f64>,
+    pub props: [Option<PropMotion>; PropKind::COUNT],
     pub can_think: bool,
 }
 
@@ -71,8 +74,10 @@ impl Default for Body {
             length: 0.0,
             climb_top: None,
             lie_seconds: None,
+            sit_seconds: 0.0,
             poke_seconds: None,
             peek_seconds: None,
+            props: [None; PropKind::COUNT],
             can_think: false,
         }
     }
@@ -81,6 +86,7 @@ impl Default for Body {
 #[derive(Clone, Copy)]
 pub enum Input {
     Free,
+    Pressed,
     Poke(f64),
     Hold(Point),
     Release { feet: Point, velocity: Point },
@@ -94,6 +100,7 @@ pub enum State {
         wall: Option<SurfaceId>,
     },
     Sit(f64),
+    Seated(f64),
     Lie(f64),
     Rise(f64),
     Think(f64),
@@ -103,6 +110,10 @@ pub enum State {
     Peek {
         remaining: f64,
         wall: SurfaceId,
+    },
+    Prop {
+        phase: PropPhase,
+        rest: PropRest,
     },
     Climb(f64),
     Traverse {
@@ -121,16 +132,40 @@ pub enum State {
     Held,
 }
 
+#[derive(Clone, Copy, Debug)]
+pub enum PropRest {
+    Idle(f64),
+    Sit(f64),
+}
+
+impl PropRest {
+    fn from_state(state: State) -> Option<Self> {
+        match state {
+            State::Idle(remaining) => Some(Self::Idle(remaining)),
+            State::Sit(remaining) | State::Seated(remaining) => Some(Self::Sit(remaining)),
+            _ => None,
+        }
+    }
+
+    fn resume(self) -> State {
+        match self {
+            Self::Idle(remaining) => State::Idle(remaining),
+            Self::Sit(remaining) => State::Seated(remaining),
+        }
+    }
+}
+
 impl State {
     pub fn animation(self) -> (&'static str, bool) {
         match self {
             Self::Idle(_) => ("idle", true),
             Self::Walk { .. } => ("walk", true),
-            Self::Sit(_) | Self::Proud(_) => ("sit", false),
+            Self::Sit(_) | Self::Seated(_) | Self::Proud(_) => ("sit", false),
             Self::Lie(_) | Self::Rise(_) => ("lie", false),
             Self::Think(_) | Self::Look(_) => ("think", false),
             Self::Poke(_) => ("poke", false),
             Self::Peek { .. } => ("peek", false),
+            Self::Prop { phase, .. } => (phase.kind.name(), false),
             Self::Climb(_) | Self::Descend { .. } => ("climb", true),
             Self::Traverse { .. } => ("climb-top", false),
             Self::Jump { .. } | Self::Fall(_) => ("fall", true),
@@ -157,6 +192,7 @@ impl State {
             self,
             Self::Walk { .. }
                 | Self::Peek { .. }
+                | Self::Prop { .. }
                 | Self::Climb(_)
                 | Self::Traverse { .. }
                 | Self::Descend { .. }
@@ -169,7 +205,12 @@ impl State {
     pub fn holds_final_pose(self) -> bool {
         matches!(
             self,
-            Self::Sit(_) | Self::Lie(_) | Self::Think(_) | Self::Proud(_) | Self::Look(_)
+            Self::Sit(_)
+                | Self::Seated(_)
+                | Self::Lie(_)
+                | Self::Think(_)
+                | Self::Proud(_)
+                | Self::Look(_)
         )
     }
 
@@ -184,6 +225,7 @@ impl State {
                     | Self::Rise(_)
                     | Self::Poke(_)
                     | Self::Peek { .. }
+                    | Self::Prop { .. }
             )
         {
             1.0
@@ -224,6 +266,11 @@ pub struct Critter {
     look_at: Option<f64>,
     random: u64,
     special_cooldown: f64,
+    prop_random: u64,
+    prop_wait: f64,
+    idle_after_ground_walk: bool,
+    idle_after_climb: bool,
+    rest_age: f64,
 }
 
 impl Critter {
@@ -242,7 +289,13 @@ impl Critter {
             look_at: None,
             random: seed,
             special_cooldown: 0.0,
+            prop_random: seed ^ 0x9cb4bfc759d15a87,
+            prop_wait: 0.0,
+            idle_after_ground_walk: false,
+            idle_after_climb: false,
+            rest_age: 0.0,
         };
+        critter.prop_wait = prop_interval(&mut critter.prop_random);
         critter.attach(world.at(GROUND, critter.feet).expect("screen ground"));
         critter.idle();
         critter
@@ -272,6 +325,87 @@ impl Critter {
 
     fn idle(&mut self) {
         self.state = State::Idle(3.0 + 4.0 * self.unit_random());
+        self.idle_after_ground_walk = false;
+        self.idle_after_climb = false;
+        self.rest_age = 0.0;
+    }
+
+    pub fn cancel_prop(&mut self) {
+        if let State::Prop { rest, .. } = self.state {
+            self.state = rest.resume();
+        }
+    }
+
+    pub fn prop_phase(self) -> Option<PropPhase> {
+        if let State::Prop { phase, .. } = self.state {
+            Some(phase)
+        } else {
+            None
+        }
+    }
+
+    fn prop_motion(&self, kind: PropKind) -> Option<PropMotion> {
+        self.body.props[kind as usize]
+            .filter(|motion| motion.seconds.is_finite() && motion.seconds > 0.0)
+    }
+
+    fn prop_due(&mut self, seconds: f64) -> bool {
+        if !PropKind::ALL
+            .into_iter()
+            .any(|kind| self.prop_motion(kind).is_some())
+        {
+            return false;
+        }
+        self.prop_wait -= seconds;
+        if self.prop_wait > 0.0 {
+            return false;
+        }
+        self.prop_wait = prop_interval(&mut self.prop_random);
+        true
+    }
+
+    fn prop_fits(&self, world: &World, surface: Surface, kind: PropKind) -> bool {
+        let Some(motion) = self.prop_motion(kind) else {
+            return false;
+        };
+        let supported = match kind {
+            PropKind::Cola | PropKind::Umbrella | PropKind::Fan => surface.id == GROUND,
+            PropKind::Magnifier => surface.id.window.is_some(),
+            PropKind::Handkerchief => true,
+        };
+        let yaw = world.prop_view.map_or(self.yaw(REST_YAW), |(_, yaw)| yaw);
+        let area = motion.sweep.project(self.feet, yaw, world.size);
+        supported && surface.horizontal() && world.room_for_prop(area, surface)
+    }
+
+    fn choose_prop(&mut self, world: &World, surface: Surface) -> Option<PropKind> {
+        let mut candidates = [PropKind::Cola; PropKind::COUNT];
+        let mut len = 0;
+        for kind in PropKind::ALL {
+            let eligible = match (kind, self.state) {
+                (PropKind::Cola, State::Idle(time)) => time > 0.0 && self.idle_after_ground_walk,
+                (PropKind::Magnifier | PropKind::Umbrella, State::Idle(time)) => {
+                    time > 0.0 && self.rest_age >= 0.35
+                }
+                (PropKind::Fan, State::Sit(time)) => {
+                    time > 0.0 && self.rest_age >= self.body.sit_seconds.max(crate::animation::FADE)
+                }
+                (PropKind::Fan, State::Seated(time)) => time > 0.0,
+                (PropKind::Handkerchief, State::Idle(time)) => {
+                    time > 0.0 && self.rest_age >= 0.35 && self.idle_after_climb
+                }
+                _ => false,
+            };
+            if eligible && self.prop_fits(world, surface, kind) {
+                candidates[len] = kind;
+                len += 1;
+            }
+        }
+        match len {
+            0 => None,
+            1 => Some(candidates[0]),
+            _ => Some(candidates[(unit_random(&mut self.prop_random) * len as f64) as usize]),
+        }
     }
 
     pub fn cancel_look(&mut self) {
@@ -304,11 +438,7 @@ impl Critter {
     }
 
     fn unit_random(&mut self) -> f64 {
-        self.random = self.random.wrapping_add(0x9e3779b97f4a7c15);
-        let mut value = self.random;
-        value = (value ^ (value >> 30)).wrapping_mul(0xbf58476d1ce4e5b9);
-        value = (value ^ (value >> 27)).wrapping_mul(0x94d049bb133111eb);
-        ((value ^ (value >> 31)) >> 11) as f64 / (1_u64 << 53) as f64
+        unit_random(&mut self.random)
     }
 
     fn face(&mut self, direction: f64) {
@@ -348,6 +478,8 @@ impl Critter {
     }
 
     pub fn relocate(&mut self, world: &World, feet: Point, ground: bool) {
+        self.cancel_prop();
+        self.idle_after_climb = false;
         self.feet = world.bounds.clamp(feet);
         self.attachment = None;
         self.tossed = false;
@@ -360,6 +492,18 @@ impl Critter {
             self.state = State::Fall(Point::default());
         }
     }
+}
+
+fn unit_random(random: &mut u64) -> f64 {
+    *random = random.wrapping_add(0x9e3779b97f4a7c15);
+    let mut value = *random;
+    value = (value ^ (value >> 30)).wrapping_mul(0xbf58476d1ce4e5b9);
+    value = (value ^ (value >> 27)).wrapping_mul(0x94d049bb133111eb);
+    ((value ^ (value >> 31)) >> 11) as f64 / (1_u64 << 53) as f64
+}
+
+fn prop_interval(random: &mut u64) -> f64 {
+    120.0 + 180.0 * unit_random(random)
 }
 
 /// The direction a pet climbing a window side faces: toward the window.
@@ -383,9 +527,22 @@ pub fn step_with_activity(
     cursor: Point,
 ) -> Critter {
     let dt = seconds.clamp(0.0, 0.1);
-    pet.special_cooldown = (pet.special_cooldown - dt).max(0.0);
+    let prop_due = activity == Activity::Free && pet.prop_due(seconds.max(0.0));
+    if activity != Activity::Free || !matches!(input, Input::Free) {
+        pet.cancel_prop();
+        pet.idle_after_climb = false;
+        pet.rest_age = 0.0;
+    } else if matches!(pet.state, State::Idle(_) | State::Sit(_)) {
+        pet.rest_age += dt;
+    }
+    let special_cooldown = pet.special_cooldown;
+    pet.special_cooldown = (special_cooldown - dt).max(0.0);
+    if activity != Activity::Free {
+        pet.idle_after_ground_walk = false;
+    }
     match input {
         Input::Hold(feet) => {
+            pet.idle_after_ground_walk = false;
             pet.feet = world.bounds.clamp(feet);
             pet.state = State::Held;
             pet.attachment = None;
@@ -394,6 +551,7 @@ pub fn step_with_activity(
             return pet;
         }
         Input::Release { feet, velocity } => {
+            pet.idle_after_ground_walk = false;
             pet.feet = world.bounds.clamp(feet);
             pet.face(velocity.x);
             pet.state = State::Fall(velocity);
@@ -402,7 +560,7 @@ pub fn step_with_activity(
             pet.look_at = None;
             return pet;
         }
-        Input::Free | Input::Poke(_) => {}
+        Input::Free | Input::Pressed | Input::Poke(_) => {}
     }
 
     let previous_support = pet.support();
@@ -418,6 +576,32 @@ pub fn step_with_activity(
     {
         pet.look_at = Some(pet.feet.x);
     }
+    let on_ground = surface.is_some_and(|surface| surface.id == GROUND);
+    if !on_ground {
+        pet.idle_after_ground_walk = false;
+    }
+    if !surface.is_some_and(Surface::horizontal) {
+        pet.idle_after_climb = false;
+    }
+    if let State::Prop { phase, .. } = pet.state
+        && !surface.is_some_and(|surface| pet.prop_fits(world, surface, phase.kind))
+    {
+        pet.cancel_prop();
+    } else if prop_due
+        && matches!(input, Input::Free)
+        && let Some(rest) = PropRest::from_state(pet.state)
+        && let Some(kind) = surface.and_then(|surface| pet.choose_prop(world, surface))
+    {
+        pet.state = State::Prop {
+            phase: PropPhase { kind, elapsed: 0.0 },
+            rest,
+        };
+        pet.idle_after_ground_walk = false;
+        pet.idle_after_climb = false;
+        // Adding the one-shot shouldn't advance the ordinary route's cooldown or idle.
+        pet.special_cooldown = special_cooldown;
+        return pet;
+    }
     if let Input::Poke(x) = input
         && let Some(seconds) = pet.body.poke_seconds
         && surface.is_some_and(Surface::horizontal)
@@ -425,6 +609,7 @@ pub fn step_with_activity(
     {
         pet.face(x - pet.feet.x);
         pet.state = State::Poke(seconds);
+        pet.idle_after_ground_walk = false;
         return pet;
     }
     let reacting = matches!(pet.state, State::Poke(_) | State::Proud(_))
@@ -453,6 +638,7 @@ pub fn step_with_activity(
     match pet.state {
         State::Idle(ref mut time)
         | State::Sit(ref mut time)
+        | State::Seated(ref mut time)
         | State::Lie(ref mut time)
         | State::Rise(ref mut time)
         | State::Think(ref mut time)
@@ -464,7 +650,12 @@ pub fn step_with_activity(
                 *time -= dt;
             } else if let Some(surface) = surface {
                 match pet.state {
-                    State::Idle(_) => choose_activity(world, &mut pet, surface),
+                    State::Idle(_) => {
+                        pet.idle_after_ground_walk = false;
+                        pet.idle_after_climb = false;
+                        pet.rest_age = 0.0;
+                        choose_activity(world, &mut pet, surface);
+                    }
                     State::Lie(_) if let Some(duration) = pet.body.lie_seconds => {
                         pet.state = State::Rise(duration);
                     }
@@ -489,11 +680,25 @@ pub fn step_with_activity(
                     pet.feet.x = target;
                     if !wall.is_some_and(|id| start_climb(world, &mut pet, id)) {
                         pet.idle();
+                        pet.idle_after_ground_walk = on_ground && activity == Activity::Free;
                     }
                 } else {
                     pet.feet.x += distance.signum() * stride;
                 }
             }
+        }
+        State::Prop { mut phase, rest } => {
+            let duration = pet
+                .prop_motion(phase.kind)
+                .expect("disabled prop was cancelled above")
+                .seconds;
+            phase.elapsed += seconds.max(0.0);
+            if phase.elapsed >= duration {
+                pet.cancel_prop();
+            } else {
+                pet.state = State::Prop { phase, rest };
+            }
+            pet.special_cooldown = special_cooldown;
         }
         State::Peek { remaining, wall } => {
             if let Some(top) = surface {
@@ -773,7 +978,9 @@ fn finish_climb(world: &World, pet: &mut Critter, wall: Surface) {
     if pet.feet.y >= wall.end - 1e-6 {
         if let Some(ground) = world.at(GROUND, pet.feet) {
             pet.attach(ground);
+            let descended = matches!(pet.state, State::Descend { .. });
             pet.idle();
+            pet.idle_after_climb = descended;
             return;
         }
     } else if pet.body.climb_top.is_some() {
@@ -879,6 +1086,7 @@ fn traverse(world: &World, pet: &mut Critter, wall: Surface, elapsed: f64, down:
     } else {
         pet.attach(top);
         pet.idle();
+        pet.idle_after_climb = true;
     }
 }
 
@@ -1046,8 +1254,10 @@ mod tests {
         length: 101.4,
         climb_top: None,
         lie_seconds: Some(1.75),
+        sit_seconds: 0.8,
         poke_seconds: None,
         peek_seconds: None,
+        props: [None; PropKind::COUNT],
         can_think: true,
     };
 
@@ -1069,6 +1279,596 @@ mod tests {
         let mut pet = Critter::new(world, 42);
         pet.body = NAIWA;
         pet
+    }
+
+    fn cola_pet(world: &World) -> Critter {
+        let mut pet = naiwa(world);
+        pet.body.props[PropKind::Cola as usize] = Some(PropMotion {
+            seconds: 3.125,
+            sweep: Default::default(),
+        });
+        pet.body.poke_seconds = Some(0.5);
+        pet
+    }
+
+    fn finish_ground_walk(world: &World, mut pet: Critter) -> Critter {
+        pet.state = State::Walk {
+            target: pet.feet.x + 1.0,
+            wall: None,
+        };
+        let pet = step(world, pet, 0.1, Input::Free);
+        assert!(pet.idle_after_ground_walk);
+        pet
+    }
+
+    #[test]
+    fn cola_plays_at_the_first_natural_opportunity_for_a_known_desktop_seed() {
+        let world = World::with_size(SCREEN, &[], 0.75, crate::motion::PET_HEIGHT);
+        let mut pet = Critter::new(&world, 0);
+        pet.body = cola_pet(&world).body;
+        pet.relocate(&world, pet.feet, true); // Actor initialization.
+        let first = pet.prop_wait;
+        let mut elapsed = 0.0;
+        while pet.prop_phase().map(|phase| phase.elapsed).is_none() && elapsed < first + FRAME {
+            pet = step(&world, pet, FRAME, Input::Free);
+            elapsed += FRAME;
+        }
+        assert_eq!(pet.prop_phase().map(|phase| phase.elapsed), Some(0.0));
+        assert!((elapsed - first).abs() < FRAME);
+    }
+
+    #[test]
+    fn cola_timer_is_seeded_and_counts_only_free_activity_with_assets() {
+        let world = World::new(SCREEN, &[]);
+        let pet = cola_pet(&world);
+        assert_eq!(pet.prop_wait, cola_pet(&world).prop_wait);
+        assert_ne!(pet.prop_wait, Critter::new(&world, 43).prop_wait);
+        assert!((120.0..=300.0).contains(&pet.prop_wait));
+        let before_due = step(&world, pet, 119.0, Input::Free);
+        assert!(before_due.prop_phase().map(|phase| phase.elapsed).is_none());
+        assert_eq!(before_due.prop_wait, pet.prop_wait - 119.0);
+        assert_eq!(before_due.prop_random, pet.prop_random);
+        for activity in [Activity::Stay, Activity::Follow] {
+            let inactive = step_with_activity(&world, pet, 300.0, Input::Free, activity, pet.feet);
+            assert_eq!(inactive.prop_wait, pet.prop_wait);
+            assert_eq!(inactive.prop_random, pet.prop_random);
+        }
+        for disabled_duration in [None, Some(0.0), Some(f64::NAN)] {
+            let mut disabled = finish_ground_walk(&world, pet);
+            disabled.body.props[PropKind::Cola as usize] =
+                disabled_duration.map(|seconds| PropMotion {
+                    seconds,
+                    sweep: Default::default(),
+                });
+            disabled.prop_wait = 0.1;
+            disabled = step(&world, disabled, 300.0, Input::Free);
+            assert!(disabled.prop_phase().map(|phase| phase.elapsed).is_none());
+            assert_eq!(disabled.prop_wait, 0.1);
+            assert_eq!(disabled.prop_random, pet.prop_random);
+        }
+    }
+
+    #[test]
+    fn cola_opportunities_are_not_deferred_and_require_idle_after_a_ground_walk() {
+        let platform = Window {
+            id: 3,
+            rect: Rect::from_origin_size(Point::new(400.0, 450.0), Point::new(500.0, 300.0)),
+        };
+        let world = World::new(SCREEN, &[platform]);
+        let mut initial = cola_pet(&world);
+        initial.prop_wait = 0.1;
+        let skipped = step(&world, initial, 0.1, Input::Free);
+        assert!(skipped.prop_phase().map(|phase| phase.elapsed).is_none());
+        assert!((120.0..=300.0).contains(&skipped.prop_wait));
+        assert_ne!(skipped.prop_random, initial.prop_random);
+
+        let mut walking = initial;
+        walking.state = State::Walk {
+            target: walking.feet.x + 1.0,
+            wall: None,
+        };
+        let idle = step(&world, walking, 0.1, Input::Free);
+        assert!(idle.idle_after_ground_walk);
+        assert!(
+            step(&world, idle, 0.1, Input::Free)
+                .prop_phase()
+                .map(|phase| phase.elapsed)
+                .is_none()
+        );
+
+        let mut on_top = idle;
+        on_top.feet.y = platform.rect.top;
+        on_top.attach(world.at(top_of(platform), on_top.feet).unwrap());
+        on_top.prop_wait = 0.1;
+        assert!(
+            step(&world, on_top, 0.1, Input::Free)
+                .prop_phase()
+                .map(|phase| phase.elapsed)
+                .is_none()
+        );
+
+        let mut eligible = idle;
+        eligible.prop_wait = 0.1;
+        let active = step(&world, eligible, 0.1, Input::Free);
+        assert_eq!(active.prop_phase().map(|phase| phase.elapsed), Some(0.0));
+        assert_eq!(active.feet, eligible.feet);
+        assert_eq!(active.state.animation(), ("cola", false));
+        assert_eq!(active.state.shadow(), 1.0);
+        assert!(active.state.animated_at_refresh_rate());
+        assert!(!active.state.holds_final_pose());
+
+        let mut overlap = active;
+        overlap.prop_wait = 0.125;
+        overlap = step(&world, overlap, 0.125, Input::Free);
+        assert_eq!(overlap.prop_phase().map(|phase| phase.elapsed), Some(0.125));
+        assert!((120.0..=300.0).contains(&overlap.prop_wait));
+        assert!(matches!(
+            step(&world, overlap, 3.0, Input::Free).state,
+            State::Idle(_)
+        ));
+    }
+
+    #[test]
+    fn cola_resumes_the_same_idle_and_subsequent_seeded_route() {
+        let window = Window {
+            id: 3,
+            rect: Rect::from_origin_size(Point::new(500.0, 420.0), Point::new(300.0, 520.0)),
+        };
+        let world = World::new(SCREEN, &[window]);
+        let mut idle = finish_ground_walk(&world, cola_pet(&world));
+        idle.special_cooldown = 5.0;
+        idle.prop_wait = 0.1;
+        let mut baseline = idle;
+        baseline.body.props[PropKind::Cola as usize] = None;
+        let State::Idle(remaining) = idle.state else {
+            panic!("ground walk ended without idle")
+        };
+        let active = step(&world, idle, 0.1, Input::Free);
+        assert_eq!(active.prop_phase().map(|phase| phase.elapsed), Some(0.0));
+        let mut after = step(&world, active, 3.125, Input::Free);
+        assert!(matches!(after.state, State::Idle(value) if value == remaining));
+        assert_eq!(after.special_cooldown, baseline.special_cooldown);
+        assert_eq!(after.random, baseline.random);
+        for _ in 0..3600 {
+            after = step(&world, after, FRAME, Input::Free);
+            baseline = step(&world, baseline, FRAME, Input::Free);
+            assert_eq!(after.state.name(), baseline.state.name());
+            assert_eq!(after.feet, baseline.feet);
+            assert_eq!(after.support(), baseline.support());
+            assert_eq!(after.favorite_window, baseline.favorite_window);
+            assert_eq!(after.random, baseline.random);
+        }
+    }
+
+    #[test]
+    fn cola_interruptions_preserve_existing_inputs_and_cannot_resume_the_clip() {
+        let world = World::new(SCREEN, &[]);
+        let mut idle = finish_ground_walk(&world, cola_pet(&world));
+        idle.prop_wait = 0.1;
+        let blocked = step(&world, idle, 0.1, Input::Pressed);
+        assert!(matches!(blocked.state, State::Idle(_)));
+        assert!((120.0..=300.0).contains(&blocked.prop_wait));
+        assert!(
+            step(&world, blocked, 0.1, Input::Free)
+                .prop_phase()
+                .map(|phase| phase.elapsed)
+                .is_none()
+        );
+
+        let active = step(&world, idle, 0.1, Input::Free);
+        assert_eq!(active.prop_phase().map(|phase| phase.elapsed), Some(0.0));
+        for (input, expected) in [
+            (Input::Pressed, "idle"),
+            (Input::Poke(active.feet.x), "poke"),
+            (Input::Hold(active.feet), "held"),
+            (
+                Input::Release {
+                    feet: active.feet,
+                    velocity: Point::new(100.0, -350.0),
+                },
+                "fall",
+            ),
+        ] {
+            let cancelled = step(&world, active, 0.1, input);
+            assert_eq!(cancelled.state.name(), expected);
+            assert!(
+                step(&world, cancelled, FRAME, Input::Free)
+                    .prop_phase()
+                    .map(|phase| phase.elapsed)
+                    .is_none()
+            );
+        }
+        let stay = step_with_activity(
+            &world,
+            active,
+            FRAME,
+            Input::Free,
+            Activity::Stay,
+            active.feet,
+        );
+        assert!(matches!(stay.state, State::Sit(_)));
+        assert!(
+            step(&world, stay, FRAME, Input::Free)
+                .prop_phase()
+                .map(|phase| phase.elapsed)
+                .is_none()
+        );
+        let mut relocated = active;
+        relocated.relocate(&world, active.feet + Point::new(10.0, 0.0), true);
+        assert!(
+            step(&world, relocated, FRAME, Input::Free)
+                .prop_phase()
+                .map(|phase| phase.elapsed)
+                .is_none()
+        );
+
+        let mut unsupported = World::new(SCREEN, &[]);
+        unsupported.surfaces.clear();
+        let falling = step(&unsupported, active, FRAME, Input::Free);
+        assert!(matches!(falling.state, State::Fall(_)));
+        assert!(
+            step(&world, falling, FRAME, Input::Free)
+                .prop_phase()
+                .map(|phase| phase.elapsed)
+                .is_none()
+        );
+    }
+
+    fn ready_magnifier(world: &World, window: Window, x: f64, facing: f32) -> Critter {
+        let mut pet = naiwa(world);
+        pet.body.props[PropKind::Magnifier as usize] = Some(PropMotion {
+            seconds: 2.8,
+            sweep: crate::prop::Sweep {
+                min: [-23.0, 0.0, -27.0],
+                max: [31.0, 140.0, 47.0],
+            },
+        });
+        pet.feet = Point::new(x, window.rect.top);
+        pet.attach(world.at(top_of(window), pet.feet).unwrap());
+        pet.facing = facing;
+        pet.rest_age = 0.5;
+        pet.prop_wait = 0.01;
+        pet
+    }
+
+    #[test]
+    fn magnifier_requires_a_settled_stance_and_one_clear_visible_span() {
+        let wide = Window {
+            id: 8,
+            rect: Rect::from_origin_size(Point::new(400.0, 420.0), Point::new(300.0, 450.0)),
+        };
+        let narrow = Window {
+            rect: Rect {
+                right: 453.0,
+                ..wide.rect
+            },
+            ..wide
+        };
+        let edge = Window {
+            rect: Rect {
+                left: -200.0,
+                right: 110.0,
+                ..wide.rect
+            },
+            ..wide
+        };
+        for size in [0.75, 1.0, 1.25] {
+            for facing in [-1.0, 1.0] {
+                for (window, x, fits) in [
+                    (wide, 550.0, true),
+                    (narrow, 428.0, false),
+                    (edge, 98.0, false),
+                ] {
+                    let world =
+                        World::with_size(SCREEN, &[window], size, crate::motion::PET_HEIGHT);
+                    let pet = ready_magnifier(&world, window, x, facing);
+                    let next = step(&world, pet, FRAME, Input::Free);
+                    assert_eq!(
+                        next.prop_phase().map(|phase| phase.kind),
+                        fits.then_some(PropKind::Magnifier)
+                    );
+                    let mut just_stopped = pet;
+                    just_stopped.rest_age = 0.0;
+                    assert!(
+                        step(&world, just_stopped, FRAME, Input::Free)
+                            .prop_phase()
+                            .is_none()
+                    );
+                    let mut ground = pet;
+                    ground.relocate(&world, pet.feet, true);
+                    assert!(
+                        step(&world, ground, FRAME, Input::Free)
+                            .prop_phase()
+                            .is_none()
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn magnifier_follows_its_support_and_cancels_before_resuming_activity() {
+        let window = Window {
+            id: 8,
+            rect: Rect::from_origin_size(Point::new(400.0, 420.0), Point::new(300.0, 450.0)),
+        };
+        let world = World::new(SCREEN, &[window]);
+        let pet = ready_magnifier(&world, window, 550.0, 1.0);
+        let active = step(&world, pet, FRAME, Input::Free);
+        assert_eq!(
+            active.prop_phase().map(|phase| phase.kind),
+            Some(PropKind::Magnifier)
+        );
+        let shift = Point::new(30.0, 25.0);
+        let moved = Window {
+            rect: Rect::from_origin_size(Point::new(430.0, 445.0), Point::new(300.0, 450.0)),
+            ..window
+        };
+        let moved_world = World::new(SCREEN, &[moved]);
+        let next = step(&moved_world, active, FRAME, Input::Free);
+        assert_eq!(next.feet, active.feet + shift);
+        assert_eq!(next.prop_phase().map(|phase| phase.elapsed), Some(FRAME));
+        let cover = Window {
+            id: 9,
+            rect: Rect::from_origin_size(Point::new(601.0, 410.0), Point::new(50.0, 70.0)),
+        };
+        let blocked = step(
+            &World::new(SCREEN, &[cover, moved]),
+            next,
+            FRAME,
+            Input::Free,
+        );
+        assert!(matches!(blocked.state, State::Idle(_)));
+        assert_eq!(blocked.support(), active.support());
+        assert!(
+            step(&moved_world, blocked, FRAME, Input::Free)
+                .prop_phase()
+                .is_none()
+        );
+        let falling = step(&World::new(SCREEN, &[]), next, FRAME, Input::Free);
+        assert!(matches!(falling.state, State::Fall(_)));
+        assert_eq!(falling.support(), None);
+    }
+
+    #[test]
+    fn umbrella_checks_both_screen_edges_headroom_and_the_existing_viewport() {
+        use crate::prop::Sweep;
+
+        for size in [0.75, 1.0, 1.25] {
+            let world = World::with_size(SCREEN, &[], size, crate::motion::PET_HEIGHT);
+            for facing in [-1.0, 1.0] {
+                let mut pet = naiwa(&world);
+                pet.body.props[PropKind::Umbrella as usize] = Some(PropMotion {
+                    seconds: 3.7,
+                    sweep: Sweep {
+                        min: [-95.0, 0.0, -80.0],
+                        max: [125.0, 209.0, 62.0],
+                    },
+                });
+                pet.rest_age = 0.8;
+                pet.prop_wait = 0.01;
+                pet.facing = facing;
+                assert_eq!(
+                    step(&world, pet, FRAME, Input::Free)
+                        .prop_phase()
+                        .map(|phase| phase.kind),
+                    Some(PropKind::Umbrella)
+                );
+                for x in [world.bounds.left, world.bounds.right] {
+                    let mut edge = pet;
+                    edge.feet.x = x;
+                    assert!(
+                        step(&world, edge, FRAME, Input::Free)
+                            .prop_phase()
+                            .is_none()
+                    );
+                }
+                let mut clipped = World::with_size(SCREEN, &[], size, crate::motion::PET_HEIGHT);
+                clipped.prop_view = Some((
+                    Rect {
+                        top: pet.feet.y - 200.0 * size,
+                        ..SCREEN
+                    },
+                    pet.yaw(REST_YAW),
+                ));
+                assert!(
+                    step(&clipped, pet, FRAME, Input::Free)
+                        .prop_phase()
+                        .is_none()
+                );
+                let shallow = World::with_size(
+                    Rect {
+                        top: SCREEN.bottom - 197.0 * size,
+                        ..SCREEN
+                    },
+                    &[],
+                    size,
+                    crate::motion::PET_HEIGHT,
+                );
+                assert!(
+                    step(&shallow, pet, FRAME, Input::Free)
+                        .prop_phase()
+                        .is_none()
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn umbrella_rechecks_room_after_a_scale_change_without_relocating_the_pet() {
+        let world = World::new(SCREEN, &[]);
+        let mut pet = naiwa(&world);
+        pet.body.props[PropKind::Umbrella as usize] = Some(PropMotion {
+            seconds: 3.7,
+            sweep: crate::prop::Sweep {
+                min: [-70.0, 0.0, -20.0],
+                max: [70.0, 209.0, 20.0],
+            },
+        });
+        pet.rest_age = 0.8;
+        pet.prop_wait = 0.01;
+        let active = step(&world, pet, FRAME, Input::Free);
+        assert!(active.prop_phase().is_some());
+        let mut scaled = World::with_size(SCREEN, &[], 1.25, crate::motion::PET_HEIGHT);
+        scaled.prop_view = Some((
+            Rect {
+                top: pet.feet.y - 240.0,
+                ..SCREEN
+            },
+            pet.yaw(REST_YAW),
+        ));
+        let after = step(&scaled, active, FRAME, Input::Free);
+        assert!(matches!(after.state, State::Idle(_)));
+        assert_eq!(after.feet, active.feet);
+        assert!(
+            step(&world, after, FRAME, Input::Free)
+                .prop_phase()
+                .is_none()
+        );
+    }
+
+    fn test_motion(seconds: f64) -> Option<PropMotion> {
+        Some(PropMotion {
+            seconds,
+            sweep: Default::default(),
+        })
+    }
+
+    #[test]
+    fn fan_waits_for_the_sit_pose_and_resumes_the_exact_remaining_rest() {
+        let world = World::new(SCREEN, &[]);
+        let mut pet = naiwa(&world);
+        pet.body.props[PropKind::Fan as usize] = test_motion(2.7);
+        pet.state = State::Sit(9.5);
+        pet.prop_wait = 0.01;
+        let moving = step(&world, pet, FRAME, Input::Free);
+        assert!(matches!(moving.state, State::Sit(_)));
+        assert!(moving.prop_phase().is_none());
+
+        pet.rest_age = pet.body.sit_seconds;
+        let stay = step_with_activity(&world, pet, FRAME, Input::Free, Activity::Stay, pet.feet);
+        assert!(stay.prop_phase().is_none());
+        let active = step(&world, pet, FRAME, Input::Free);
+        assert_eq!(
+            active.prop_phase().map(|phase| phase.kind),
+            Some(PropKind::Fan)
+        );
+        assert_eq!(active.feet, pet.feet);
+        let done = step(&world, active, 2.7, Input::Free);
+        assert!(matches!(done.state, State::Seated(9.5)));
+        assert_eq!(done.feet, active.feet);
+        let pressed = step(&world, active, FRAME, Input::Pressed);
+        assert!(matches!(pressed.state, State::Seated(_)));
+        assert!(pressed.prop_phase().is_none());
+    }
+
+    #[test]
+    fn handkerchief_reads_only_the_first_idle_after_a_completed_climb() {
+        let window = Window {
+            id: 8,
+            rect: Rect::from_origin_size(Point::new(400.0, 420.0), Point::new(450.0, 660.0)),
+        };
+        let world = World::new(SCREEN, &[window]);
+        let mut pet = naiwa(&world);
+        pet.body = crate::model::Asset::load_bundled_body().unwrap().pet.body;
+        pet.body.props[PropKind::Handkerchief as usize] = test_motion(3.7);
+        let wall = world
+            .surfaces
+            .iter()
+            .copied()
+            .find(|surface| surface.id.edge == Edge::Left)
+            .unwrap();
+        pet.feet.y = wall.end;
+        attach_to_wall(&world, &mut pet, wall);
+        pet.prop_wait = FRAME;
+        let on_wall = step(&world, pet, FRAME, Input::Free);
+        assert!(matches!(on_wall.state, State::Climb(_)));
+        assert!(on_wall.prop_phase().is_none());
+        pet = on_wall;
+        for _ in 0..480 {
+            if matches!(pet.state, State::Idle(_)) {
+                break;
+            }
+            pet = step(&world, pet, FRAME, Input::Free);
+        }
+        assert!(pet.idle_after_climb);
+        assert_eq!(pet.support(), Some(top_of(window)));
+        let mut eligible = pet;
+        eligible.rest_age = 0.4;
+        eligible.prop_wait = FRAME;
+        let active = step(&world, eligible, FRAME, Input::Free);
+        assert_eq!(
+            active.prop_phase().map(|phase| phase.kind),
+            Some(PropKind::Handkerchief)
+        );
+        let missing = step(&World::new(SCREEN, &[]), active, FRAME, Input::Free);
+        assert!(matches!(missing.state, State::Fall(_)));
+        assert!(missing.prop_phase().is_none());
+
+        pet.state = State::Idle(FRAME * 0.5);
+        pet = step(&world, pet, FRAME, Input::Free);
+        assert!(!pet.idle_after_climb);
+        pet.idle();
+        pet.rest_age = 0.4;
+        pet.prop_wait = FRAME;
+        assert!(step(&world, pet, FRAME, Input::Free).prop_phase().is_none());
+
+        for (state, tossed) in [
+            (
+                State::Jump {
+                    velocity: Point::default(),
+                    wall: None,
+                },
+                false,
+            ),
+            (State::Fall(Point::default()), false),
+            (State::Fall(Point::default()), true),
+        ] {
+            let mut landing = pet;
+            landing.attachment = None;
+            landing.state = state;
+            landing.tossed = tossed;
+            landing.feet = Point::new(550.0, window.rect.top - 5.0);
+            for _ in 0..300 {
+                landing = step(&world, landing, FRAME, Input::Free);
+                assert!(!landing.idle_after_climb);
+                if matches!(landing.state, State::Idle(_)) {
+                    break;
+                }
+            }
+            assert!(matches!(landing.state, State::Idle(_)));
+            landing.rest_age = 0.4;
+            landing.prop_wait = FRAME;
+            assert!(
+                step(&world, landing, FRAME, Input::Free)
+                    .prop_phase()
+                    .is_none()
+            );
+        }
+    }
+
+    #[test]
+    fn a_shared_opportunity_plays_at_most_one_compatible_prop() {
+        let world = World::new(SCREEN, &[]);
+        let mut pet = finish_ground_walk(&world, cola_pet(&world));
+        pet.body.props[PropKind::Umbrella as usize] = test_motion(3.6);
+        pet.rest_age = 0.7;
+        pet.prop_wait = FRAME;
+        let mut selected = [false; PropKind::COUNT];
+        for seed in 0..16 {
+            pet.prop_random = seed;
+            let active = step(&world, pet, FRAME, Input::Free);
+            let phase = active.prop_phase().unwrap();
+            assert!(matches!(phase.kind, PropKind::Cola | PropKind::Umbrella));
+            selected[phase.kind as usize] = true;
+            assert_eq!(active.random, pet.random);
+            assert!(
+                step(&world, active, 4.0, Input::Free)
+                    .prop_phase()
+                    .is_none()
+            );
+        }
+        assert!(selected[PropKind::Cola as usize] && selected[PropKind::Umbrella as usize]);
     }
 
     #[test]

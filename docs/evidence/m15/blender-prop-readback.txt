@@ -1,0 +1,62 @@
+Blender 4.5.2 LTS readback: extracted numerical results from the per-prop checks.
+
+magnifier
+key 0.36 lens [-0.31, 1.49, 0.69] handle signed nearest -0.01208
+key 0.54 lens [-0.35, 1.71, 0.71] handle signed nearest -0.01208
+key 0.76 lens [-0.41, 1.95, 0.7] handle signed nearest -0.01208
+key 0.89 lens [-0.5, 1.94, 0.7] handle signed nearest -0.01208
+key 1.13 lens [-0.29, 1.95, 0.72] handle signed nearest -0.01208
+key 1.36 lens [-0.49, 1.94, 0.7] handle signed nearest -0.01208
+key 1.63 lens [-0.29, 1.93, 0.72] handle signed nearest -0.01208
+key 1.77 lens [-0.39, 1.88, 0.71] handle signed nearest -0.01208
+key 1.93 lens [-0.39, 1.81, 0.73] handle signed nearest -0.01208
+key 2.06 lens [-0.38, 1.77, 0.72] handle signed nearest -0.01208
+key 2.26 lens [-0.34, 1.6, 0.7] handle signed nearest -0.01208
+key 2.44 lens [-0.31, 1.49, 0.69] handle signed nearest -0.01208
+samples 1008 visible 748 feet 0 241 endpoint displacement 0.0 rigid_error 0.00010376300010562977 grip signed depth range -0.012160378831668765 -0.012082855564436137 contact {'R': (748, (0.36, 18, [-0.137, 1.185, 0.702]), (0.36, 18, [-0.137, 1.185, 0.702]), (2.44, 18, [-0.137, 1.185, 0.702]))}
+19:50:06 | INFO: Data are loaded, start creating Blender stuff
+19:50:06 | INFO: Blender create Mesh node Pear-shaped body
+19:50:06 | INFO: glTF import finished in 0.08s
+{'Matte clay vertex color': 0, 'prop:cola': 1, 'prop:magnifier': 2}
+body/head triangle overlap frames 0 eye rays {-0.68: {(False, False): 748}, 0: {(False, False): 422, (True, False): 326}, 0.68: {(False, False): 261, (True, False): 487}} magnifier visible xyz bounds [-0.696715    1.07984853  0.5667454 ] [-0.08389729  2.15500593  0.8142646 ]
+
+umbrella
+key 0.32 prop gltf AABB [-1.34819  0.90182  0.58708] [-0.18977  2.27545  0.74216]
+key 0.58 prop gltf AABB [-1.11025  0.96596  0.57877] [-0.36358  2.58499  0.73184]
+key 0.79 prop gltf AABB [-0.67797  1.06658  0.44249] [-0.32677  2.79064  0.65535]
+key 1.04 prop gltf AABB [-1.03138  1.05927 -0.14588] [0.49391 2.75545 1.01423]
+key 1.19 prop gltf AABB [-1.04614  1.02028 -0.17248] [0.48411 2.71276 0.99518]
+key 1.75 prop gltf AABB [-1.02931  1.03931 -0.10724] [0.50106 2.73671 1.06563]
+key 2.04 prop gltf AABB [-1.01408  1.04858 -0.10028] [0.50221 2.74826 1.09102]
+key 2.28 prop gltf AABB [-1.02743  1.04872 -0.09897] [0.49534 2.7477  1.07347]
+key 2.52 prop gltf AABB [-1.08228  1.06024 -0.07472] [0.46157 2.76126 1.06801]
+key 2.68 prop gltf AABB [-1.12744  1.05799  0.0627 ] [0.19639 2.78406 1.00025]
+key 2.9 prop gltf AABB [-0.99205  1.02345  0.54606] [-0.37632  2.68908  0.69921]
+key 3.36 prop gltf AABB [-1.34819  0.90182  0.58708] [-0.18977  2.27545  0.74216]
+samples 1226 feet 0.0 241 endpoint displacement 0.0 rigid_error 0.00044064291317355466 contact {'R': (1002, (0.32, 93), (0.32, 93), (3.36, 93))}
+visible sweep GLTF [-1.34903693  0.9018209  -0.17247546] [0.50465131 2.7927022  1.09101915] at 140 points [-85.89556574  57.42053046 -10.98181719] [ 32.1320407  177.81628476  69.46711777] {'highest_time': 0.7678947368421053}
+
+fan
+samples 491 feet 0 241 start/end displacement 0.0 0.0 geometry_error 0.001598109292769696 contact {'grip': (401, (0.28, 97, [-0.401, 0.793, 0.551]), (0.28, 97, [-0.401, 0.793, 0.551]), (2.54, 97, [-0.401, 0.793, 0.551]))} tap (2.14, (0.021640902385115623, (-0.016, 0.736, 0.503)))
+2.14 s 0.002306 model units, fan vertex at [-0.0211, 0.7358, 0.4839]
+2.18 s 0.046368 model units, fan vertex at [0.0109, 0.8908, 0.493]
+2.26 s 0.223685 model units, fan vertex at [-0.3177, 1.0445, 0.5415]
+
+handkerchief
+key 0.34 prop bounds [-0.593  1.     0.638] [-0.242  1.396  0.873] fold 52.0 overlap {}
+key 0.58 prop bounds [-0.57   1.227  0.625] [-0.195  1.647  0.865] fold 19.0 overlap {}
+key 0.82 prop bounds [-0.539  1.544  0.515] [-0.213  1.938  0.845] fold 9.0 overlap {}
+key 1.04 prop bounds [-0.497  1.844  0.355] [-0.162  2.179  0.775] fold 7.0 overlap {}
+key 1.24 prop bounds [-0.415  1.9    0.371] [-0.067  2.2    0.741] fold 7.0 overlap {}
+key 1.43 prop bounds [-0.268  1.929  0.404] [0.078 2.211 0.735] fold 11.0 overlap {}
+key 1.53 prop bounds [-0.246  1.901  0.484] [0.109 2.184 0.789] fold 17.0 overlap {}
+key 1.72 prop bounds [-0.319  1.608  0.665] [0.053 1.966 0.851] fold 13.0 overlap {}
+key 1.95 prop bounds [-0.307  1.333  0.734] [0.044 1.684 0.864] fold 8.0 overlap {}
+key 2.13 prop bounds [-0.29   1.284  0.716] [0.088 1.64  0.879] fold 8.0 overlap {}
+key 2.26 prop bounds [-0.288  1.313  0.639] [0.082 1.679 0.835] fold 36.0 overlap {'L': 23}
+key 2.47 prop bounds [-0.295  1.295  0.583] [-0.032  1.677  0.709] fold 141.0 overlap {'L': 0}
+key 2.62 prop bounds [-0.326  1.254  0.6  ] [-0.036  1.64   0.661] fold 171.0 overlap {'L': 16}
+key 2.75 prop bounds [-0.39   1.199  0.657] [-0.086  1.587  0.723] fold 171.0 overlap {'L': 0}
+key 2.96 prop bounds [-0.517  1.078  0.65 ] [-0.215  1.467  0.733] fold 171.0 overlap {'L': 0}
+key 3.24 prop bounds [-0.593  1.     0.609] [-0.299  1.389  0.71 ] fold 171.0 overlap {'L': 0}
+samples 1299 feet 0 241 body endpoint displacement 0.0 geometry target error 0.00013191908606162788 swept prop bounds [-0.59277469  0.9997927   0.35281497] [0.10910046 2.21119237 0.87915617] max vertex speed 2.120354679731344 contact {'L': (129, (2.2, 4, [0.064, 1.334, 0.727]), (2.3541666666666665, 32, [-0.029, 1.337, 0.75]), (2.6666666666666665, 4, [-0.178, 1.248, 0.634]))} nearest grip vertices max {'R': (1.525, 0.009493328088940847), 'L': (2.4, 0.011348108569670242)}

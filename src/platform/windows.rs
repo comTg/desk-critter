@@ -527,6 +527,9 @@ impl Overlay {
 
     fn set_settings(&mut self, settings: Settings, now: Instant) {
         let resized = self.settings.size != settings.size;
+        if self.settings.activity != settings.activity {
+            self.actor.cancel_prop();
+        }
         self.settings = settings;
         if resized {
             self.select_display(self.display, None, false);
@@ -733,6 +736,7 @@ impl Overlay {
             self.cross_displays(physical_cursor);
         }
         let cursor = physical_cursor.map(|point| virtual_point(point, self.scale()));
+        self.actor.set_prop_view(self.origin);
         let freeze = self.actor.step(now, elapsed, cursor, activity, size);
         self.draw(elapsed, freeze)?;
         Ok(Duration::from_secs(1) / self.actor.frame_rate(self.refresh_hz, freeze))
@@ -781,6 +785,7 @@ impl Overlay {
         }
         let scale = self.displays[self.display].scale;
         let sample_time = actor.still_pose_time.unwrap_or(elapsed);
+        let prop_phase = actor.prop_phase();
         let pose = actor.animator.sample(&actor.pet.rig, sample_time);
         if self.renderer.draw(
             Viewport {
@@ -793,6 +798,7 @@ impl Overlay {
                     .as_ref()
                     .map(|sim| screen_clip(sim.screen, self.origin, actor.viewport, scale)),
                 shadow: actor.simulation.as_ref().map_or(1.0, Simulation::shadow),
+                prop_phase,
             },
             actor.yaw,
             &actor.pet,

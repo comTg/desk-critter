@@ -1,0 +1,10 @@
+Final unmodified macOS arm64 release
+SHA-256  264c9e171d29c329e040c8975c5b68e12755de04613cffd531705e29fd44b785
+
+Still
+samples=60 mean_cpu=0.667% min_cpu=0.3% max_cpu=2.4% start_t=5.121 end_t=74.900 elapsed=69.778s footprint_before=19925312 footprint_after=20482368 footprint_max=20482368 repositions=0 offscreen_restores=0
+finished frames=1 pointer_polls=2760 hidden=false window_polls=460 fast_polls=0 frame_gaps=0
+
+200 points/s
+samples=60 mean_cpu=8.183% min_cpu=2.4% max_cpu=19.9% start_t=5.116 end_t=75.354 elapsed=70.238s footprint_before=32721152 footprint_after=34965760 footprint_max=34965760 repositions=0 offscreen_restores=0
+finished frames=5510 pointer_polls=2760 hidden=false window_polls=460 fast_polls=0 frame_gaps=2

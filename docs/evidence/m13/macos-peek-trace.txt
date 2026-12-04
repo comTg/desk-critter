@@ -1,0 +1,19 @@
+macOS 15.7.3 (24G419) / Apple M2 / Metal / seed 943 / default small / isolated TOML
+M13 release 8bcce8c, with a real, independent AppKit test window
+peek_seconds=0.884 unchanged_anchor=1358.98,860.00
+seed=943 visible=Rect { left: 45.0, top: 25.0, right: 2048.0, bottom: 1152.0 } feet_bounds=Rect { left: 110.0, top: 173.0, right: 1983.0, bottom: 1152.0 }
+backend=Metal adapter=Apple M2 type=IntegratedGpu
+window_id=7096 rect=Rect { left: 1100.0, top: 860.0, right: 1435.0, bottom: 1150.0 }
+t=27.906 state=walk feet=1359.34,860.00 support=7096:Top
+t=27.923 state=peek feet=1358.98,860.00 support=7096:Top
+t=28.023 state=peek feet=1358.98,860.00 support=7096:Top
+t=28.123 state=peek feet=1358.98,860.00 support=7096:Top
+t=28.223 state=peek feet=1358.98,860.00 support=7096:Top
+t=28.323 state=peek feet=1358.98,860.00 support=7096:Top
+t=28.423 state=peek feet=1358.98,860.00 support=7096:Top
+t=28.523 state=peek feet=1358.98,860.00 support=7096:Top
+t=28.623 state=peek feet=1358.98,860.00 support=7096:Top
+t=28.723 state=peek feet=1358.98,860.00 support=7096:Top
+t=28.807 state=climb-down feet=1358.98,860.00 support=7096:Right
+t=30.108 state=descend feet=1477.86,953.77 support=7096:Right
+finished frames=1605 pointer_polls=1020 hidden=false window_polls=895 fast_polls=870 frame_gaps=2

@@ -1,0 +1,30 @@
+macOS 15.7.3 (24G419) / Apple M2 / Metal / seed 943 / default small / isolated TOML
+Temporary readback build: real AppKit fixture only in the window snapshot; capture not triggered.
+Fixture driver: fixture_hidden (orderOut after the first peek trace line).
+to_fall_seconds=0.033 to_land_seconds=0.734
+seed=943 visible=Rect { left: 45.0, top: 25.0, right: 2048.0, bottom: 1152.0 } feet_bounds=Rect { left: 110.0, top: 173.0, right: 1983.0, bottom: 1152.0 }
+backend=Metal adapter=Apple M2 type=IntegratedGpu
+display_link_hz=30 state=idle since=0.000
+window_id=7265 rect=Rect { left: 1100.0, top: 860.0, right: 1435.0, bottom: 1150.0 }
+display_link_hz=60 state=walk since=4.407
+display_link_hz=30 state=idle since=9.261
+display_link_hz=60 state=walk since=12.447
+display_link_hz=30 state=idle since=16.350
+display_link_hz=60 state=walk since=20.420
+display_link_hz=30 state=idle since=22.705
+display_link_hz=60 state=walk since=26.125
+display_link_hz=30 state=land since=28.677
+display_link_hz=60 state=look since=29.327
+display_link_hz=30 state=look since=29.327
+display_link_hz=60 state=idle since=30.863
+display_link_hz=30 state=idle since=30.863
+finished frames=1428 pointer_polls=990 hidden=false window_polls=747 fast_polls=698 frame_gaps=0
+t=27.943 state=peek feet=1358.98,860.00 support=7265:Top
+t=27.976 state=fall feet=1358.98,860.16 support=-
+t=28.076 state=fall feet=1358.98,868.04 support=-
+t=28.177 state=fall feet=1358.98,887.74 support=-
+t=28.277 state=fall feet=1358.98,919.26 support=-
+t=28.377 state=fall feet=1358.98,962.60 support=-
+t=28.477 state=fall feet=1358.98,1017.76 support=-
+t=28.577 state=fall feet=1358.98,1084.73 support=-
+t=28.677 state=land feet=1358.98,1152.00 support=screen:Top

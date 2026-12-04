@@ -2,6 +2,7 @@ use crate::animation::Action;
 use crate::behavior::{self, Critter, Input, State};
 use crate::model::Pet;
 use crate::motion::{Mode, Point, Track, WINDOW_SIZE};
+use crate::prop::PropPhase;
 use crate::settings::Activity;
 use crate::settings::Settings;
 use crate::world::{Rect, SurfaceId, Window, World};
@@ -264,6 +265,9 @@ impl Simulation {
                 .peek_seconds
                 .map(|duration| (duration - remaining, 1.0));
         }
+        if let Some(phase) = pet.prop_phase() {
+            return Some((phase.elapsed, 1.0));
+        }
         let top = pet.body.climb_top?;
         let size = self.world.size;
         let speed = pet.body.climb_speed * size;
@@ -302,7 +306,8 @@ impl Simulation {
     /// A finished rest animation can keep its last frame once the shadow is settled.
     pub fn holds_pose(&self, elapsed: f64, clip_seconds: f64) -> bool {
         self.critter.state.holds_final_pose()
-            && elapsed - self.state_since >= clip_seconds
+            && (matches!(self.critter.state, State::Seated(_))
+                || elapsed - self.state_since >= clip_seconds)
             && self.shadow == self.critter.state.shadow()
     }
 
@@ -311,6 +316,9 @@ impl Simulation {
     }
 
     pub fn update_world(&mut self, bounds: Rect, windows: &[Window], scale: f64) {
+        if self.screen != bounds {
+            self.critter.cancel_prop();
+        }
         self.screen = bounds;
         self.world = World::with_size(bounds, windows, scale, self.height);
     }
@@ -398,8 +406,40 @@ impl Drag {
     }
 }
 
-pub fn demo_action(pet: &Pet, elapsed: f64) -> Action {
-    pet.demo_action((elapsed / DEMO_CLIP_SECONDS) as usize)
+pub fn demo_action(pet: &Pet, elapsed: f64) -> (Action, Option<PropPhase>) {
+    if pet.body.props.iter().all(Option::is_none) {
+        return (
+            pet.demo_action((elapsed / DEMO_CLIP_SECONDS) as usize),
+            None,
+        );
+    }
+    let clips = pet.demo_len();
+    let slot = |index| {
+        let action = pet.demo_action(index);
+        let kind = pet.prop_for_clip(action.clip);
+        let duration = kind
+            .and_then(|kind| pet.body.props[kind as usize])
+            .map_or(DEMO_CLIP_SECONDS, |motion| {
+                DEMO_CLIP_SECONDS.max(motion.seconds)
+            });
+        (action, kind, duration)
+    };
+    let cycle: f64 = (0..clips).map(|index| slot(index).2).sum();
+    let mut time = elapsed.rem_euclid(cycle);
+    for index in 0..clips {
+        let (action, kind, duration) = slot(index);
+        if time < duration {
+            return (
+                action,
+                kind.map(|kind| PropPhase {
+                    kind,
+                    elapsed: time,
+                }),
+            );
+        }
+        time -= duration;
+    }
+    (pet.demo_action(0), None)
 }
 
 pub fn advance(deadline: Instant, period: Duration, now: Instant) -> Instant {
@@ -475,6 +515,28 @@ mod tests {
 
     fn scratch(name: &str) -> PathBuf {
         std::env::temp_dir().join(format!("desk-critter-{}-{name}", std::process::id()))
+    }
+
+    #[test]
+    fn demo_keeps_each_prop_slot_open_through_its_last_key() {
+        let pet = Asset::load(None).unwrap().pet;
+        let mut elapsed =
+            (pet.demo_len() - pet.body.props.iter().flatten().count()) as f64 * DEMO_CLIP_SECONDS;
+        for kind in crate::prop::PropKind::ALL {
+            let Some(motion) = pet.body.props[kind as usize] else {
+                continue;
+            };
+            let (action, start) = demo_action(&pet, elapsed + 0.001);
+            assert_eq!(pet.rig.clips[action.clip].name, kind.name());
+            assert!(!action.repeat);
+            assert_eq!(start.unwrap().kind, kind);
+            let (_, end) = demo_action(&pet, elapsed + motion.seconds - 0.001);
+            let end = end.unwrap();
+            assert_eq!(end.kind, kind);
+            assert!((end.elapsed - motion.seconds + 0.001).abs() < 1e-9);
+            elapsed += DEMO_CLIP_SECONDS.max(motion.seconds);
+        }
+        assert!(demo_action(&pet, elapsed + 0.001).1.is_none());
     }
 
     #[test]
@@ -733,7 +795,7 @@ mod tests {
     /// rendered model's front stays outside the window; once side-on it touches the edge.
     #[test]
     fn rendered_climber_touches_the_window_edge_without_reaching_into_it() {
-        let Asset { pet, vertices, .. } = Asset::load(None).unwrap();
+        let Asset { pet, vertices, .. } = Asset::load_bundled_body().unwrap();
         let screen = Rect {
             left: 0.0,
             top: 24.0,

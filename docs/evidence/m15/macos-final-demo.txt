@@ -1,0 +1,63 @@
+backend=Metal adapter=Apple M2 type=IntegratedGpu
+animation=idle elapsed=0.026
+frame_gap t=0.693 gap_ms=28.9 budget_ms=16.7
+animation=walk elapsed=2.011
+animation=climb elapsed=4.012
+animation=fall elapsed=6.014
+animation=land elapsed=8.016
+animation=dangle elapsed=10.001
+animation=sit elapsed=12.002
+animation=climb-top elapsed=14.004
+frame_gap t=15.755 gap_ms=83.4 budget_ms=16.7
+animation=lie elapsed=16.006
+animation=think elapsed=18.007
+animation=poke elapsed=20.009
+animation=peek elapsed=22.011
+animation=cola elapsed=24.012
+prop=cola frame=0 phase=0.096 body=0..29292 prop_indices=None
+prop=cola frame=1 phase=0.629 body=0..30276 prop_indices=None
+prop=cola frame=2 phase=1.246 body=0..30276 prop_indices=None
+prop=cola frame=3 phase=1.580 body=0..30276 prop_indices=None
+prop=cola frame=4 phase=2.965 body=0..29292 prop_indices=None
+animation=magnifier elapsed=27.115
+prop=magnifier frame=0 phase=0.081 body=0..29292 prop_indices=None
+prop=magnifier frame=1 phase=0.782 body=0..29292 prop_indices=Some(30276..31416)
+prop=magnifier frame=2 phase=1.132 body=0..29292 prop_indices=Some(30276..31416)
+frame_gap t=28.249 gap_ms=26.8 budget_ms=16.7
+frame_gap t=28.302 gap_ms=33.5 budget_ms=16.7
+frame_gap t=28.432 gap_ms=31.6 budget_ms=16.7
+prop=magnifier frame=3 phase=1.370 body=0..29292 prop_indices=Some(30276..31416)
+prop=magnifier frame=4 phase=2.600 body=0..29292 prop_indices=None
+animation=umbrella elapsed=29.900
+prop=umbrella frame=0 phase=0.084 body=0..29292 prop_indices=None
+frame_gap t=30.000 gap_ms=27.7 budget_ms=16.7
+prop=umbrella frame=1 phase=0.634 body=0..29292 prop_indices=Some(31416..32784)
+prop=umbrella frame=2 phase=1.335 body=0..29292 prop_indices=Some(31416..32784)
+frame_gap t=31.735 gap_ms=28.0 budget_ms=16.7
+frame_gap t=31.869 gap_ms=30.7 budget_ms=16.7
+prop=umbrella frame=3 phase=2.102 body=0..29292 prop_indices=Some(31416..32784)
+slow_draw t=32.152 ms=41.2 reposition=false drawn=Ok(true)
+frame_gap t=32.196 gap_ms=41.5 budget_ms=16.7
+frame_gap t=32.558 gap_ms=30.5 budget_ms=16.7
+frame_gap t=32.609 gap_ms=51.6 budget_ms=16.7
+frame_gap t=32.636 gap_ms=26.6 budget_ms=16.7
+prop=umbrella frame=4 phase=3.503 body=0..29292 prop_indices=None
+animation=fan elapsed=33.620
+prop=fan frame=0 phase=0.083 body=0..29292 prop_indices=None
+prop=fan frame=1 phase=0.550 body=0..29292 prop_indices=Some(32784..33708)
+prop=fan frame=2 phase=0.934 body=0..29292 prop_indices=Some(32784..33708)
+frame_gap t=34.571 gap_ms=29.3 budget_ms=16.7
+prop=fan frame=3 phase=1.685 body=0..29292 prop_indices=Some(32784..33708)
+prop=fan frame=4 phase=2.652 body=0..29292 prop_indices=None
+animation=handkerchief elapsed=36.422
+prop=handkerchief frame=0 phase=0.086 body=0..29292 prop_indices=None
+frame_gap t=36.706 gap_ms=25.4 budget_ms=16.7
+prop=handkerchief frame=1 phase=0.686 body=0..29292 prop_indices=Some(33708..34272)
+prop=handkerchief frame=2 phase=1.353 body=0..29292 prop_indices=Some(33708..34272)
+prop=handkerchief frame=3 phase=2.304 body=0..29292 prop_indices=Some(33708..34272)
+frame_gap t=38.741 gap_ms=27.3 budget_ms=16.7
+prop=handkerchief frame=4 phase=3.405 body=0..29292 prop_indices=None
+frame_gap t=39.842 gap_ms=29.9 budget_ms=16.7
+animation=idle elapsed=40.025
+animation=walk elapsed=42.027
+finished frames=2563 pointer_polls=1288 hidden=false window_polls=0 fast_polls=0 frame_gaps=16

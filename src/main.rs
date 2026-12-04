@@ -5,6 +5,7 @@ mod behavior;
 mod model;
 mod motion;
 mod platform;
+mod prop;
 mod render;
 mod settings;
 mod world;

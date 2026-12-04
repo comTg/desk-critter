@@ -6,6 +6,7 @@ use crate::animation::Animator;
 use crate::behavior::{Input, State};
 use crate::model::Pet;
 use crate::motion::{Mode, Point, Track};
+use crate::prop::{PropKind, PropPhase};
 use crate::settings::Activity;
 use crate::world::{GROUND, Rect, Window};
 use std::{
@@ -39,6 +40,8 @@ pub struct Actor {
     /// The animation time of the frame on screen while the pose is held.
     pub still_pose_time: Option<f64>,
     last_demo_clip: Option<usize>,
+    demo_prop_phase: Option<PropPhase>,
+    skipped_demo_prop: Option<PropKind>,
 }
 
 impl Actor {
@@ -60,7 +63,7 @@ impl Actor {
         };
         let viewport = viewport_size(mode, &track, size, pet.height_points);
         let action = match mode {
-            Mode::Demo => demo_action(&pet, 0.0),
+            Mode::Demo => demo_action(&pet, 0.0).0,
             Mode::Walk(_) => pet.action("walk", true),
             _ => pet.action("idle", true),
         };
@@ -82,6 +85,8 @@ impl Actor {
             pose_time: 0.0,
             still_pose_time: (mode == Mode::Still).then_some(0.0),
             last_demo_clip: None,
+            demo_prop_phase: None,
+            skipped_demo_prop: None,
         }
     }
 
@@ -108,12 +113,20 @@ impl Actor {
         if let Some(cursor) = cursor {
             self.pointer_moved(cursor);
         }
+        let pressed = self.pointer_held();
+        let demo = (self.mode == Mode::Demo).then(|| demo_action(&self.pet, elapsed));
+        let kind = demo.and_then(|(_, phase)| phase.map(|phase| phase.kind));
+        self.skipped_demo_prop =
+            kind.filter(|kind| pressed || self.skipped_demo_prop == Some(*kind));
+        self.demo_prop_phase = None;
         let mut stopped_walking = None;
         let action = if let Some(sim) = &mut self.simulation {
             let was_walking = matches!(sim.critter.state, State::Walk { .. });
             let input = if let (Some(drag), Some(cursor)) = (&mut self.drag, cursor) {
                 drag.sample(now, cursor);
                 Input::Hold(cursor - drag.offset)
+            } else if pressed {
+                Input::Pressed
             } else {
                 Input::Free
             };
@@ -138,7 +151,12 @@ impl Actor {
                     self.pet.action("walk", true)
                 }
                 Mode::Demo => {
-                    let action = demo_action(&self.pet, elapsed);
+                    let (mut action, prop_phase) = demo.expect("demo mode has a slot");
+                    if self.skipped_demo_prop.is_some() {
+                        action = self.pet.action("idle", true);
+                    } else {
+                        self.demo_prop_phase = prop_phase;
+                    }
                     if self.last_demo_clip != Some(action.clip) {
                         println!(
                             "animation={} elapsed={elapsed:.3}",
@@ -159,21 +177,29 @@ impl Actor {
         } else {
             None
         };
-        self.animator
-            .select(&self.pet.rig, action, elapsed, held.or(stopped_walking));
-        let phase = self
-            .simulation
-            .as_ref()
-            .and_then(Simulation::animation_phase);
-        if let Some((phase, rate)) = phase {
-            self.animator.set_phase(phase, rate, elapsed);
+        if let Some(sim) = &self.simulation
+            && matches!(sim.critter.state, State::Seated(_))
+        {
+            self.animator
+                .select_held(action, self.pet.body.sit_seconds, elapsed);
         } else {
-            self.animator.set_rate(
-                self.simulation
-                    .as_ref()
-                    .map_or(1.0, |sim| sim.playback_rate(size)),
-                elapsed,
-            );
+            self.animator
+                .select(&self.pet.rig, action, elapsed, held.or(stopped_walking));
+            let phase = self
+                .simulation
+                .as_ref()
+                .and_then(Simulation::animation_phase)
+                .or_else(|| self.demo_prop_phase.map(|phase| (phase.elapsed, 1.0)));
+            if let Some((phase, rate)) = phase {
+                self.animator.set_phase(phase, rate, elapsed);
+            } else {
+                self.animator.set_rate(
+                    self.simulation
+                        .as_ref()
+                        .map_or(1.0, |sim| sim.playback_rate(size)),
+                    elapsed,
+                );
+            }
         }
         self.pose_time = elapsed;
         freeze
@@ -190,6 +216,29 @@ impl Actor {
         self.mode.frame_rate(refresh_hz, moving, held)
     }
 
+    /// One-shot clip time in seconds, or no prop when the action is inactive.
+    pub fn prop_phase(&self) -> Option<PropPhase> {
+        self.simulation
+            .as_ref()
+            .and_then(|sim| sim.critter.prop_phase())
+            .or(self.demo_prop_phase)
+    }
+
+    pub fn cancel_prop(&mut self) {
+        if let Some(sim) = &mut self.simulation {
+            sim.critter.cancel_prop();
+        }
+        if let Some(phase) = self.demo_prop_phase.take() {
+            self.skipped_demo_prop = Some(phase.kind);
+        }
+    }
+
+    pub fn set_prop_view(&mut self, origin: Point) {
+        if let Some(sim) = &mut self.simulation {
+            sim.world.prop_view = Some((Rect::from_origin_size(origin, self.viewport), self.yaw));
+        }
+    }
+
     pub fn pointer_held(&self) -> bool {
         self.press.is_some() || self.drag.is_some()
     }
@@ -200,6 +249,7 @@ impl Actor {
             return false;
         }
         self.press = Some(Press { at: now, cursor });
+        self.cancel_prop();
         true
     }
 
@@ -263,6 +313,7 @@ impl Actor {
 
     /// Cancels a press or drag without a poke or throw, as when the overlay hides.
     pub fn cancel_pointer(&mut self) {
+        self.cancel_prop();
         self.press = None;
         let was_dragging = self.drag.take().is_some();
         if let Some(sim) = &mut self.simulation {
@@ -427,6 +478,115 @@ mod tests {
         assert!(!actor.release(now, 0.4, drop, Activity::Free));
         assert_eq!(actor.center, start + Point::new(35.0, 17.0));
         assert!(actor.step(now, 0.5, None, Activity::Free, 1.0));
+    }
+
+    fn start_cola(actor: &mut Actor) {
+        let critter = &mut actor.simulation.as_mut().unwrap().critter;
+        critter.body.props[PropKind::Cola as usize] = Some(crate::prop::PropMotion {
+            seconds: 3.0,
+            sweep: Default::default(),
+        });
+        critter.state = State::Prop {
+            phase: PropPhase {
+                kind: PropKind::Cola,
+                elapsed: 0.0,
+            },
+            rest: crate::behavior::PropRest::Idle(4.5),
+        };
+    }
+
+    #[test]
+    fn prop_phase_tracks_the_one_shot_and_returns_to_the_idle_frame_tier() {
+        let mut actor = actor(Mode::Desktop);
+        let now = Instant::now();
+        let start = feet(&actor);
+        start_cola(&mut actor);
+        assert!(!actor.step(now, 0.25, None, Activity::Free, 1.0));
+        assert_eq!(actor.prop_phase().map(|phase| phase.elapsed), Some(0.25));
+        assert_eq!(actor.frame_rate(144, false), 60);
+        assert_eq!(feet(&actor), start);
+
+        assert!(!actor.step(now, 3.0, None, Activity::Free, 1.0));
+        assert!(matches!(state(&actor), State::Idle(4.5)));
+        assert!(actor.prop_phase().is_none());
+        actor.step(now, 3.25, None, Activity::Free, 1.0);
+        actor.animator.sample(&actor.pet.rig, 3.25);
+        assert_eq!(actor.frame_rate(144, false), 30);
+    }
+
+    #[test]
+    fn pressing_cancels_cola_immediately_but_release_can_still_poke_or_throw() {
+        let mut actor = actor(Mode::Desktop);
+        let now = Instant::now();
+        let grip = feet(&actor);
+        start_cola(&mut actor);
+        assert!(actor.pointer_down(now, grip));
+        assert!(actor.pointer_held());
+        assert!(actor.drag.is_none());
+        assert!(actor.prop_phase().is_none());
+        assert!(matches!(state(&actor), State::Idle(4.5)));
+        actor.step(now, 0.04, Some(grip), Activity::Free, 1.0);
+        assert!(actor.prop_phase().is_none());
+        assert!(actor.release(now + Duration::from_millis(80), 0.08, grip, Activity::Free));
+        assert!(matches!(state(&actor), State::Poke(_)));
+
+        start_cola(&mut actor);
+        let now = now + Duration::from_secs(1);
+        assert!(actor.pointer_down(now, grip));
+        let lifted = grip + Point::new(16.0, -40.0);
+        let next = now + Duration::from_millis(50);
+        actor.step(next, 1.05, Some(lifted), Activity::Free, 1.0);
+        assert!(matches!(state(&actor), State::Held));
+        assert!(actor.release(next, 1.05, lifted, Activity::Free));
+        assert!(matches!(state(&actor), State::Fall(v) if v.y < 0.0));
+        assert!(actor.prop_phase().is_none());
+    }
+
+    #[test]
+    fn lifecycle_cancellation_discards_cola_without_resuming_it() {
+        let mut actor = actor(Mode::Desktop);
+        let now = Instant::now();
+        start_cola(&mut actor);
+        actor.cancel_pointer(); // Shared pause/hide path on both platforms.
+        assert!(actor.prop_phase().is_none());
+        actor.step(now, 0.1, None, Activity::Free, 1.0);
+        assert!(matches!(state(&actor), State::Idle(_)));
+
+        start_cola(&mut actor);
+        actor.place(NEXT_SCREEN, &[], 1.0, None, false);
+        assert!(actor.prop_phase().is_none());
+        actor.step(now, 0.2, None, Activity::Free, 1.0);
+        assert!(matches!(state(&actor), State::Idle(_)));
+    }
+
+    #[test]
+    fn a_finished_fan_holds_the_final_sit_pose_on_the_first_frame() {
+        let mut actor = actor(Mode::Desktop);
+        let now = Instant::now();
+        let critter = &mut actor.simulation.as_mut().unwrap().critter;
+        critter.body.props[PropKind::Fan as usize] = Some(crate::prop::PropMotion {
+            seconds: 2.7,
+            sweep: Default::default(),
+        });
+        critter.state = State::Prop {
+            phase: PropPhase {
+                kind: PropKind::Fan,
+                elapsed: 0.0,
+            },
+            rest: crate::behavior::PropRest::Sit(4.5),
+        };
+        assert!(!actor.step(now, 0.2, None, Activity::Free, 1.0));
+        assert_eq!(actor.frame_rate(144, false), 60);
+        let held = actor.step(now, 2.81, None, Activity::Free, 1.0);
+        assert!(held, "completed fan replayed the sitting entry");
+        assert!(matches!(state(&actor), State::Seated(4.5)));
+        assert_eq!(actor.frame_rate(144, held), crate::motion::HELD_RATE);
+        let sit = actor.pet.action("sit", false);
+        let mut expected = Animator::new(&actor.pet.rig, sit);
+        assert_eq!(
+            actor.animator.sample(&actor.pet.rig, 2.81),
+            expected.sample(&actor.pet.rig, actor.pet.body.sit_seconds)
+        );
     }
 
     #[test]

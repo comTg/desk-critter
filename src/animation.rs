@@ -247,6 +247,13 @@ impl Animator {
         self.current = Playback::new(action, now);
     }
 
+    /// Resume an authored hold at its last key without replaying its entry clip.
+    pub fn select_held(&mut self, action: Action, seconds: f64, now: f64) {
+        self.current = Playback::new(action, now);
+        self.source = None;
+        self.set_phase(seconds, 0.0, now);
+    }
+
     pub fn set_rate(&mut self, rate: f64, now: f64) {
         // Resizing a walking pet changes its cadence without jumping to another step.
         let playback = &mut self.current;

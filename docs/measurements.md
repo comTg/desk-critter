@@ -663,3 +663,103 @@ Windows 格式检查、Clippy、74 项单测及 Release 构建通过；`cargo cl
 [冻结原始样本](evidence/m13/windows-still.csv) · [走动首轮原始样本](evidence/m13/windows-walk-first.csv)。走动首轮超过 5% CPU 目标，仍在 10% 上限内。
 
 连续以同名 EXE、同样参数配对复测走动：M12 为 5.860% 单核 CPU、52.736 MB 峰值、4,500 帧；M13 为 2.787%、53.199 MB 峰值、4,499 帧。两版的单轮结果都出现过 2.7% 左右和 5% 以上的读数，本轮只能确认 Windows 读数低于上限，不能认定有稳定的性能增减。固定速度诊断不进入探头状态。[M12 配对原始样本](evidence/m13/windows-walk-pair-m12.csv) · [M13 配对原始样本](evidence/m13/windows-walk-pair-m13.csv)
+
+### macOS 实机补测
+
+2026-12-03（本机时间），Apple M2 Mac mini（Mac14,3）、macOS 15.7.3（24G419）、两块 2048×1152 逻辑点的 60 Hz 显示器，Metal。M12 为 `811e64f`，M13 为含离屏恢复修复的 `8bcce8c`。两版均用 Rust 1.95.0（`aarch64-apple-darwin`）、`MACOSX_DEPLOYMENT_TARGET=12.0 cargo build --locked --offline --release --target aarch64-apple-darwin`，不额外设置 `RUSTFLAGS`，未启用发行模式。测试没有替换已安装的应用，测试实例使用隔离 TOML。
+
+另起一个不抢焦点的正常层级 AppKit 测试窗，主屏上边 y=860，左右边 x=1100 和 x=1435；用 `--mode pet --seed 943 --trace --probe-windows --config <隔离 TOML> --duration 34` 启动小号奶蛙。小号从桌面爬上同一扇测试窗，走到右侧下墙起点，探头持续 0.884 秒，期间采样脚点均为 `(1358.98, 860.00)`；之后反播翻越动作，接右墙下爬。[macOS 探头轨迹](evidence/m13/macos-peek-trace.txt)
+
+本会话的系统截屏只返回壁纸。另用临时取帧版保留真实测试窗，在窗口列表隔离这扇测试窗，再用同一套 Metal 渲染管线只读回奶蛙自身帧。按真实坐标合成纯色窗沿，不含桌面截图；左图是探头，右图是翻身接墙的中间姿势，不能用单帧判断动作连贯性。临时取帧版不用于性能测量。[macOS Metal 取帧](evidence/m13/macos-peek-metal.png)
+
+用同一隔离窗口版再跑一次，在首条 `peek` 轨迹后将真实 AppKit 测试窗 `orderOut`。从开始探头到 `fall` 为 0.033 秒，到桌面落地为 0.734 秒；未进入下墙。下落阶段保留 60 Hz 移动档，落地切到 30 Hz，短暂交叉淡化后回到 30 Hz 待机档。时间差来自应用轨迹，不是系统事件延迟。[macOS 中断轨迹](evidence/m13/macos-peek-cancel.txt)
+
+两版均用 `wc -c` 测可执行文件，并按项目打包布局拷入独立 `.app`、放入图标和 `/Applications` 链接，用 `hdiutil create -format UDZO` 生成只供称重的本地镜像。没有对应用包签名或对外发布；两份镜像通过 `hdiutil verify`。
+
+| 产物 | M12（字节） | M13（字节） | 增量（字节） |
+| --- | ---: | ---: | ---: |
+| macOS arm64 可执行文件 | 4,501,648 | 4,518,256 | +16,608 |
+| 本地未签名测试 DMG | 2,567,370 | 2,568,985 | +1,615 |
+
+性能对照逐组运行 `--mode still|200 --probe-windows --trace --config <隔离空 TOML> --duration 92`。预热 5 秒后确认原生宠物窗在屏幕内，用 `top -l 61 -s 1 -pid <pid> -stats pid,command,cpu` 丢弃首条，计算余下 60 个单核百分比的算术平均；CPU 采样前后各用 `footprint --noCategories -f bytes <pid>` 读 `phys_footprint`，表中取两次较大值（十进制 MB），不是全程峰值。帧数是诊断运行全程的提交数。
+
+| 场景 | M12 CPU / 物理内存 / 帧数 | M13 CPU / 物理内存 / 帧数 |
+| --- | ---: | ---: |
+| 冻结 | 0.667% / 20.286 MB / 1 | 0.562% / 20.122 MB / 1 |
+| 200 逻辑点/秒走动 | 8.758% / 33.721 MB / 5,511 | 6.055% / 33.377 MB / 5,508 |
+
+M13 静止 CPU、内存与本地镜像体积达到目标；走动 CPU 高于 5% 目标，低于 10% 上限。每场景只取一组有效样本，不能据此认定稳定的性能提升。M13 首轮冻结期间有原生窗口重定位（82 帧、1.012%）；表中使用未重定位的复测值。固定速度诊断不会触发探头。[macOS CPU 原始样本](evidence/m13/macos-cpu.csv)
+
+## M15 随身道具：可乐罐
+
+第一版只实现可乐。用 [资产脚本](../tools/add-naiwa-cola.py)从 M13 GLB 追加 3.10 秒 `cola` 片段和可乐罐；原有 12 段动画的访问器及原 BIN 前缀逐字节不变。`wc -c` 实测 GLB 由 527,632 增至 639,132 字节（+111,500 字节），仍低于 1.5 MB。Khronos glTF Validator 无错误或警告。
+
+Blender 4.5.2 以 240 Hz 加烘焙关键帧共回读取样 1,118 个时刻：241 个鞋底顶点位移为 0；在道具可见区间，罐面与头、躯干的三角面未见相交。手指抓握允许浅接触，实测最深约 0.012 模型单位，低于身高的 0.6%。首版用缩头表现气泡反应，没有新增眼部绑定。
+
+2026-12-03（本机时间），在与 M13 相同的 Apple M2 Mac mini、macOS 15.7.3（24G419）、Rust 1.95.0 上，以 `8bcce8c` 为基线。macOS 沿用 M13 的 `MACOSX_DEPLOYMENT_TARGET=12.0 cargo build --locked --offline --release --target aarch64-apple-darwin`；Windows 在无空格的构建目录用 `cargo zigbuild --locked --offline --release --target x86_64-pc-windows-gnu`。用 `wc -c` 测可执行文件，Mac 以相同应用包布局用 `hdiutil create -format UDZO` 生成本地未签名镜像并验证；Windows 以 Python `zipfile` 的 `ZIP_DEFLATED`、压缩级别 9 生成只含 EXE 的本地测试包。均未启用发行模式，无对外发布。
+
+| 产物 | M13（字节） | M15 可乐（字节） | 增量（字节） |
+| --- | ---: | ---: | ---: |
+| macOS arm64 可执行文件 | 4,518,256 | 4,650,368 | +132,112 |
+| macOS 未签名测试 DMG | 2,569,001 | 2,635,810 | +66,809 |
+| Windows x64 GNU EXE | 5,364,224 | 5,499,392 | +135,168 |
+| Windows 测试 ZIP | 2,379,207 | 2,442,819 | +63,612 |
+
+macOS 用隔离 TOML 执行 `--mode demo --trace --config <隔离路径> --duration 29`。现有演示轮播约在第 24 秒进入可乐片段。临时取帧版复用原 Metal 管线，只读回该动作的五帧并把透明背景合成浅灰，未修改动作、材质或画面比例。拿罐前、收罐后均提交 29,292 个本体索引，可乐入镜时为 30,276；未加绘制通道。[macOS 五阶段取帧](evidence/m15/macos-cola-metal.png) · [取帧轨迹](evidence/m15/macos-cola-demo.txt)
+
+macOS 用同一 M2 主机、同样的 `--mode still|200 --probe-windows --trace --config <隔离空 TOML> --duration 92` 与 M13 已记录样本比较。预热 5 秒后用 `top -l 61 -s 1 -pid <pid> -stats pid,command,cpu` 采样，计算后 60 条单核百分比的均值；采样前后用 `footprint --noCategories -f bytes <pid>` 读 `phys_footprint`，取较大值换算为十进制 MB。
+
+| 场景 | M13 CPU / 物理内存 / 帧数 | M15 CPU / 物理内存 / 帧数 |
+| --- | ---: | ---: |
+| 冻结诊断首测 | 0.562% / 20.122 MB / 1 | 0.740% / 21.515 MB / 51 |
+| 冻结诊断复测 | 同上 | 0.717% / 22.580 MB / 56 |
+| 200 逻辑点/秒走动 | 6.055% / 33.377 MB / 5,508 | 7.225% / 33.901 MB / 5,513 |
+
+M15 两次冻结诊断都记录到窗口重定位，不把结果视为连续冻结的可比数据；重定位时段与 WindowServer 记录的左键按住区间吻合，但日志不能确认输入目标。用 `caffeinate -di`、不操作指针或窗口，按相同参数复测原 4,650,368 字节可乐版本，单核 CPU **0.697%**、物理内存 **20.286 MB**，全程 **1 帧、0 重定位**。另一个较晚的可乐测试构建（4,650,400 字节）得 **1.078% / 21.072 MB / 1 帧**，也无重定位。走动 CPU 高于 5% 目标、低于 10% 上限；当前样本不足以判断稳定的版本差异。诊断模式不触发道具。[首次冻结样本](evidence/m15/macos-still.csv) · [受干扰复测](evidence/m15/macos-still-repeat.csv) · [走动采样](evidence/m15/macos-200.csv) · [有效冻结复测](evidence/m15/macos-cola-still-valid.csv) · [较晚版冻结复测](evidence/m15/macos-cola-still-later.csv)
+
+可乐首版的 macOS Clippy、85 项单测与 Release 构建通过；Windows GNU Clippy 和 Release 交叉构建通过。首版未执行格式检查；五件道具联调已补验。
+
+## M15 五件道具联调
+
+2026-12-03（本机时间），在上节同一 Apple M2 Mac mini、macOS 15.7.3（24G419）和 Rust 1.95.0 上，沿用相同构建目标、环境变量、压缩参数和应用包布局。各阶段的体积包含当时的共用逻辑，不能把二进制差值全归因于美术资产。产物均为本地测试包，不是发布包。
+
+| 阶段 | GLB 字节（增量） | macOS 可执行文件字节（增量） | macOS DMG 字节（增量） | Windows GNU EXE 字节（增量） | Windows ZIP 字节（增量） |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| M13 `8bcce8c` | 527,632 | 4,518,256 | 2,569,001 | 5,364,224 | 2,379,207 |
+| 可乐 | 639,132 (+111,500) | 4,650,368 (+132,112) | 2,635,810 (+66,809) | 5,499,392 (+135,168) | 2,442,819 (+63,612) |
+| 放大镜 | 724,792 (+85,660) | 4,749,488 (+99,120) | 2,682,266 (+46,456) | 5,613,568 (+114,176) | 2,488,418 (+45,599) |
+| 雨伞 | 852,076 (+127,284) | 4,881,584 (+132,096) | 2,734,715 (+52,449) | 5,742,080 (+128,512) | 2,536,945 (+48,527) |
+| 折扇 | 922,364 (+70,288) | 4,947,632 (+66,048) | 2,755,558 (+20,843) | 5,812,224 (+70,144) | 2,558,671 (+21,726) |
+| 手帕（五件完整） | 1,040,244 (+117,880) | 5,063,216 (+115,584) | 2,814,391 (+58,833) | 5,930,496 (+118,272) | 2,615,887 (+57,216) |
+
+### 资产与专项验证
+
+- **放大镜**（[脚本](../tools/add-naiwa-magnifier.py)）：2.80 秒，可见 `[0.36, 2.44)`。Blender 4.5.2 回读 1,008 个时刻，241 个鞋底顶点无位移，镜框未穿头、躯干或空手；正面和左右朝向检查均未同时遮挡两只眼的中心。行为测试覆盖三档、双朝向、宽/窄/裁切窗沿、随窗平移、遮挡和失去支撑。
+- **雨伞**（[脚本](../tools/add-naiwa-umbrella.py)）：3.72 秒，可见 `[0.32, 3.36)`。1,226 个取样中脚底无位移；中号伞面最高距脚点 177.82 个逻辑点，未检测到与头、躯干或空手穿插。测试覆盖两侧屏边、矮工作区、三档体型、视口余量和缩放后的取消；渲染姿态中高于本体的伞面不会命中指针。
+- **折扇**（[脚本](../tools/add-naiwa-fan.py)）：2.80 秒，可见 `[0.28, 2.54)`。491 个样本中脚底无位移，片段首尾与 `sit` 末帧一致；轻拍腹部时扇沿最近间隙为 0.0023 模型单位。测试确认只在坐稳后触发，保持剩余休息时间，完成时同一帧回到 10 Hz 保持档，不重播坐下。
+- **手帕**（[脚本](../tools/add-naiwa-handkerchief.py)）：3.60 秒，可见 `[0.34, 3.24)`。完整 GLB 回读 1,299 个时刻，脚底无位移，首尾本体一致，未检测到与头或躯干相交。右手持续持巾，左手只在对折阶段参与；测试覆盖非攀爬落地排除、首次待机超时不补播，以及支撑消失后的下落。
+
+从 M13 GLB 依次运行可乐、放大镜、雨伞、折扇、手帕脚本，可复建完整资产。每次追加保留上一版本的动画和二进制数据；后三件各加一根局部关节。最终 GLB 含 17 段动画、21 根关节、11,424 个三角面，无纹理，低于资产预算。Khronos glTF Validator 2.0.0-dev.3.10 返回 0 错误、0 警告；3 条 info 是保留但不再引用的旧逆绑定访问器。[Validator 报告](evidence/m15/gltf-validator.json) · [Blender 回读](evidence/m15/blender-prop-readback.txt)
+
+macOS `cargo fmt --check`、`cargo clippy --all-targets -- -D warnings`、96 项单测及 Release 构建通过；格式检查用匹配 Rust 1.95.0 的独立 rustfmt。Windows GNU Clippy 与 Release 交叉构建通过。未安装项目外的全局依赖，未修改构建或发行配置。
+
+### macOS 原生演示
+
+用 `--mode demo --trace --config <隔离空 TOML> --duration 43` 在小号原生 Metal 浮窗依序回放。临时取帧版复用原动画、材质和渲染参数；为不干扰桌面，取帧版不捕获鼠标，只读回浮窗自身并合成浅灰背景。五段分别约从第 24.00、27.10、29.90、33.62、36.42 秒开始，最后回到 idle。轨迹确认道具可见时只提交本体及当前道具的索引，收回再只提交本体。演示会淡化上一片段，折扇的首帧不代表自然活动中的进场坐姿；手感以正常宠物模式人工检查为准。
+
+[可乐首版](evidence/m15/macos-cola-metal.png) · [放大镜](evidence/m15/macos-magnifier-metal.png) · [雨伞](evidence/m15/macos-umbrella-metal.png) · [折扇](evidence/m15/macos-fan-metal.png) · [手帕](evidence/m15/macos-handkerchief-metal.png) · [最终版回放轨迹](evidence/m15/macos-final-demo.txt)
+
+### macOS 最终版性能
+
+用无取帧补丁的最终 Release，在上述 M2、macOS 15.7.3、Metal、两块 2048×1152 逻辑点的 60 Hz 显示器上，继续沿用 M13 的隔离配置、`--probe-windows --trace --duration 92`、5 秒预热、`top` 的后 60 条单核 CPU 样本和前后两次 `footprint` 较大值。保持本地桌面解锁，使用 `caffeinate -di`；两组均未记录重定位或离屏恢复。
+
+| 场景 | M13 单核 CPU / 物理内存 / 帧数 | M15 单核 CPU / 物理内存 / 帧数 |
+| --- | ---: | ---: |
+| 冻结 | 0.562% / 20.122 MB / 1 | 0.667% / 20.482 MB / 1 |
+| 200 逻辑点/秒走动 | 6.055% / 33.377 MB / 5,508 | 8.183% / 34.966 MB / 5,510 |
+
+冻结和内存达到目标；走动 CPU 高于 5% 目标、低于 10% 上限。每组一轮，不能把差值当作稳定回归；固定速度诊断不触发道具。[冻结样本](evidence/m15/macos-final-still.csv) · [走动样本](evidence/m15/macos-final-200.csv) · [全程帧数与采样摘要](evidence/m15/macos-final-perf.txt)
+
+### Windows 同机补测
+
+当前会话没有可用的 M13 实机入口。对照应在原 Ryzen 5 5600、RTX 5070、Windows 11 专业版主机的已解锁本地控制台完成：用 Rust 1.96.0、`x86_64-pc-windows-msvc` 和 `cargo build --locked --release` 分别构建 `8bcce8c` 与待验版本，不加 `RUSTFLAGS`。保留主屏 2560×1440 / 144 Hz / 144 DPI、DX12、小号；用隔离空 TOML 分别运行 `--mode still`、`--mode 200`，均带 `--probe-windows --trace --duration 75`。可见后预热 5 秒，按 PID 取 61 次 `TotalProcessorTime` 和 `WorkingSetPrivate`，以采样首末实际墙钟差计算单核 CPU，并记录专用工作集峰值、帧数和重定位。同参数也可对照两份 GNU 构建，但不和历史 MSVC 数据混作同一序列。`--mode demo --trace --duration 43` 可依次看完五件动作；实际点按、拖抛和暂停另在正常宠物模式验收。交叉构建和 macOS 回放均不能代替 Windows 运行数据或人工确认。
