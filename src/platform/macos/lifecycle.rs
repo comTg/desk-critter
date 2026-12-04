@@ -5,10 +5,11 @@ use crate::world::Rect;
 use objc2::{DefinedClass, MainThreadMarker, sel};
 use objc2_app_kit::{
     NSApplication, NSApplicationDidChangeScreenParametersNotification,
-    NSApplicationPresentationOptions, NSScreen, NSWorkspace,
-    NSWorkspaceActiveSpaceDidChangeNotification, NSWorkspaceDidActivateApplicationNotification,
-    NSWorkspaceDidWakeNotification, NSWorkspaceScreensDidSleepNotification,
-    NSWorkspaceScreensDidWakeNotification, NSWorkspaceWillSleepNotification,
+    NSApplicationPresentationOptions, NSPanel, NSScreen, NSWindowDidChangeScreenNotification,
+    NSWorkspace, NSWorkspaceActiveSpaceDidChangeNotification,
+    NSWorkspaceDidActivateApplicationNotification, NSWorkspaceDidWakeNotification,
+    NSWorkspaceScreensDidSleepNotification, NSWorkspaceScreensDidWakeNotification,
+    NSWorkspaceWillSleepNotification,
 };
 use objc2_foundation::NSNotificationCenter;
 use std::{fs, io, path::PathBuf};
@@ -66,7 +67,7 @@ pub fn covers_display(mtm: MainThreadMarker, rect: Rect) -> bool {
     })
 }
 
-pub fn observe(view: &PointerView) {
+pub fn observe(view: &PointerView, panel: &NSPanel) {
     let workspace = NSWorkspace::sharedWorkspace().notificationCenter();
     let app = NSNotificationCenter::defaultCenter();
     // SAFETY: PointerView implements each selector with a single notification argument.
@@ -95,6 +96,12 @@ pub fn observe(view: &PointerView) {
             sel!(critterDisplays:),
             Some(NSApplicationDidChangeScreenParametersNotification),
             None,
+        );
+        app.addObserver_selector_name_object(
+            view,
+            sel!(critterPanelScreen:),
+            Some(NSWindowDidChangeScreenNotification),
+            Some(panel),
         );
     }
 }

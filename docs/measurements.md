@@ -245,6 +245,22 @@ M5、M6 使用占位模型，活动范围为主屏。按方案顺延 Windows M2 
 
 macOS 的显示睡眠测试使用 `pmset displaysleepnow`，随后用 `caffeinate -u` 唤醒。开机启动验证使用系统注册项和启动入口。Windows 登录时实际执行、两端整机睡眠唤醒的实测仍待补充。[macOS 原生操作记录](evidence/m7/macos-lifecycle.log) · [Windows 原生操作记录](evidence/m7/windows-lifecycle.log)
 
+### macOS 补修：唤醒后窗口离屏
+
+2026-12-03，Apple M2 Mac mini（Mac14,3）、macOS 15.7.3（24G419）、两块 2048×1152 逻辑点的 Dell D2720DS。`pmset -g log` 与 `log show --timezone UTC` 对齐后，已安装的 0.1.3 在显示器点亮约 1 秒后重新显示窗口；随后用 Core Graphics 的 `CGWindowListCopyWindowInfo` 查到窗口停在 `(3123, 1322, 240, 240)`，完全低于两块屏幕。系统日志未记录窗口何时被移到该位置。
+
+用 `swift -e` 驱动独立的透明 `NSPanel`，在可见、完全离屏、移回屏幕三个位置各跑主循环 0.65 秒。`NSWindow.displayLink` 分别回调 39、0、39 次；离屏时 `NSWindow.screen` 为 `nil`，且 AppKit 发出换屏通知。修复利用通知和显示恢复事件重新放置窗口，不等待绘制回调。
+
+使用 Rust 1.95.0（`aarch64-apple-darwin`），默认 Release profile，无额外 `RUSTFLAGS`。在隔离的 Release 副本执行 `--mode pet --seed 943 --trace --config <独立 TOML> --duration 4`（TOML 仅关闭全屏隐藏），第 1 秒把真实 `NSPanel` 移到故障坐标。对照组在同一副本禁用离屏恢复逻辑；唤醒场景发送应用内部的唤醒事件，没有锁屏或改变系统设置。各轮离屏前均提交 29 帧：
+
+| 场景 | 到第 4 秒的状态与累计提交帧数 |
+| --- | --- |
+| 活动中离屏，对照 / 修复 | 停在屏幕外，29 帧 / 回到屏幕内，118 帧 |
+| 隐藏期间离屏，模拟唤醒，对照 / 修复 | 停在屏幕外，29 帧 / 回到屏幕内，119 帧 |
+| 离屏后继续保持隐藏，修复 | 未强行显示，保持 29 帧 |
+
+未插桩的 Release 独立运行 7 秒，Core Graphics 确认宠物窗与主屏相交，共提交 286 帧。`cargo build --release`、`wc -c target/release/desk-critter` 测得改动前 4,503,840 字节，改动后 4,503,936 字节，增加 96 字节。Clippy、75 项单测和 Release 构建通过；当前工具链未安装 `rustfmt`，未能执行格式检查。仍需用修复版实际锁屏、等显示器熄灭再解锁，人工复核宠物是否回到可见范围。
+
 ## M8 打包与瘦身
 
 在仓库根目录执行以下命令。产物和 SHA-256 在 `dist/`，本次发布范围为 macOS arm64 和 Windows x86_64 本地测试包。macOS 用 `hdiutil verify` 检查后挂载镜像，复制应用并通过 LaunchServices 启动。Windows ZIP 里只有一个 GUI 子系统 exe。PE 资源含应用图标和 Per-Monitor V2 清单，实机窗口的 DPI 感知与清单一致。

@@ -93,6 +93,7 @@ enum OverlayEvent {
     Update(Status),
     Power(bool),
     Displays,
+    PanelScreenChanged,
     SpaceChanged,
     Windows(Vec<Window>),
     FrontWindow(Option<Rect>),
@@ -157,6 +158,11 @@ define_class!(
         #[unsafe(method(critterDisplays:))]
         fn critter_displays(&self, _: &NSNotification) {
             let _ = self.ivars().events.send_event(OverlayEvent::Displays);
+        }
+
+        #[unsafe(method(critterPanelScreen:))]
+        fn critter_panel_screen(&self, _: &NSNotification) {
+            let _ = self.ivars().events.send_event(OverlayEvent::PanelScreenChanged);
         }
 
         #[unsafe(method(mouseDragged:))]
@@ -296,7 +302,9 @@ impl ApplicationHandler<OverlayEvent> for App {
             OverlayEvent::Displays => {
                 overlay.update_displays();
                 overlay.probe_fullscreen_at = Some(now);
+                overlay.recover_offscreen_panel(now);
             }
+            OverlayEvent::PanelScreenChanged => overlay.recover_offscreen_panel(now),
             OverlayEvent::SpaceChanged => {
                 // WindowServer bounds settle after the Space activation notification.
                 overlay.probe_fullscreen_at = Some(now + Duration::from_millis(250));
@@ -569,7 +577,7 @@ impl Overlay {
             None
         };
         let now = Instant::now();
-        lifecycle::observe(&view);
+        lifecycle::observe(&view, &panel);
         let mut overlay = Self {
             renderer,
             actor,
@@ -712,6 +720,7 @@ impl Overlay {
             if hidden {
                 self.panel.orderOut(None);
             } else {
+                self.recover_offscreen_panel(now);
                 self.panel.orderFrontRegardless();
                 self.last_still_frame = None;
                 self.redraw_paused = true;
@@ -1012,6 +1021,23 @@ impl Overlay {
             self.presented_yaw,
             &self.presented_pose,
         )
+    }
+
+    fn recover_offscreen_panel(&mut self, now: Instant) {
+        // The window's display link stops firing when AppKit has no screen for it.
+        if self.hidden || self.panel.screen().is_some() {
+            return;
+        }
+        let Some(scale) = self.scale_at(self.actor.center) else {
+            return;
+        };
+        self.reposition(scale);
+        self.last_still_frame = None;
+        self.redraw_paused = true;
+        self.next_frame = now;
+        if self.trace {
+            println!("offscreen panel restored");
+        }
     }
 
     fn reposition(&self, scale: f64) {
