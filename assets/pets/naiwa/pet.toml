@@ -36,40 +36,41 @@ hesitate = "hesitate"
 fishing = "fishing"
 cups = "cups"
 
+# Visibility follows the shipped timeline from tools/retime-naiwa-shows.py.
 [cola]
 material = "prop:cola"
 visible-from = 0.28
-visible-until = 2.78
+visible-until = 4.58
 
 [props.magnifier]
 material = "prop:magnifier"
 visible-from = 0.36
-visible-until = 2.44
+visible-until = 4.14
 
 [props.umbrella]
 material = "prop:umbrella"
 visible-from = 0.32
-visible-until = 3.36
+visible-until = 5.06
 
 [props.fan]
 material = "prop:fan"
 visible-from = 0.28
-visible-until = 2.54
+visible-until = 4.24
 
 [props.handkerchief]
 material = "prop:handkerchief"
 visible-from = 0.34
-visible-until = 3.24
+visible-until = 4.94
 
 [props.fishing]
 material = "prop:fishing"
 visible-from = 0.30
-visible-until = 3.05
+visible-until = 4.95
 
 [props.cups]
 material = "prop:cups"
 visible-from = 0.28
-visible-until = 3.10
+visible-until = 4.75
 
 [[hit-capsules]]
 joint = "hips"

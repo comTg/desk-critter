@@ -507,10 +507,6 @@ mod tests {
 
     fn start_cola(actor: &mut Actor) {
         let critter = &mut actor.simulation.as_mut().unwrap().critter;
-        critter.body.props[PropKind::Cola as usize] = Some(crate::prop::PropMotion {
-            seconds: 3.0,
-            ..Default::default()
-        });
         critter.state = State::Prop {
             phase: PropPhase {
                 kind: PropKind::Cola,
@@ -531,11 +527,21 @@ mod tests {
         assert_eq!(actor.frame_rate(144, false), 60);
         assert_eq!(feet(&actor), start);
 
-        assert!(!actor.step(now, 3.0, None, Activity::Free, 1.0));
+        // The old 3.1-second clip would already be over; now the can is still visible.
+        assert!(!actor.step(now, 4.0, None, Activity::Free, 1.0));
+        assert_ne!(
+            actor.pet.draw_ranges(actor.prop_phase()),
+            actor.pet.draw_ranges(None)
+        );
+        assert_eq!(actor.frame_rate(144, false), 60);
+        let end = actor.pet.body.props[PropKind::Cola as usize]
+            .unwrap()
+            .seconds;
+        assert!(!actor.step(now, end, None, Activity::Free, 1.0));
         assert!(matches!(state(&actor), State::Idle(4.5)));
         assert!(actor.prop_phase().is_none());
-        actor.step(now, 3.25, None, Activity::Free, 1.0);
-        actor.animator.sample(&actor.pet.rig, 3.25);
+        actor.step(now, end + 0.25, None, Activity::Free, 1.0);
+        actor.animator.sample(&actor.pet.rig, end + 0.25);
         assert_eq!(actor.frame_rate(144, false), 30);
     }
 
@@ -711,7 +717,10 @@ mod tests {
         assert!(!actor.step(now, 0.5, None, Activity::Free, 1.0));
         assert_eq!(actor.prop_phase().map(|phase| phase.elapsed), Some(0.5));
         assert_eq!(actor.frame_rate(144, false), 60);
-        assert!(!actor.step(now, 3.0, None, Activity::Free, 1.0));
+        let end = actor.pet.body.props[PropKind::Cola as usize]
+            .unwrap()
+            .seconds;
+        assert!(!actor.step(now, end, None, Activity::Free, 1.0));
         assert!(matches!(state(&actor), State::Idle(4.5)));
     }
 
@@ -762,14 +771,15 @@ mod tests {
                 assert_eq!(sim.animation_phase(), Some((ride.hold, 0.0)));
             }
         }
-        let mut frames = 0;
+        let stopped = elapsed;
+        let expected = crate::behavior::RIDE_SETTLE + ride.seconds - ride.hold;
         while matches!(state(&actor), State::Ride { .. }) {
             elapsed += 1.0 / 60.0;
             actor.step(now, elapsed, None, Activity::Free, 1.0);
             actor.animator.sample(&actor.pet.rig, elapsed);
-            frames += 1;
-            assert!(frames < 120);
+            assert!(elapsed - stopped < expected + 2.0 / 60.0);
         }
+        assert!((elapsed - stopped - expected).abs() < 2.0 / 60.0);
         assert!(matches!(state(&actor), State::Idle(6.0)));
         for _ in 0..15 {
             elapsed += 1.0 / 60.0;

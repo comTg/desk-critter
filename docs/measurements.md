@@ -849,3 +849,11 @@ M14 与 M16 两个 EXE 交替运行，口径同 [Windows 同机补测](#windows-
 两版的指针轮询都是 2,250 次，均为 4 个顶层窗口，窗口探测 4～14 次。冻结 CPU 与专用工作集达到第一节目标，M16 的内存比 M14 多约 0.4 MB，与更大的模型数据一致。M16 首轮走动 6.015% 高于 5% 目标、低于 10% 上限，配对复测为 3.905%；本节与前几节的走动读数在 1.1%～6.0% 之间波动，单轮差值不能当作稳定回归。固定速度诊断不触发新动作，短动作结束后回到原帧率档位由单测覆盖。[原始样本](evidence/m16/)
 
 macOS 端只做了类型检查，实机回放、性能对照和双平台人工验收待补。
+
+### M15、M16 动作节奏复测
+
+2026-12-07，AMD Ryzen 5 5600、RTX 5070、Windows 11 专业版 26H2（10.0.26300），3840×2160、60 Hz；Rust 1.96.0（`x86_64-pc-windows-msvc`），`cargo build --release`，不加 `RUSTFLAGS`。用 `wc -c assets/pets/naiwa/model.glb target/release/desk-critter.exe` 测得：GLB 从 1,343,864 降至 1,343,820 字节（−44），EXE 为 5,930,496 字节，与上节 Windows Release 同大小。本轮未重测安装包、内存或 CPU。
+
+在 Blender 5.1.2 后台用[节奏脚本](../tools/retime-naiwa-shows.py)处理原 GLB。逐字节对照确认二进制缓冲区只变更了十段动作的时间轨，姿态关键帧、网格与其余动作不变。Khronos glTF Validator 2.0.0-dev.3.10：0 错误、0 警告，仍为 7 条未使用访问器的 info。`cargo fmt --check`、Windows 与 Apple Silicon 目标的 Clippy、Windows 116 项单测及 Release 构建通过。
+
+Windows 本地控制台用 DX12 运行 `--mode demo --trace --config <隔离空 TOML> --duration 69`。十段从第 24.001 秒的搭窗便车播到第 61.634 秒的叠杯，第 66.734 秒回到待机；期间伸懒腰完整占用约 3.5 秒，且七段道具均播完才切段。69 秒共提交 4,139 帧，全程未隐藏。演示只验证播出和片段时长；Apple Silicon 只做交叉检查，观感与交互仍需双平台人工确认。

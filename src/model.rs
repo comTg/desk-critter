@@ -473,9 +473,9 @@ impl Asset {
                 continue;
             };
             let seconds = f64::from(rig.clips[clip].duration);
-            if !(2.0..=4.0).contains(&seconds) {
+            if !(2.0..=6.0).contains(&seconds) {
                 return Err(
-                    format!("pet.toml {} clip must last 2 to 4 seconds", kind.name()).into(),
+                    format!("pet.toml {} clip must last 2 to 6 seconds", kind.name()).into(),
                 );
             }
             let visible = config.visible_from..config.visible_until;
@@ -1605,6 +1605,23 @@ mod tests {
         }
     }
 
+    #[test]
+    fn naiwa_shows_leave_time_to_see_the_action() {
+        let pet = Asset::load(None).unwrap().pet;
+        for kind in PropKind::ALL {
+            let seconds = pet.body.props[kind as usize].unwrap().seconds;
+            let prop = pet.props[kind as usize].as_ref().unwrap();
+            assert!((4.5..=5.5).contains(&seconds), "{}", kind.name());
+            assert!((0.25..=0.4).contains(&prop.visible.start));
+            assert!((0.25..=0.4).contains(&(seconds - prop.visible.end)));
+        }
+        let ride = pet.body.ride.unwrap();
+        assert_eq!(ride.hold, 0.5);
+        assert!((2.1..=2.3).contains(&ride.seconds));
+        assert!((3.4..=3.6).contains(&pet.body.stretch.unwrap().seconds));
+        assert!((0.9..1.0).contains(&pet.body.hesitate_seconds.unwrap()));
+    }
+
     // M16: the window theater's clips.
 
     /// Where a joint is in a pose: its skinning matrix applied to its bind position.
@@ -1782,8 +1799,11 @@ mod tests {
         let [boot] = naiwa_joints(["fishing.boot"]);
         let mut animator = Animator::new(&pet.rig, pet.action("fishing", false));
         let size = |pose: &[Mat4; MAX_JOINTS]| pose[boot].transform_vector3(Vec3::Y).length();
-        let waiting = size(animator.sample(&pet.rig, 1.3)) / size(animator.sample(&pet.rig, 2.2));
-        assert!(waiting < 0.01);
+        let waiting = size(animator.sample(&pet.rig, 1.3));
+        let raised = size(animator.sample(&pet.rig, 1.84));
+        assert!(raised > 1.0 && waiting < raised * 0.01);
+        // The yank is still quick, but the boot stays full-sized for the reveal.
+        assert!(size(animator.sample(&pet.rig, 4.2)) > raised * 0.99);
     }
 
     #[test]
