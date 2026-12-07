@@ -5,11 +5,11 @@
 - 试打包时，从 GitHub Actions 的 **Release → Run workflow** 选择分支。运行结束后，从该次运行的 **Artifacts** 下载 macOS ARM64 和 Windows x64 成品。
 - 正式发行时，在 `Cargo.toml` 递增版本号，运行 `cargo update --workspace` 同步 `Cargo.lock`，提交这两处版本变更。推送对应的 `vX.Y.Z` 标签会触发 Release workflow。两个平台的包都构建并通过 SHA-256 校验后，workflow 才会发布 Release。
 
-当前版本为 `0.1.3`。发布该版本的标签命令如下，后续发布使用与 `Cargo.toml` 一致的新版本。
+当前版本为 `0.1.4`。发布该版本的标签命令如下，后续发布使用与 `Cargo.toml` 一致的新版本。
 
 ```sh
-git tag v0.1.3
-git push origin v0.1.3
+git tag v0.1.4
+git push origin v0.1.4
 ```
 
 Releases 提供 macOS ARM64 `.dmg` 和 Windows x64 `.zip`。应用通过 `desk-critter-update.json` 选择并校验带 `-update` 的文件。每个平台的 `.sha256` 同时包含安装包和更新文件的摘要。
