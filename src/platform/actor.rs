@@ -42,6 +42,7 @@ pub struct Actor {
     last_demo_clip: Option<usize>,
     demo_prop_phase: Option<PropPhase>,
     skipped_demo_prop: Option<PropKind>,
+    click_through: bool,
 }
 
 impl Actor {
@@ -87,7 +88,31 @@ impl Actor {
             last_demo_clip: None,
             demo_prop_phase: None,
             skipped_demo_prop: None,
+            click_through: false,
         }
+    }
+
+    /// Whether the pointer may hit, press or drag the pet: false in click-through.
+    pub fn takes_pointer(&self) -> bool {
+        !self.click_through
+    }
+
+    /// Watch only. Turning it on drops a press without a poke and a drag without a
+    /// throw; the pet keeps its behavior and props. Returns whether it changed.
+    pub fn set_click_through(&mut self, on: bool) -> bool {
+        if self.click_through == on {
+            return false;
+        }
+        self.click_through = on;
+        if on {
+            self.press = None;
+            if self.drag.take().is_some()
+                && let Some(sim) = &mut self.simulation
+            {
+                sim.critter.relocate(&sim.world, sim.critter.feet, false);
+            }
+        }
+        true
     }
 
     /// Where the first window is centered: on the whole diagnostic track, or on the pet.
@@ -245,7 +270,7 @@ impl Actor {
 
     /// The caller has already hit-tested the press. Leave the pet in place until it is dragged.
     pub fn pointer_down(&mut self, now: Instant, cursor: Point) -> bool {
-        if self.pointer_held() {
+        if self.pointer_held() || self.click_through {
             return false;
         }
         self.press = Some(Press { at: now, cursor });
@@ -484,7 +509,7 @@ mod tests {
         let critter = &mut actor.simulation.as_mut().unwrap().critter;
         critter.body.props[PropKind::Cola as usize] = Some(crate::prop::PropMotion {
             seconds: 3.0,
-            sweep: Default::default(),
+            ..Default::default()
         });
         critter.state = State::Prop {
             phase: PropPhase {
@@ -566,7 +591,7 @@ mod tests {
         let critter = &mut actor.simulation.as_mut().unwrap().critter;
         critter.body.props[PropKind::Fan as usize] = Some(crate::prop::PropMotion {
             seconds: 2.7,
-            sweep: Default::default(),
+            ..Default::default()
         });
         critter.state = State::Prop {
             phase: PropPhase {
@@ -630,6 +655,177 @@ mod tests {
             assert_eq!(feet(&actor), start);
         }
         assert_eq!(actor.frame_rate(144, false), 30);
+    }
+
+    #[test]
+    fn click_through_drops_a_press_or_drag_without_poking_or_throwing() {
+        let mut actor = actor(Mode::Desktop);
+        let now = Instant::now();
+        assert!(actor.takes_pointer());
+        let grip = feet(&actor);
+        assert!(actor.pointer_down(now, grip));
+        assert!(actor.set_click_through(true));
+        assert!(!actor.set_click_through(true));
+        assert!(!actor.takes_pointer() && !actor.pointer_held());
+        // Releasing the old press is not a poke, and a new press is refused.
+        assert!(!actor.release(now + Duration::from_millis(80), 0.08, grip, Activity::Free));
+        assert!(matches!(state(&actor), State::Idle(_)));
+        assert!(!actor.pointer_down(now, grip));
+        assert!(!actor.pointer_held());
+        assert!(actor.set_click_through(false));
+
+        // A drag in progress lets the pet drop straight down from the grip.
+        let next = now + Duration::from_secs(1);
+        assert!(actor.pointer_down(next, grip));
+        let lifted = grip + Point::new(-60.0, -200.0);
+        actor.step(next, 1.05, Some(lifted), Activity::Free, 1.0);
+        assert!(matches!(state(&actor), State::Held));
+        assert!(actor.set_click_through(true));
+        assert!(!actor.pointer_held());
+        assert!(matches!(state(&actor), State::Fall(v) if v == Point::default()));
+        assert_eq!(feet(&actor), lifted);
+        let moved = lifted + Point::new(300.0, 0.0);
+        assert!(!actor.release(
+            next + Duration::from_millis(40),
+            1.09,
+            moved,
+            Activity::Free
+        ));
+        actor.step(next, 1.1, Some(moved), Activity::Free, 1.0);
+        assert!(matches!(state(&actor), State::Fall(_)));
+        assert_eq!(feet(&actor).x, lifted.x);
+
+        // Turning it back off takes only new gestures.
+        assert!(actor.set_click_through(false));
+        assert!(actor.takes_pointer() && !actor.pointer_held());
+        assert!(actor.pointer_down(next, feet(&actor)));
+    }
+
+    #[test]
+    fn click_through_leaves_a_playing_prop_and_its_frame_tier_alone() {
+        let mut actor = actor(Mode::Desktop);
+        let now = Instant::now();
+        start_cola(&mut actor);
+        assert!(!actor.step(now, 0.25, None, Activity::Free, 1.0));
+        assert!(actor.set_click_through(true));
+        assert!(!actor.step(now, 0.5, None, Activity::Free, 1.0));
+        assert_eq!(actor.prop_phase().map(|phase| phase.elapsed), Some(0.5));
+        assert_eq!(actor.frame_rate(144, false), 60);
+        assert!(!actor.step(now, 3.0, None, Activity::Free, 1.0));
+        assert!(matches!(state(&actor), State::Idle(4.5)));
+    }
+
+    /// A pet settled on a window top, and the window.
+    fn perched(actor: &mut Actor) -> Window {
+        let window = Window {
+            id: 7,
+            rect: Rect::from_origin_size(Point::new(450.0, 400.0), Point::new(500.0, 600.0)),
+        };
+        let sim = actor.simulation.as_mut().unwrap();
+        sim.update_world(SCREEN, &[window], 1.0);
+        sim.critter
+            .relocate(&sim.world, Point::new(700.0, window.rect.top - 10.0), false);
+        for frame in 1..=60 {
+            sim.advance(
+                f64::from(frame) / 60.0,
+                Input::Free,
+                Activity::Free,
+                Point::default(),
+            );
+        }
+        assert_eq!(sim.critter.support().and_then(|id| id.window), Some(7));
+        sim.critter.settle(6.0);
+        window
+    }
+
+    #[test]
+    fn a_ride_holds_at_the_display_rate_until_the_window_settles() {
+        let mut actor = actor(Mode::Pet);
+        let now = Instant::now();
+        let mut window = perched(&mut actor);
+        let ride = actor.pet.body.ride.unwrap();
+        let mut elapsed = 1.0;
+        for frame in 0..90 {
+            elapsed += 1.0 / 60.0;
+            window.rect.left += 2.0;
+            window.rect.right += 2.0;
+            actor
+                .simulation
+                .as_mut()
+                .unwrap()
+                .update_world(SCREEN, &[window], 1.0);
+            assert!(!actor.step(now, elapsed, None, Activity::Free, 1.0));
+            assert!(matches!(state(&actor), State::Ride { .. }), "frame {frame}");
+            assert_eq!(actor.frame_rate(144, false), 60);
+            if frame > 45 {
+                let sim = actor.simulation.as_ref().unwrap();
+                assert_eq!(sim.animation_phase(), Some((ride.hold, 0.0)));
+            }
+        }
+        let mut frames = 0;
+        while matches!(state(&actor), State::Ride { .. }) {
+            elapsed += 1.0 / 60.0;
+            actor.step(now, elapsed, None, Activity::Free, 1.0);
+            actor.animator.sample(&actor.pet.rig, elapsed);
+            frames += 1;
+            assert!(frames < 120);
+        }
+        assert!(matches!(state(&actor), State::Idle(6.0)));
+        for _ in 0..15 {
+            elapsed += 1.0 / 60.0;
+            actor.step(now, elapsed, None, Activity::Free, 1.0);
+            actor.animator.sample(&actor.pet.rig, elapsed);
+        }
+        assert_eq!(actor.frame_rate(144, false), 30);
+    }
+
+    #[test]
+    fn stretch_and_hesitation_play_at_the_display_rate_then_fall_back() {
+        let mut actor = actor(Mode::Desktop);
+        let now = Instant::now();
+        actor.simulation.as_mut().unwrap().critter.state = State::Stretch(0.0);
+        let seconds = actor.pet.body.stretch.unwrap().seconds;
+        let mut elapsed = 0.0;
+        while matches!(state(&actor), State::Stretch(_)) {
+            elapsed += 1.0 / 60.0;
+            actor.step(now, elapsed, None, Activity::Free, 1.0);
+            let sim = actor.simulation.as_ref().unwrap();
+            if let State::Stretch(phase) = sim.critter.state {
+                assert_eq!(actor.frame_rate(144, false), 60);
+                assert_eq!(sim.animation_phase(), Some((phase, 1.0)));
+            }
+            assert!(elapsed < seconds + 0.1);
+        }
+        assert!(matches!(state(&actor), State::Idle(_)));
+        for _ in 0..15 {
+            elapsed += 1.0 / 60.0;
+            actor.step(now, elapsed, None, Activity::Free, 1.0);
+            actor.animator.sample(&actor.pet.rig, elapsed);
+        }
+        assert_eq!(actor.frame_rate(144, false), 30);
+        // Paused mid-hesitation, the pet stays and never resumes the jump.
+        let mut actor = actor_with_hesitation();
+        actor.cancel_pointer();
+        assert!(matches!(state(&actor), State::Idle(_)));
+    }
+
+    fn actor_with_hesitation() -> Actor {
+        let mut actor = actor(Mode::Pet);
+        let window = perched(&mut actor);
+        let sim = actor.simulation.as_mut().unwrap();
+        let leap = crate::behavior::Leap {
+            target: crate::world::SurfaceId {
+                window: Some(window.id),
+                edge: crate::world::Edge::Top,
+            },
+            origin: Point::new(window.rect.left, window.rect.top),
+            to: sim.critter.feet,
+        };
+        sim.critter.state = State::Hesitate {
+            remaining: 0.5,
+            leap,
+        };
+        actor
     }
 
     #[test]

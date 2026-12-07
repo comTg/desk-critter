@@ -39,6 +39,9 @@ pub struct Settings {
     pub current_screen_only: bool,
     pub hide_fullscreen: bool,
     pub start_at_login: bool,
+    /// Watch only: clicks on the pet reach the app below. Off at every launch, never saved.
+    #[serde(skip)]
+    pub click_through: bool,
 }
 
 impl Default for Settings {
@@ -51,6 +54,7 @@ impl Default for Settings {
             current_screen_only: false,
             hide_fullscreen: true,
             start_at_login: false,
+            click_through: false,
         }
     }
 }
@@ -111,6 +115,26 @@ mod tests {
                 hide_fullscreen: false,
                 ..Settings::default()
             }
+        );
+    }
+
+    #[test]
+    fn click_through_is_off_by_default_and_never_saved_or_restored() {
+        assert!(!Settings::default().click_through);
+        let watching = Settings {
+            click_through: true,
+            paused: true,
+            ..Settings::default()
+        };
+        let saved = toml::to_string(&watching).unwrap();
+        assert!(!saved.contains("click"));
+        let restored = toml::from_str::<Settings>(&saved).unwrap();
+        assert!(!restored.click_through && restored.paused);
+        // A hand-edited file cannot start the pet in click-through either.
+        assert!(
+            !toml::from_str::<Settings>("click-through = true")
+                .unwrap()
+                .click_through
         );
     }
 }

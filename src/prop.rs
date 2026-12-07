@@ -8,15 +8,19 @@ pub enum PropKind {
     Umbrella,
     Fan,
     Handkerchief,
+    Fishing,
+    Cups,
 }
 
 impl PropKind {
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 7] = [
         Self::Cola,
         Self::Magnifier,
         Self::Umbrella,
         Self::Fan,
         Self::Handkerchief,
+        Self::Fishing,
+        Self::Cups,
     ];
     pub const COUNT: usize = Self::ALL.len();
 
@@ -27,6 +31,8 @@ impl PropKind {
             Self::Umbrella => "umbrella",
             Self::Fan => "fan",
             Self::Handkerchief => "handkerchief",
+            Self::Fishing => "fishing",
+            Self::Cups => "cups",
         }
     }
 }
@@ -62,8 +68,11 @@ impl Sweep {
     }
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Default)]
 pub struct PropMotion {
     pub seconds: f64,
+    /// Everything the clip draws, in points at medium size from the feet.
     pub sweep: Sweep,
+    /// The part that hangs below the support, as a fishing line past a window's side.
+    pub dip: Option<Sweep>,
 }

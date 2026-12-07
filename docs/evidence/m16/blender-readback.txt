@@ -1,0 +1,12 @@
+Blender readback of the M16 clips through Blender's own glTF importer (60 Hz samples).
+Soles: body vertices within 0.006 model units of the floor at rest; stretch tracks only the front of each foot.
+Overlaps: body triangles touching the clip's prop while it shows, grouped by the dominant joint; depth: deepest prop point under the body surface away from the hands.
+
+Blender 5.1.2 materials ['Matte clay vertex color', 'prop:cola', 'prop:magnifier', 'prop:umbrella', 'prop:fan', 'prop:handkerchief', 'prop:fishing', 'prop:cups']
+body vertices 4918 soles 63 points per unit 63.672
+ride: frames 85 soles 63 max_slip 0.000pt lowest -0.001pt
+stretch: frames 139 soles 6 max_slip 0.162pt lowest -0.000pt
+hesitate: frames 49 soles 63 max_slip 0.002pt lowest -0.004pt
+fishing: frames 205 soles 63 max_slip 0.000pt lowest -0.000pt prop_frames 165 max_overlapping_body_triangles_by_joint {'hands': 191, 'spine': 22} deepest_non_hand 1.34pt at 1.6 s on spine prop_point (-0.224, -0.516, 0.965) surface (-0.234, -0.534, 0.964)
+cups: frames 209 soles 63 max_slip 0.000pt lowest 1.244pt prop_frames 169 max_overlapping_body_triangles_by_joint {'hands': 66, 'spine': 96} deepest_non_hand 0.81pt at 0.2833333333333333 s on spine prop_point (-0.248, -0.377, 0.846) surface (-0.255, -0.387, 0.849)
+Blender 5.1.2 (hash ec6e62d40fa9 built 2026-05-19 01:37:34)

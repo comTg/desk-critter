@@ -57,7 +57,10 @@ pub fn run() -> AppResult<()> {
         return Ok(());
     };
     let path = options.config.clone().map_or_else(login::config_path, Ok)?;
-    let settings = load_settings(&path);
+    let settings = Settings {
+        click_through: options.click_through,
+        ..load_settings(&path)
+    };
     let mut builder = EventLoop::<Event>::with_user_event();
     // Keep the process's manifest-selected Per-Monitor V2 context.
     builder.with_dpi_aware(false);
@@ -341,6 +344,7 @@ impl Overlay {
         let monitor = displays.get(display).ok_or("no display available")?;
         let work = virtual_rect(monitor.work, monitor.scale);
         let mut actor = Actor::new(pet, options, work, settings.size.scale());
+        actor.set_click_through(settings.click_through);
         let origin = centered_origin(actor.focus(), actor.viewport, monitor.scale);
         let [width, height] = pixels(actor.viewport, monitor.scale);
         let window = events.create_window(
@@ -530,6 +534,11 @@ impl Overlay {
         if self.settings.activity != settings.activity {
             self.actor.cancel_prop();
         }
+        if self.actor.set_click_through(settings.click_through) {
+            // Let the next click through at once rather than at the next pointer poll.
+            self.capture(self.actor.pointer_held());
+            self.next_pointer = now;
+        }
         self.settings = settings;
         if resized {
             self.select_display(self.display, None, false);
@@ -566,7 +575,7 @@ impl Overlay {
     }
 
     fn hits(&self, cursor: Point) -> bool {
-        let Some((center, yaw)) = self.presented else {
+        let Some((center, yaw)) = self.presented.filter(|_| self.actor.takes_pointer()) else {
             return false;
         };
         let delta = virtual_point(cursor, self.scale()) - center;

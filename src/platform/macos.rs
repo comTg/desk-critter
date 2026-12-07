@@ -59,7 +59,10 @@ pub fn run() -> AppResult<()> {
         Some(path) => path.clone(),
         None => lifecycle::config_path()?,
     };
-    let settings = load_settings(&settings_path);
+    let settings = Settings {
+        click_through: options.click_through,
+        ..load_settings(&settings_path)
+    };
     let event_loop = EventLoop::<OverlayEvent>::with_user_event()
         .with_activation_policy(ActivationPolicy::Accessory)
         .with_activate_ignoring_other_apps(false)
@@ -491,6 +494,7 @@ impl Overlay {
         };
         let visible_rect = screens[active_screen];
         let mut actor = Actor::new(pet, options, visible_rect, settings.size.scale());
+        actor.set_click_through(settings.click_through);
         let viewport = actor.viewport;
         let scale = NSScreen::screens(mtm)
             .objectAtIndex(active_screen)
@@ -766,6 +770,11 @@ impl Overlay {
         if self.settings.activity != settings.activity {
             self.actor.cancel_prop();
         }
+        if self.actor.set_click_through(settings.click_through) {
+            // Let the next click through at once rather than at the next pointer poll.
+            self.panel.setIgnoresMouseEvents(!self.actor.pointer_held());
+            self.next_pointer = now;
+        }
         self.settings = settings;
         if new_visibility {
             self.read_fullscreen_geometry();
@@ -1022,6 +1031,9 @@ impl Overlay {
     }
 
     fn hits(&self, cursor: Point) -> bool {
+        if !self.actor.takes_pointer() {
+            return false;
+        }
         let delta = cursor - self.actor.center;
         let size = self.settings.size.scale();
         self.actor.pet.hits(

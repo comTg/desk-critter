@@ -1,0 +1,23 @@
+Windows 11 26H2 / RTX 5070 / native DX12 / default small / isolated TOML / MSVC release of 91e75b9
+Command: desk-critter.exe --mode demo --trace --config <isolated TOML> --duration 43
+backend=Dx12 adapter=NVIDIA GeForce RTX 5070 type=DiscreteGpu
+animation=idle elapsed=0.016
+animation=walk elapsed=2.000
+animation=climb elapsed=4.000
+animation=fall elapsed=6.000
+animation=land elapsed=8.000
+animation=dangle elapsed=10.000
+animation=sit elapsed=12.000
+animation=climb-top elapsed=14.000
+animation=lie elapsed=16.000
+animation=think elapsed=18.000
+animation=poke elapsed=20.000
+animation=peek elapsed=22.000
+animation=cola elapsed=24.000
+animation=magnifier elapsed=27.109
+animation=umbrella elapsed=29.908
+animation=fan elapsed=33.625
+animation=handkerchief elapsed=36.425
+animation=idle elapsed=40.025
+animation=walk elapsed=42.025
+finished frames=2577 pointer_polls=1290 hidden=false window_polls=0

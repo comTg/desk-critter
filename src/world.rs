@@ -208,12 +208,54 @@ impl World {
         }
     }
 
+    /// Room for a prop that reaches past `side` (+1 right, -1 left) of the window under it,
+    /// with `dip` hanging below that window's top. The top must run to the window's own
+    /// side, and that side must be visible right below it; a break left by clipping or a
+    /// covering window is not a corner.
+    pub fn room_past_side(&self, area: Rect, dip: Rect, surface: Surface, side: f64) -> bool {
+        let Some(id) = surface.id.window.filter(|_| surface.horizontal()) else {
+            return false;
+        };
+        let Some(index) = self.windows.iter().position(|window| window.id == id) else {
+            return false;
+        };
+        let rect = self.windows[index].rect;
+        let (x, edge) = if side > 0.0 {
+            (rect.right, Edge::Right)
+        } else {
+            (rect.left, Edge::Left)
+        };
+        let corner = Point::new(x, rect.top);
+        let wall = SurfaceId {
+            window: Some(id),
+            edge,
+        };
+        let past = if side > 0.0 {
+            dip.left > x && area.left >= surface.start
+        } else {
+            dip.right < x && area.right <= surface.end
+        };
+        past && surface.contains(corner)
+            && self.at(wall, corner).is_some()
+            && self.screen.fits(area)
+            && self
+                .prop_view
+                .is_none_or(|(viewport, _)| viewport.fits(area))
+            && !self.windows[..index]
+                .iter()
+                .any(|window| overlaps(window.rect, area))
+    }
+
     pub fn at(&self, id: SurfaceId, point: Point) -> Option<Surface> {
         self.surfaces
             .iter()
             .copied()
             .find(|surface| surface.id == id && surface.contains(point))
     }
+}
+
+fn overlaps(a: Rect, b: Rect) -> bool {
+    a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top
 }
 
 fn append(

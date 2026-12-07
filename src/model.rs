@@ -2,7 +2,7 @@ use crate::animation::{
     Action, Animator, Clip, Interpolation, Joint, MAX_JOINTS, Node, Property, Rig, Track, Transform,
 };
 use crate::behavior::{
-    Body, CLIMB_TOP_SAMPLES, ClimbTop, DEFAULT_CLIMB_SPEED, DEFAULT_WALK_SPEED, REST_YAW,
+    Body, CLIMB_TOP_SAMPLES, ClimbTop, DEFAULT_CLIMB_SPEED, DEFAULT_WALK_SPEED, REST_YAW, Ride,
 };
 use crate::motion::{PET_HEIGHT, Point};
 use crate::prop::{PropKind, PropMotion, PropPhase, Sweep};
@@ -13,7 +13,31 @@ use serde::Deserialize;
 use std::{collections::BTreeMap, error::Error, fs, io, ops::Range, path::Path};
 
 const STATES: [&str; 7] = ["idle", "walk", "climb", "fall", "land", "dangle", "sit"];
-const OPTIONAL_STATES: [&str; 5] = ["climb-top", "lie", "think", "poke", "peek"];
+const OPTIONAL_STATES: [&str; 8] = [
+    "climb-top",
+    "lie",
+    "think",
+    "poke",
+    "peek",
+    "ride",
+    "stretch",
+    "hesitate",
+];
+/// One-shot states, as opposed to loops, when the demo plays every mapping in turn.
+const ONE_SHOTS: [&str; 10] = [
+    "land",
+    "sit",
+    "climb-top",
+    "lie",
+    "think",
+    "poke",
+    "peek",
+    "ride",
+    "stretch",
+    "hesitate",
+];
+/// Points below the support that still count as resting on it, for skin crossing the plane.
+const DIP_TOLERANCE: f32 = 1.0;
 const PROP_PREFIX: &str = "prop:";
 
 type LoadResult<T> = Result<T, Box<dyn Error>>;
@@ -48,6 +72,8 @@ struct PetConfig {
     matcap_fill: f32,
     foot_origin: [f32; 3],
     climb_top_root: Option<String>,
+    /// Where the ride clip holds its braced pose while the window keeps moving.
+    ride_hold_seconds: Option<f64>,
     animations: BTreeMap<String, String>,
     hit_capsules: Vec<CapsuleConfig>,
     cola: Option<PropConfig>,
@@ -286,6 +312,7 @@ impl Asset {
             }
         }
         let mut climb_top = None;
+        let ride_hold = config.as_ref().and_then(|config| config.ride_hold_seconds);
         let (origin, height_points, speeds, grip, capsules, actions) = if let Some(config) = config
         {
             let origin = Vec3::from(config.foot_origin);
@@ -397,7 +424,37 @@ impl Asset {
         let sit_seconds = duration("sit").unwrap_or(0.0);
         let poke_seconds = duration("poke");
         let peek_seconds = duration("peek");
+        let hesitate_seconds = duration("hesitate");
         let can_think = clip("think").is_some();
+        let ride = match (duration("ride"), ride_hold) {
+            (Some(seconds), hold) => {
+                let hold = hold.unwrap_or(seconds * 0.5);
+                if !(hold > 0.0 && hold < seconds) {
+                    return Err("pet.toml ride-hold-seconds must lie inside the ride clip".into());
+                }
+                Some(Ride { seconds, hold })
+            }
+            (None, Some(_)) => return Err("pet.toml ride-hold-seconds needs a ride clip".into()),
+            (None, None) => None,
+        };
+        let stretch = clip("stretch")
+            .zip(duration("stretch"))
+            .map(|(index, seconds)| {
+                let (sweep, dip) = measure_prop(
+                    &rig,
+                    index,
+                    &vertices,
+                    &[],
+                    &(0.0..0.0),
+                    origin,
+                    points_per_unit,
+                );
+                PropMotion {
+                    seconds,
+                    sweep,
+                    dip,
+                }
+            });
         let mut actions = actions;
         let body_vertices = vertices.len();
         let mut props = [const { None }; PropKind::COUNT];
@@ -435,7 +492,7 @@ impl Asset {
             if let Some(actions) = &mut actions {
                 actions.push((kind.name(), clip));
             }
-            let sweep = measure_prop(
+            let (sweep, dip) = measure_prop(
                 &rig,
                 clip,
                 &vertices[..body_vertices],
@@ -449,7 +506,11 @@ impl Asset {
                 visible,
                 indices: start..u32::try_from(indices.len())?,
             });
-            motions[kind as usize] = Some(PropMotion { seconds, sweep });
+            motions[kind as usize] = Some(PropMotion {
+                seconds,
+                sweep,
+                dip,
+            });
         }
         Ok(Self {
             pet: Pet {
@@ -470,6 +531,10 @@ impl Asset {
                     peek_seconds,
                     props: motions,
                     can_think,
+                    walk_yaw,
+                    ride,
+                    stretch,
+                    hesitate_seconds,
                 },
                 walk_yaw,
                 matcap_fill,
@@ -536,10 +601,7 @@ impl Pet {
             let (state, clip) = actions[step % actions.len()];
             Action {
                 clip,
-                repeat: !matches!(
-                    state,
-                    "land" | "sit" | "climb-top" | "lie" | "think" | "poke" | "peek"
-                ) && self.prop_for_clip(clip).is_none(),
+                repeat: !ONE_SHOTS.contains(&state) && self.prop_for_clip(clip).is_none(),
                 quick_entry: state == "poke",
             }
         } else {
@@ -547,7 +609,10 @@ impl Pet {
             let name = self.rig.clips[clip].name.as_str();
             Action {
                 clip,
-                repeat: !matches!(name, "land" | "lie" | "think" | "poke" | "peek"),
+                repeat: !matches!(
+                    name,
+                    "land" | "lie" | "think" | "poke" | "peek" | "ride" | "stretch" | "hesitate"
+                ),
                 quick_entry: name == "poke",
             }
         }
@@ -832,8 +897,8 @@ fn dominant_joint(vertex: &Vertex) -> usize {
     usize::from(vertex.joints[Vec4::from(vertex.weights).max_position()])
 }
 
-/// The front-most point of the climb clip and the highest point of the gripping joints
-/// (of the whole model when none are named), in model units from the foot origin.
+/// Everything a one-shot clip draws, with the prop only while it shows, in points at medium
+/// size from the feet; and apart from that, whatever hangs below the support.
 fn measure_prop(
     rig: &Rig,
     clip: usize,
@@ -842,7 +907,7 @@ fn measure_prop(
     visible: &Range<f64>,
     origin: Vec3,
     points_per_unit: f32,
-) -> Sweep {
+) -> (Sweep, Option<Sweep>) {
     let duration = f64::from(rig.clips[clip].duration);
     let mut animator = Animator::new(
         rig,
@@ -854,6 +919,7 @@ fn measure_prop(
     );
     let mut min = Vec3::splat(f32::INFINITY);
     let mut max = Vec3::splat(f32::NEG_INFINITY);
+    let mut dip: Option<(Vec3, Vec3)> = None;
     let steps = (duration * 60.0).ceil().max(1.0) as u32;
     // Include the visibility boundaries even when they lie between sample frames.
     for time in (0..=steps)
@@ -870,13 +936,22 @@ fn measure_prop(
             let point = (skinned(pose, vertex) - origin) * points_per_unit;
             min = min.min(point);
             max = max.max(point);
+            if point.y < -DIP_TOLERANCE {
+                let (low, high) = dip.get_or_insert((point, point));
+                *low = low.min(point);
+                *high = high.max(point);
+            }
         }
     }
-    // Leave a point of clearance around the sampled sweep, except at the feet.
-    Sweep {
-        min: (min - Vec3::new(1.0, 0.0, 1.0)).to_array().map(f64::from),
+    // Leave a point of clearance around the sampled sweeps, except at the feet.
+    let sweep = |min: Vec3, max: Vec3, floor: f32| Sweep {
+        min: (min - Vec3::new(1.0, floor, 1.0)).to_array().map(f64::from),
         max: (max + Vec3::ONE).to_array().map(f64::from),
-    }
+    };
+    (
+        sweep(min, max, if min.y < -DIP_TOLERANCE { 1.0 } else { 0.0 }),
+        dip.map(|(low, high)| sweep(low, high, 1.0)),
+    )
 }
 
 fn measure_climb(
@@ -1528,5 +1603,255 @@ mod tests {
                 assert!(!pet.hits(Point::new(130.0, 0.0), 0.25, &start));
             }
         }
+    }
+
+    // M16: the window theater's clips.
+
+    /// Where a joint is in a pose: its skinning matrix applied to its bind position.
+    fn joint_point(pet: &Pet, pose: &[Mat4; MAX_JOINTS], joint: usize) -> Vec3 {
+        let bind = pet.rig.joints[joint].inverse_bind.inverse();
+        pose[joint].transform_point3(bind.transform_point3(Vec3::ZERO))
+    }
+
+    fn sole_motion(pet: &Pet, vertices: &[Vertex], name: &str, toes_only: bool) -> (f32, f32) {
+        let action = pet.action(name, false);
+        let mut animator = Animator::new(&pet.rig, action);
+        let start = *animator.sample(&pet.rig, 0.0);
+        let mut soles: Vec<_> = vertices
+            .iter()
+            .filter(|vertex| vertex.position[1] < 0.006)
+            .map(|vertex| (vertex, skinned(&start, vertex)))
+            .collect();
+        if toes_only {
+            // The front of each foot: where a stretch stands on its toes.
+            let front = |side: f32| {
+                soles
+                    .iter()
+                    .filter(|(_, p)| p.x * side > 0.0)
+                    .map(|(_, p)| p.z)
+                    .fold(f32::MIN, f32::max)
+            };
+            let (left, right) = (front(1.0), front(-1.0));
+            soles.retain(|(_, p)| p.z >= if p.x > 0.0 { left } else { right } - 0.03);
+        }
+        assert!(!soles.is_empty());
+        let (mut slip, mut lowest) = (0.0_f32, f32::INFINITY);
+        for time in sample_times(&pet.rig.clips[action.clip], 8) {
+            let pose = animator.sample(&pet.rig, f64::from(time));
+            for &(vertex, planted) in &soles {
+                let moved = skinned(pose, vertex) - planted;
+                slip = slip.max(Vec2::new(moved.x, moved.z).length());
+            }
+            lowest = lowest.min(
+                vertices
+                    .iter()
+                    .map(|v| skinned(pose, v).y)
+                    .fold(f32::INFINITY, f32::min),
+            );
+        }
+        (slip * pet.points_per_unit, lowest * pet.points_per_unit)
+    }
+
+    #[test]
+    fn naiwa_reactions_keep_their_footing_and_read_at_a_glance() {
+        let Asset { pet, vertices, .. } = Asset::load_bundled_body().unwrap();
+        let points = pet.points_per_unit;
+        let [hips, head, left, right] = naiwa_joints(["hips", "head", "hand.L", "hand.R"]);
+        let idle = *Animator::new(&pet.rig, pet.action("idle", true)).sample(&pet.rig, 0.0);
+        for name in ["ride", "stretch", "hesitate"] {
+            let (slip, lowest) = sole_motion(&pet, &vertices, name, name == "stretch");
+            println!("{name}: soles slip {slip:.3}pt, lowest {lowest:.3}pt");
+            assert!(slip < 0.5 && lowest > -0.5, "{name}");
+            let start = *Animator::new(&pet.rig, pet.action(name, false)).sample(&pet.rig, 0.0);
+            assert!(same_body(&start, &idle), "{name}");
+        }
+
+        let ride = pet.body.ride.unwrap();
+        let mut animator = Animator::new(&pet.rig, pet.action("ride", false));
+        let held = *animator.sample(&pet.rig, ride.hold);
+        let span = |pose: &[Mat4; MAX_JOINTS]| {
+            (joint_point(&pet, pose, left).x - joint_point(&pet, pose, right).x) * points
+        };
+        println!(
+            "ride: hands {:.1}pt apart at rest, {:.1}pt while braced",
+            span(&idle),
+            span(&held)
+        );
+        assert!(span(&held) > span(&idle) + 50.0);
+        assert!(same_body(animator.sample(&pet.rig, ride.seconds), &idle));
+
+        let stretch = pet.body.stretch.unwrap();
+        let mut animator = Animator::new(&pet.rig, pet.action("stretch", false));
+        let (mut raised, mut heels) = (0.0_f32, 0.0_f32);
+        for time in sample_times(&pet.rig.clips[pet.action("stretch", false).clip], 4) {
+            let pose = animator.sample(&pet.rig, f64::from(time));
+            raised = raised.max(joint_point(&pet, pose, left).y - joint_point(&pet, &idle, left).y);
+            heels = heels.max(
+                vertices
+                    .iter()
+                    .filter(|v| v.position[1] < 0.006 && v.position[2] < 0.0)
+                    .map(|v| skinned(pose, v).y)
+                    .fold(f32::MIN, f32::max),
+            );
+        }
+        println!(
+            "stretch {:.2}s: hands up {:.1}pt, heels up {:.1}pt, needs {:.1}pt overhead",
+            stretch.seconds,
+            raised * points,
+            heels * points,
+            stretch.sweep.max[1]
+        );
+        assert!(raised * points > 45.0 && heels * points > 3.0);
+        assert!(stretch.sweep.max[1] < f64::from(pet.height_points) + 20.0);
+
+        let seconds = pet.body.hesitate_seconds.unwrap();
+        assert!(seconds < 1.0);
+        let mut animator = Animator::new(&pet.rig, pet.action("hesitate", false));
+        let last = *animator.sample(&pet.rig, seconds);
+        let crouch = (joint_point(&pet, &idle, hips).y - joint_point(&pet, &last, hips).y) * points;
+        let look = (last[head].transform_vector3(Vec3::Z).y
+            - idle[head].transform_vector3(Vec3::Z).y)
+            .asin()
+            .to_degrees();
+        println!("hesitate {seconds:.2}s: crouch {crouch:.1}pt, looks up {look:.1} degrees");
+        assert!(crouch > 6.0 && look > 5.0);
+    }
+
+    /// Joints the body's own vertices follow; prop joints only matter while their prop shows.
+    fn body_joints() -> Vec<usize> {
+        let Asset { vertices, .. } = Asset::load_bundled_body().unwrap();
+        let mut joints: Vec<usize> = vertices
+            .iter()
+            .flat_map(|v| {
+                v.joints
+                    .iter()
+                    .zip(v.weights)
+                    .filter(|(_, w)| *w > 0.0)
+                    .map(|(j, _)| usize::from(*j))
+            })
+            .collect();
+        joints.sort_unstable();
+        joints.dedup();
+        joints
+    }
+
+    fn same_body(a: &[Mat4; MAX_JOINTS], b: &[Mat4; MAX_JOINTS]) -> bool {
+        body_joints()
+            .into_iter()
+            .all(|joint| a[joint].abs_diff_eq(b[joint], 1e-4))
+    }
+
+    fn viewport_holds(pet: &Pet, sweep: Sweep, yaw: f32) -> bool {
+        [0.75, 1.0, 1.25].into_iter().all(|size| {
+            let feet = Point::new(500.0, 400.0);
+            let area = sweep.project(feet, yaw, size);
+            let half = crate::motion::WINDOW_SIZE * size * 0.5;
+            let center = feet - Point::new(0.0, f64::from(pet.height_points) * 0.5 * size);
+            area.left >= center.x - half
+                && area.right <= center.x + half
+                && area.top >= center.y - half
+                && area.bottom <= center.y + half
+        })
+    }
+
+    #[test]
+    fn naiwa_fishing_hangs_its_line_and_boot_only_past_the_side() {
+        let asset = Asset::load(None).unwrap();
+        let pet = &asset.pet;
+        let fishing = pet.body.props[PropKind::Fishing as usize].unwrap();
+        let dip = fishing.dip.unwrap();
+        println!("fishing sweep {:?} dip {:?}", fishing.sweep, dip);
+        // Everything below the sill is well ahead of the feet, past where the pet stands.
+        assert!(dip.min[2] > 70.0 && dip.max[1] < 0.0 && dip.min[1] > -70.0);
+        for facing in [-1.0, 1.0] {
+            let yaw = facing * pet.walk_yaw;
+            assert!(viewport_holds(pet, fishing.sweep, yaw));
+            let projected = dip.project(Point::default(), yaw, 1.0);
+            let near = if facing > 0.0 {
+                projected.left
+            } else {
+                -projected.right
+            };
+            println!("facing {facing}: the catch hangs from {near:.1}pt ahead");
+            assert!(near > 60.0);
+        }
+        // The feet stay put; the boot only grows once the line is pulled.
+        let body = Asset::load_bundled_body().unwrap().vertices.len();
+        let (slip, _) = sole_motion(pet, &asset.vertices[..body], "fishing", false);
+        assert!(slip < 0.5, "fishing soles slip {slip}");
+        let [boot] = naiwa_joints(["fishing.boot"]);
+        let mut animator = Animator::new(&pet.rig, pet.action("fishing", false));
+        let size = |pose: &[Mat4; MAX_JOINTS]| pose[boot].transform_vector3(Vec3::Y).length();
+        let waiting = size(animator.sample(&pet.rig, 1.3)) / size(animator.sample(&pet.rig, 2.2));
+        assert!(waiting < 0.01);
+    }
+
+    #[test]
+    fn naiwa_cups_start_and_end_seated_and_every_clip_fits_its_window() {
+        let Asset { pet, vertices, .. } = Asset::load(None).unwrap();
+        let sit = pet.action("sit", false);
+        let seated = *Animator::new(&pet.rig, sit).sample(&pet.rig, pet.body.sit_seconds);
+        let cups = pet.action("cups", false);
+        let seconds = pet.body.props[PropKind::Cups as usize].unwrap().seconds;
+        let mut animator = Animator::new(&pet.rig, cups);
+        let body = body_joints();
+        for time in [0.0, seconds] {
+            let pose = animator.sample(&pet.rig, time);
+            for &joint in &body {
+                assert!(
+                    pose[joint].abs_diff_eq(seated[joint], 1e-4),
+                    "joint {joint} at {time}"
+                );
+            }
+        }
+        let range = pet.props[PropKind::Cups as usize]
+            .as_ref()
+            .unwrap()
+            .indices
+            .clone();
+        let cup_vertices: Vec<_> = asset_vertices(&vertices, &range);
+        let mut lowest = f32::INFINITY;
+        let shown = pet.props[PropKind::Cups as usize]
+            .as_ref()
+            .unwrap()
+            .visible
+            .clone();
+        for time in sample_times(&pet.rig.clips[cups.clip], 4) {
+            if !shown.contains(&f64::from(time)) {
+                continue;
+            }
+            let pose = animator.sample(&pet.rig, f64::from(time));
+            for vertex in &cup_vertices {
+                lowest = lowest.min(skinned(pose, vertex).y);
+            }
+        }
+        assert!(lowest * pet.points_per_unit > 20.0, "cups dip to {lowest}");
+        for kind in PropKind::ALL {
+            let motion = pet.body.props[kind as usize].unwrap();
+            let yaw = if kind == PropKind::Fishing {
+                pet.walk_yaw
+            } else {
+                REST_YAW
+            };
+            for facing in [-1.0, 1.0] {
+                assert!(
+                    viewport_holds(&pet, motion.sweep, facing * yaw),
+                    "{}",
+                    kind.name()
+                );
+            }
+        }
+        let stretch = pet.body.stretch.unwrap();
+        assert!(viewport_holds(&pet, stretch.sweep, REST_YAW));
+        assert!(viewport_holds(&pet, stretch.sweep, -REST_YAW));
+    }
+
+    fn asset_vertices(vertices: &[Vertex], indices: &Range<u32>) -> Vec<Vertex> {
+        let asset = Asset::load(None).unwrap();
+        let mut used: Vec<u32> =
+            asset.indices[indices.start as usize..indices.end as usize].to_vec();
+        used.sort_unstable();
+        used.dedup();
+        used.into_iter().map(|i| vertices[i as usize]).collect()
     }
 }

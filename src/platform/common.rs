@@ -15,7 +15,7 @@ use std::{
 };
 
 pub type AppResult<T> = Result<T, Box<dyn Error>>;
-pub const USAGE: &str = "Usage: desk-critter [--version] [--mode pet|desktop|60|200|800|idle|still|demo] [--seed INTEGER] [--trace] [--probe-windows] [--model PATH.glb] [--config PATH.toml] [--hide-after SECONDS] [--duration SECONDS]";
+pub const USAGE: &str = "Usage: desk-critter [--version] [--mode pet|desktop|60|200|800|idle|still|demo] [--seed INTEGER] [--trace] [--probe-windows] [--click-through] [--model PATH.glb] [--config PATH.toml] [--hide-after SECONDS] [--duration SECONDS]";
 pub const POINTER_PERIOD: Duration = Duration::from_nanos(1_000_000_000 / 30);
 pub const LIFECYCLE_PERIOD: Duration = Duration::from_millis(250);
 pub const PREVIEW_YAW: f32 = 0.25;
@@ -37,6 +37,10 @@ pub fn apply_command(
 ) -> AppResult<Settings> {
     let mut next = current;
     command.update(&mut next);
+    if matches!(command, super::tray::Command::ClickThrough) {
+        // A runtime switch: nothing on disk changes, so a full disk can't refuse it.
+        return Ok(next);
+    }
     if next.start_at_login != current.start_at_login {
         login(next.start_at_login)?;
         if let Err(error) = next.save(path) {
@@ -116,6 +120,8 @@ pub struct Options {
     pub seed: Option<u64>,
     pub trace: bool,
     pub probe_windows: bool,
+    /// Starts in watch-only mode, for measuring it; the tray turns it off.
+    pub click_through: bool,
     pub hide_after: Option<Duration>,
     pub duration: Option<Duration>,
 }
@@ -129,6 +135,7 @@ impl Default for Options {
             seed: None,
             trace: false,
             probe_windows: false,
+            click_through: false,
             hide_after: None,
             duration: None,
         }
@@ -155,6 +162,10 @@ impl Options {
             }
             if flag == "--probe-windows" {
                 options.probe_windows = true;
+                continue;
+            }
+            if flag == "--click-through" {
+                options.click_through = true;
                 continue;
             }
             let value = args.next().ok_or(USAGE)?;
@@ -267,6 +278,19 @@ impl Simulation {
         }
         if let Some(phase) = pet.prop_phase() {
             return Some((phase.elapsed, 1.0));
+        }
+        match pet.state {
+            State::Ride { phase, .. } => {
+                return Some((phase, if pet.ride_holding() { 0.0 } else { 1.0 }));
+            }
+            State::Stretch(elapsed) => return Some((elapsed, 1.0)),
+            State::Hesitate { remaining, .. } => {
+                return pet
+                    .body
+                    .hesitate_seconds
+                    .map(|duration| (duration - remaining, 1.0));
+            }
+            _ => {}
         }
         let top = pet.body.climb_top?;
         let size = self.world.size;
@@ -417,11 +441,12 @@ pub fn demo_action(pet: &Pet, elapsed: f64) -> (Action, Option<PropPhase>) {
     let slot = |index| {
         let action = pet.demo_action(index);
         let kind = pet.prop_for_clip(action.clip);
-        let duration = kind
-            .and_then(|kind| pet.body.props[kind as usize])
-            .map_or(DEMO_CLIP_SECONDS, |motion| {
-                DEMO_CLIP_SECONDS.max(motion.seconds)
-            });
+        // One-shots play to their last key, however long; loops get the usual slot.
+        let duration = if action.repeat {
+            DEMO_CLIP_SECONDS
+        } else {
+            DEMO_CLIP_SECONDS.max(f64::from(pet.rig.clips[action.clip].duration))
+        };
         (action, kind, duration)
     };
     let cycle: f64 = (0..clips).map(|index| slot(index).2).sum();
@@ -518,10 +543,29 @@ mod tests {
     }
 
     #[test]
-    fn demo_keeps_each_prop_slot_open_through_its_last_key() {
+    fn demo_keeps_each_one_shot_slot_open_through_its_last_key() {
         let pet = Asset::load(None).unwrap().pet;
-        let mut elapsed =
-            (pet.demo_len() - pet.body.props.iter().flatten().count()) as f64 * DEMO_CLIP_SECONDS;
+        let mut elapsed = 0.0;
+        for index in 0..pet.demo_len() - pet.body.props.iter().flatten().count() {
+            let action = pet.demo_action(index);
+            let duration = f64::from(pet.rig.clips[action.clip].duration);
+            let (shown, _) = demo_action(&pet, elapsed + 0.001);
+            assert_eq!(shown.clip, action.clip);
+            if !action.repeat {
+                // The stretch runs past the usual two seconds and still ends on its last key.
+                let (last, _) = demo_action(&pet, elapsed + duration - 0.001);
+                assert_eq!(
+                    last.clip, action.clip,
+                    "{}",
+                    pet.rig.clips[action.clip].name
+                );
+            }
+            elapsed += if action.repeat {
+                DEMO_CLIP_SECONDS
+            } else {
+                DEMO_CLIP_SECONDS.max(duration)
+            };
+        }
         for kind in crate::prop::PropKind::ALL {
             let Some(motion) = pet.body.props[kind as usize] else {
                 continue;
@@ -667,7 +711,7 @@ mod tests {
     fn arguments_select_the_mode_and_diagnostics() {
         let defaults = parse(&[]).unwrap().unwrap();
         assert_eq!(defaults.mode, Mode::Pet);
-        assert!(!defaults.trace && !defaults.probe_windows);
+        assert!(!defaults.trace && !defaults.probe_windows && !defaults.click_through);
         assert!(defaults.seed.is_none() && defaults.model.is_none() && defaults.config.is_none());
         assert!(defaults.hide_after.is_none() && defaults.duration.is_none());
 
@@ -678,6 +722,7 @@ mod tests {
             "7",
             "--trace",
             "--probe-windows",
+            "--click-through",
             "--model",
             "pet.glb",
             "--config",
@@ -691,7 +736,7 @@ mod tests {
         .unwrap();
         assert_eq!(options.mode, Mode::Walk(200));
         assert_eq!(options.seed, Some(7));
-        assert!(options.trace && options.probe_windows);
+        assert!(options.trace && options.probe_windows && options.click_through);
         assert_eq!(options.model, Some(PathBuf::from("pet.glb")));
         assert_eq!(options.config, Some(PathBuf::from("settings.toml")));
         assert_eq!(options.hide_after, Some(Duration::from_secs(3)));
@@ -749,6 +794,36 @@ mod tests {
         let refused = apply_command(at_login, Command::Login, &path, |_| Err("denied".into()));
         assert!(refused.is_err());
         assert_eq!(load_settings(&path), at_login);
+        fs::remove_dir_all(&folder).unwrap();
+    }
+
+    #[test]
+    fn click_through_toggles_at_runtime_without_touching_the_settings_file() {
+        // The settings folder can't be created, yet the switch still applies both ways.
+        let blocker = scratch("watch-only");
+        fs::write(&blocker, b"").unwrap();
+        let path = blocker.join("settings.toml");
+        let refuse = |_| Err("login must not change".into());
+        let on = apply_command(Settings::default(), Command::ClickThrough, &path, refuse).unwrap();
+        assert!(on.click_through);
+        assert_eq!(
+            on,
+            Settings {
+                click_through: true,
+                ..Settings::default()
+            }
+        );
+        let off = apply_command(on, Command::ClickThrough, &path, refuse).unwrap();
+        assert_eq!(off, Settings::default());
+        assert!(!path.exists());
+        fs::remove_file(&blocker).unwrap();
+
+        // Saving another setting leaves the switch on for this run but off on disk.
+        let folder = scratch("watch-only-saved");
+        let path = folder.join("settings.toml");
+        let paused = apply_command(on, Command::Pause, &path, refuse).unwrap();
+        assert!(paused.click_through && paused.paused);
+        assert!(!load_settings(&path).click_through);
         fs::remove_dir_all(&folder).unwrap();
     }
 

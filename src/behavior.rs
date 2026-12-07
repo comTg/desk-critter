@@ -16,8 +16,20 @@ const HOP_RISE: f64 = 24.0;
 /// How far a pet at rest turns from the camera toward the side it faces, in radians.
 pub const REST_YAW: f32 = 0.68;
 pub const SHADOW_FADE: f64 = 0.15;
+/// How long a pet stands before a short show may start, in seconds.
+const SETTLED: f64 = 0.35;
+/// A support that stays put this long ends a ride; one that then moves starts a new one.
+pub const RIDE_SETTLE: f64 = 0.3;
 
 pub const CLIMB_TOP_SAMPLES: usize = 25;
+
+/// Bracing on a window that is carried sideways: the clip opens the arms, holds the pose
+/// at `hold` seconds for as long as the window keeps moving, then closes them.
+#[derive(Clone, Copy, Debug)]
+pub struct Ride {
+    pub seconds: f64,
+    pub hold: f64,
+}
 
 #[derive(Clone, Copy, Debug)]
 pub struct ClimbTop {
@@ -62,6 +74,12 @@ pub struct Body {
     pub peek_seconds: Option<f64>,
     pub props: [Option<PropMotion>; PropKind::COUNT],
     pub can_think: bool,
+    /// The walking turn from the camera, also used while fishing off a window's side.
+    pub walk_yaw: f32,
+    pub ride: Option<Ride>,
+    /// The stretch after a natural rise; its sweep is the room it needs overhead.
+    pub stretch: Option<PropMotion>,
+    pub hesitate_seconds: Option<f64>,
 }
 
 impl Default for Body {
@@ -79,6 +97,10 @@ impl Default for Body {
             peek_seconds: None,
             props: [None; PropKind::COUNT],
             can_think: false,
+            walk_yaw: REST_YAW,
+            ride: None,
+            stretch: None,
+            hesitate_seconds: None,
         }
     }
 }
@@ -115,6 +137,18 @@ pub enum State {
         phase: PropPhase,
         rest: PropRest,
     },
+    /// Arms out on a window being carried sideways; `phase` is the clip time.
+    Ride {
+        phase: f64,
+        rest: PropRest,
+    },
+    /// Stretching after getting up on its own; the clip time.
+    Stretch(f64),
+    /// A beat before a decided jump to another window.
+    Hesitate {
+        remaining: f64,
+        leap: Leap,
+    },
     Climb(f64),
     Traverse {
         elapsed: f64,
@@ -130,6 +164,15 @@ pub enum State {
     Fall(Point),
     Land(f64),
     Held,
+}
+
+/// A jump's target, kept to check again just before take-off.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Leap {
+    pub target: SurfaceId,
+    /// The target window's origin when the jump was chosen.
+    pub origin: Point,
+    pub to: Point,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -166,6 +209,9 @@ impl State {
             Self::Poke(_) => ("poke", false),
             Self::Peek { .. } => ("peek", false),
             Self::Prop { phase, .. } => (phase.kind.name(), false),
+            Self::Ride { .. } => ("ride", false),
+            Self::Stretch(_) => ("stretch", false),
+            Self::Hesitate { .. } => ("hesitate", false),
             Self::Climb(_) | Self::Descend { .. } => ("climb", true),
             Self::Traverse { .. } => ("climb-top", false),
             Self::Jump { .. } | Self::Fall(_) => ("fall", true),
@@ -193,6 +239,9 @@ impl State {
             Self::Walk { .. }
                 | Self::Peek { .. }
                 | Self::Prop { .. }
+                | Self::Ride { .. }
+                | Self::Stretch(_)
+                | Self::Hesitate { .. }
                 | Self::Climb(_)
                 | Self::Traverse { .. }
                 | Self::Descend { .. }
@@ -226,6 +275,9 @@ impl State {
                     | Self::Poke(_)
                     | Self::Peek { .. }
                     | Self::Prop { .. }
+                    | Self::Ride { .. }
+                    | Self::Stretch(_)
+                    | Self::Hesitate { .. }
             )
         {
             1.0
@@ -271,6 +323,10 @@ pub struct Critter {
     idle_after_ground_walk: bool,
     idle_after_climb: bool,
     rest_age: f64,
+    /// Seconds since the support last moved under the pet.
+    support_still: f64,
+    /// Lying down that nothing has interrupted, so getting up may end in a stretch.
+    natural_rest: bool,
 }
 
 impl Critter {
@@ -294,6 +350,8 @@ impl Critter {
             idle_after_ground_walk: false,
             idle_after_climb: false,
             rest_age: 0.0,
+            support_still: 0.0,
+            natural_rest: false,
         };
         critter.prop_wait = prop_interval(&mut critter.prop_random);
         critter.attach(world.at(GROUND, critter.feet).expect("screen ground"));
@@ -309,6 +367,7 @@ impl Critter {
     pub fn yaw(self, walk_yaw: f32) -> f32 {
         let angle = match self.state {
             State::Walk { .. } | State::Peek { .. } => walk_yaw,
+            State::Prop { phase, .. } if phase.kind == PropKind::Fishing => walk_yaw,
             State::Lie(_) | State::Rise(_) => 1.0,
             State::Climb(_) | State::Traverse { .. } | State::Descend { .. } => FRAC_PI_2,
             _ => REST_YAW,
@@ -330,10 +389,23 @@ impl Critter {
         self.rest_age = 0.0;
     }
 
+    /// Ends a prop or another short show (a ride, a stretch, a hesitation) without replaying
+    /// it later, and forgets a rest that may still end in a stretch.
     pub fn cancel_prop(&mut self) {
-        if let State::Prop { rest, .. } = self.state {
-            self.state = rest.resume();
+        self.natural_rest = false;
+        match self.state {
+            State::Prop { rest, .. } | State::Ride { rest, .. } => self.state = rest.resume(),
+            State::Stretch(_) | State::Hesitate { .. } => self.idle(),
+            _ => {}
         }
+    }
+
+    /// Whether a ride holds its braced pose because the window is still moving. Once the
+    /// arms start to close, a later move doesn't stop them.
+    pub fn ride_holding(self) -> bool {
+        matches!(self.state, State::Ride { phase, .. }
+            if self.support_still < RIDE_SETTLE
+                && self.body.ride.is_some_and(|ride| phase == ride.hold))
     }
 
     pub fn prop_phase(self) -> Option<PropPhase> {
@@ -369,35 +441,75 @@ impl Critter {
             return false;
         };
         let supported = match kind {
-            PropKind::Cola | PropKind::Umbrella | PropKind::Fan => surface.id == GROUND,
+            PropKind::Cola | PropKind::Umbrella | PropKind::Fan | PropKind::Cups => {
+                surface.id == GROUND
+            }
             PropKind::Magnifier => surface.id.window.is_some(),
             PropKind::Handkerchief => true,
+            PropKind::Fishing => return self.fishing_fits(world, surface, motion, self.facing),
         };
         let yaw = world.prop_view.map_or(self.yaw(REST_YAW), |(_, yaw)| yaw);
         let area = motion.sweep.project(self.feet, yaw, world.size);
         supported && surface.horizontal() && world.room_for_prop(area, surface)
     }
 
-    fn choose_prop(&mut self, world: &World, surface: Surface) -> Option<PropKind> {
-        let mut candidates = [PropKind::Cola; PropKind::COUNT];
+    /// Fishing faces a real corner of its window, with the line and catch hanging past
+    /// that side. The pet turns side-on to cast, so the room is checked at that yaw.
+    fn fishing_fits(
+        &self,
+        world: &World,
+        surface: Surface,
+        motion: PropMotion,
+        facing: f32,
+    ) -> bool {
+        let Some(dip) = motion.dip else {
+            return false;
+        };
+        let yaw = facing * self.body.walk_yaw;
+        surface.horizontal()
+            && world.room_past_side(
+                motion.sweep.project(self.feet, yaw, world.size),
+                dip.project(self.feet, yaw, world.size),
+                surface,
+                f64::from(facing),
+            )
+    }
+
+    /// A prop that fits now, and the way to face for it.
+    fn choose_prop(&mut self, world: &World, surface: Surface) -> Option<(PropKind, f32)> {
+        let mut candidates = [(PropKind::Cola, self.facing); PropKind::COUNT];
         let mut len = 0;
         for kind in PropKind::ALL {
             let eligible = match (kind, self.state) {
                 (PropKind::Cola, State::Idle(time)) => time > 0.0 && self.idle_after_ground_walk,
-                (PropKind::Magnifier | PropKind::Umbrella, State::Idle(time)) => {
-                    time > 0.0 && self.rest_age >= 0.35
-                }
-                (PropKind::Fan, State::Sit(time)) => {
+                (
+                    PropKind::Magnifier | PropKind::Umbrella | PropKind::Fishing,
+                    State::Idle(time),
+                ) => time > 0.0 && self.rest_age >= SETTLED,
+                (PropKind::Fan | PropKind::Cups, State::Sit(time)) => {
                     time > 0.0 && self.rest_age >= self.body.sit_seconds.max(crate::animation::FADE)
                 }
-                (PropKind::Fan, State::Seated(time)) => time > 0.0,
+                (PropKind::Fan | PropKind::Cups, State::Seated(time)) => time > 0.0,
                 (PropKind::Handkerchief, State::Idle(time)) => {
-                    time > 0.0 && self.rest_age >= 0.35 && self.idle_after_climb
+                    time > 0.0 && self.rest_age >= SETTLED && self.idle_after_climb
                 }
                 _ => false,
             };
-            if eligible && self.prop_fits(world, surface, kind) {
-                candidates[len] = kind;
+            if !eligible {
+                continue;
+            }
+            let facing = if kind == PropKind::Fishing {
+                // Face whichever real corner the line can hang past, the current way first.
+                self.prop_motion(kind).and_then(|motion| {
+                    [self.facing, -self.facing]
+                        .into_iter()
+                        .find(|&facing| self.fishing_fits(world, surface, motion, facing))
+                })
+            } else {
+                self.prop_fits(world, surface, kind).then_some(self.facing)
+            };
+            if let Some(facing) = facing {
+                candidates[len] = (kind, facing);
                 len += 1;
             }
         }
@@ -406,6 +518,18 @@ impl Critter {
             1 => Some(candidates[0]),
             _ => Some(candidates[(unit_random(&mut self.prop_random) * len as f64) as usize]),
         }
+    }
+
+    fn stretch_fits(&self, world: &World, surface: Surface) -> bool {
+        self.body
+            .stretch
+            .filter(|motion| motion.seconds.is_finite() && motion.seconds > 0.0)
+            .is_some_and(|motion| {
+                let area = motion
+                    .sweep
+                    .project(self.feet, self.facing * REST_YAW, world.size);
+                surface.horizontal() && world.room_for_prop(area, surface)
+            })
     }
 
     pub fn cancel_look(&mut self) {
@@ -475,6 +599,15 @@ impl Critter {
             && reaches
             && wall.end - self.climb_top(world, wall) >= MIN_CLIMB)
             .then_some(x)
+    }
+
+    /// Puts the pet at rest where it stands, settled long enough for a short show.
+    #[cfg(test)]
+    pub fn settle(&mut self, remaining: f64) {
+        self.state = State::Idle(remaining);
+        self.rest_age = 1.0;
+        self.support_still = 1.0;
+        self.prop_wait = 1e6;
     }
 
     pub fn relocate(&mut self, world: &World, feet: Point, ground: bool) {
@@ -564,7 +697,10 @@ pub fn step_with_activity(
     }
 
     let previous_support = pet.support();
-    let surface = follow_support(world, &mut pet);
+    let (surface, shift) = follow_support(world, &mut pet);
+    let moved = shift != Point::default();
+    let still_before = pet.support_still;
+    pet.support_still = if moved { 0.0 } else { pet.support_still + dt };
     if activity != Activity::Free {
         pet.cancel_look();
         pet.cancel_peek();
@@ -590,8 +726,9 @@ pub fn step_with_activity(
     } else if prop_due
         && matches!(input, Input::Free)
         && let Some(rest) = PropRest::from_state(pet.state)
-        && let Some(kind) = surface.and_then(|surface| pet.choose_prop(world, surface))
+        && let Some((kind, facing)) = surface.and_then(|surface| pet.choose_prop(world, surface))
     {
+        pet.facing = facing;
         pet.state = State::Prop {
             phase: PropPhase { kind, elapsed: 0.0 },
             rest,
@@ -599,6 +736,25 @@ pub fn step_with_activity(
         pet.idle_after_ground_walk = false;
         pet.idle_after_climb = false;
         // Adding the one-shot shouldn't advance the ordinary route's cooldown or idle.
+        pet.special_cooldown = special_cooldown;
+        return pet;
+    }
+    // A window carried sideways under a settled pet: brace once per movement.
+    if activity == Activity::Free
+        && matches!(input, Input::Free)
+        && pet.body.ride.is_some()
+        && let State::Idle(remaining) = pet.state
+        && remaining > 0.0
+        && pet.rest_age >= SETTLED
+        && moved
+        && still_before >= RIDE_SETTLE
+        && shift.x.abs() >= shift.y.abs()
+        && surface.is_some_and(|surface| surface.horizontal() && surface.id.window.is_some())
+    {
+        pet.state = State::Ride {
+            phase: 0.0,
+            rest: PropRest::Idle(remaining),
+        };
         pet.special_cooldown = special_cooldown;
         return pet;
     }
@@ -659,6 +815,12 @@ pub fn step_with_activity(
                     State::Lie(_) if let Some(duration) = pet.body.lie_seconds => {
                         pet.state = State::Rise(duration);
                     }
+                    State::Rise(_)
+                        if std::mem::take(&mut pet.natural_rest)
+                            && pet.stretch_fits(world, surface) =>
+                    {
+                        pet.state = State::Stretch(0.0);
+                    }
                     State::Land(_) if std::mem::take(&mut pet.tossed) => {
                         pet.state = State::Proud(3.0);
                     }
@@ -699,6 +861,56 @@ pub fn step_with_activity(
                 pet.state = State::Prop { phase, rest };
             }
             pet.special_cooldown = special_cooldown;
+        }
+        State::Ride { phase, rest } => {
+            pet.state = match pet.body.ride {
+                Some(ride) => {
+                    let next = phase + seconds.max(0.0);
+                    // Hold the braced pose while the window moves; once past it, finish.
+                    let phase = if phase <= ride.hold && pet.support_still < RIDE_SETTLE {
+                        next.min(ride.hold)
+                    } else {
+                        next
+                    };
+                    if phase >= ride.seconds {
+                        rest.resume()
+                    } else {
+                        State::Ride { phase, rest }
+                    }
+                }
+                None => rest.resume(),
+            };
+            pet.special_cooldown = special_cooldown;
+        }
+        State::Stretch(elapsed) => {
+            let elapsed = elapsed + seconds.max(0.0);
+            if let (Some(surface), Some(motion)) = (surface, pet.body.stretch)
+                && elapsed < motion.seconds
+                && pet.stretch_fits(world, surface)
+            {
+                pet.state = State::Stretch(elapsed);
+            } else {
+                pet.idle();
+            }
+        }
+        State::Hesitate { remaining, leap } => {
+            if surface.is_some() {
+                if remaining > dt {
+                    pet.state = State::Hesitate {
+                        remaining: remaining - dt,
+                        leap,
+                    };
+                } else if let Some(velocity) = leap_velocity(world, &pet, leap) {
+                    pet.face(velocity.x);
+                    pet.state = State::Jump {
+                        velocity,
+                        wall: None,
+                    };
+                    pet.attachment = None;
+                } else {
+                    pet.idle();
+                }
+            }
         }
         State::Peek { remaining, wall } => {
             if let Some(top) = surface {
@@ -750,8 +962,11 @@ pub fn step_with_activity(
     pet
 }
 
-fn follow_support(world: &World, pet: &mut Critter) -> Option<Surface> {
-    let support = pet.attachment?;
+/// Moves the pet with its support. Returns the support, if kept, and how far it moved.
+fn follow_support(world: &World, pet: &mut Critter) -> (Option<Surface>, Point) {
+    let Some(support) = pet.attachment else {
+        return (None, Point::default());
+    };
     let previous = pet.feet;
     let contact = pet.contact(world, support.id, previous);
     let traversing = matches!(pet.state, State::Traverse { .. });
@@ -782,13 +997,14 @@ fn follow_support(world: &World, pet: &mut Critter) -> Option<Surface> {
             State::Descend { origin } => *origin += shift.y,
             _ => {}
         }
+        (Some(surface), shift)
     } else {
         pet.feet = world.bounds.clamp(previous);
         pet.attachment = None;
         pet.tossed = false;
         pet.state = State::Fall(Point::default());
+        (None, Point::default())
     }
-    surface
 }
 
 fn choose_activity(world: &World, pet: &mut Critter, surface: Surface) {
@@ -822,13 +1038,22 @@ fn choose_activity(world: &World, pet: &mut Critter, surface: Surface) {
             return;
         }
         if roll < leave || at_window_end {
-            if let Some(velocity) = choose_jump(world, pet, surface) {
+            if let Some((velocity, leap)) = choose_jump(world, pet, surface) {
                 pet.face(velocity.x);
-                pet.state = State::Jump {
-                    velocity,
-                    wall: None,
-                };
-                pet.attachment = None;
+                if let Some(remaining) = pet.body.hesitate_seconds
+                    && !ground
+                    && leap.target.window.is_some()
+                    && leap.target.window != surface.id.window
+                {
+                    // Eye the other window first; the jump is checked again before take-off.
+                    pet.state = State::Hesitate { remaining, leap };
+                } else {
+                    pet.state = State::Jump {
+                        velocity,
+                        wall: None,
+                    };
+                    pet.attachment = None;
+                }
                 pet.start_special_cooldown();
                 return;
             }
@@ -874,6 +1099,7 @@ fn choose_activity(world: &World, pet: &mut Critter, surface: Surface) {
                 5.0 + 4.0 * duration
             })
         };
+        pet.natural_rest = matches!(pet.state, State::Lie(_));
         return;
     }
 
@@ -1109,7 +1335,7 @@ fn hop_onto_top(world: &World, pet: &Critter, wall: Surface) -> Option<Point> {
 
 /// Launch velocities for the jumps available from `origin`. From a window top they include
 /// the ground a body length beyond either end, when the arc clears the window on its way down.
-fn jumps(world: &World, pet: &Critter, origin: Surface) -> Vec<(Option<u32>, Point)> {
+fn jumps(world: &World, pet: &Critter, origin: Surface) -> Vec<(Option<u32>, Point, Leap)> {
     let mut velocities = Vec::new();
     let length = pet.body.length * world.size;
     for surface in world.surfaces.iter().copied() {
@@ -1134,24 +1360,42 @@ fn jumps(world: &World, pet: &Critter, origin: Surface) -> Vec<(Option<u32>, Poi
                     continue;
                 }
             }
-            velocities.push((pet.roomy_perch(world, surface), velocity));
+            let leap = Leap {
+                target: surface.id,
+                origin: surface.origin,
+                to,
+            };
+            velocities.push((pet.roomy_perch(world, surface), velocity, leap));
         }
     }
     velocities
 }
 
-fn choose_jump(world: &World, pet: &mut Critter, origin: Surface) -> Option<Point> {
+fn choose_jump(world: &World, pet: &mut Critter, origin: Surface) -> Option<(Point, Leap)> {
     let velocities = jumps(world, pet, origin);
     if velocities.is_empty() {
         return None;
     }
     if let Some(window) = pet.favor_window()
-        && let Some(&(_, velocity)) = velocities.iter().find(|(id, _)| *id == Some(window))
+        && let Some(&(_, velocity, leap)) = velocities.iter().find(|(id, _, _)| *id == Some(window))
     {
-        return Some(velocity);
+        return Some((velocity, leap));
     }
     let pick = (pet.unit_random() * velocities.len() as f64) as usize;
-    Some(velocities[pick.min(velocities.len() - 1)].1)
+    let (_, velocity, leap) = velocities[pick.min(velocities.len() - 1)];
+    Some((velocity, leap))
+}
+
+/// The jump to a hesitation's target from where the pet stands now, while that target is
+/// still the same visible window top.
+fn leap_velocity(world: &World, pet: &Critter, leap: Leap) -> Option<Point> {
+    world
+        .surfaces
+        .iter()
+        .any(|surface| {
+            surface.id == leap.target && surface.origin == leap.origin && surface.contains(leap.to)
+        })
+        .then(|| jump_velocity(world, pet.feet, leap.to, JUMP_RISE))?
 }
 
 fn jump_velocity(world: &World, from: Point, to: Point, rise: f64) -> Option<Point> {
@@ -1259,6 +1503,10 @@ mod tests {
         peek_seconds: None,
         props: [None; PropKind::COUNT],
         can_think: true,
+        walk_yaw: 1.1519,
+        ride: None,
+        stretch: None,
+        hesitate_seconds: None,
     };
 
     fn left_side(window: Window) -> SurfaceId {
@@ -1285,7 +1533,7 @@ mod tests {
         let mut pet = naiwa(world);
         pet.body.props[PropKind::Cola as usize] = Some(PropMotion {
             seconds: 3.125,
-            sweep: Default::default(),
+            ..Default::default()
         });
         pet.body.poke_seconds = Some(0.5);
         pet
@@ -1338,7 +1586,7 @@ mod tests {
             disabled.body.props[PropKind::Cola as usize] =
                 disabled_duration.map(|seconds| PropMotion {
                     seconds,
-                    sweep: Default::default(),
+                    ..Default::default()
                 });
             disabled.prop_wait = 0.1;
             disabled = step(&world, disabled, 300.0, Input::Free);
@@ -1522,6 +1770,7 @@ mod tests {
                 min: [-23.0, 0.0, -27.0],
                 max: [31.0, 140.0, 47.0],
             },
+            dip: None,
         });
         pet.feet = Point::new(x, window.rect.top);
         pet.attach(world.at(top_of(window), pet.feet).unwrap());
@@ -1644,6 +1893,7 @@ mod tests {
                         min: [-95.0, 0.0, -80.0],
                         max: [125.0, 209.0, 62.0],
                     },
+                    dip: None,
                 });
                 pet.rest_age = 0.8;
                 pet.prop_wait = 0.01;
@@ -1704,6 +1954,7 @@ mod tests {
                 min: [-70.0, 0.0, -20.0],
                 max: [70.0, 209.0, 20.0],
             },
+            dip: None,
         });
         pet.rest_age = 0.8;
         pet.prop_wait = 0.01;
@@ -1730,7 +1981,7 @@ mod tests {
     fn test_motion(seconds: f64) -> Option<PropMotion> {
         Some(PropMotion {
             seconds,
-            sweep: Default::default(),
+            ..Default::default()
         })
     }
 
@@ -2383,10 +2634,10 @@ mod tests {
 
                 pet.random = seed;
                 let ground = jumping.at(GROUND, pet.feet).unwrap();
-                let velocity = choose_jump(&jumping, &mut pet, ground).unwrap();
+                let (velocity, _) = choose_jump(&jumping, &mut pet, ground).unwrap();
                 let intended = jumps(&jumping, &pet, ground)
                     .into_iter()
-                    .find(|(_, candidate)| *candidate == velocity)
+                    .find(|(_, candidate, _)| *candidate == velocity)
                     .unwrap()
                     .0;
                 jump_visits[index] += usize::from(intended == Some(home.id));
@@ -2787,7 +3038,7 @@ mod tests {
             pet.feet = Point::new(x, first.rect.top);
             pet.attach(world.at(top_of(first), pet.feet).unwrap());
             let origin = world.at(top_of(first), pet.feet).unwrap();
-            for (_, velocity) in jumps(&world, &pet, origin) {
+            for (_, velocity, _) in jumps(&world, &pet, origin) {
                 let mut jumper = pet;
                 jumper.attachment = None;
                 jumper.state = State::Jump {
@@ -2919,5 +3170,698 @@ mod tests {
                 assert!(visits.contains_key(name), "seed {seed} {name}: {visits:?}");
             }
         }
+    }
+
+    // M16: the window theater.
+
+    const RIDE: Ride = Ride {
+        seconds: 1.4,
+        hold: 0.5,
+    };
+
+    fn sill(id: u32, left: f64, top: f64, width: f64) -> Window {
+        Window {
+            id,
+            rect: Rect::from_origin_size(Point::new(left, top), Point::new(width, 430.0)),
+        }
+    }
+
+    fn settled_on(world: &World, window: Window, x: f64) -> Critter {
+        let mut pet = naiwa(world);
+        pet.feet = Point::new(x, window.rect.top);
+        pet.attach(world.at(top_of(window), pet.feet).unwrap());
+        pet.state = State::Idle(5.0);
+        pet.rest_age = 1.0;
+        pet.support_still = 1.0;
+        pet.prop_wait = 1e6;
+        pet
+    }
+
+    /// Steps once on a world where `window` has moved by `shift` from `x`.
+    fn carried(pet: Critter, window: Window, x: f64, y: f64, input: Input) -> Critter {
+        let moved = sill(window.id, x, y, window.rect.right - window.rect.left);
+        step(&World::new(SCREEN, &[moved]), pet, FRAME, input)
+    }
+
+    #[test]
+    fn a_settled_pet_braces_once_while_its_window_is_carried_sideways() {
+        let window = sill(5, 400.0, 420.0, 400.0);
+        let world = World::new(SCREEN, &[window]);
+        let mut pet = settled_on(&world, window, 600.0);
+        pet.body.ride = Some(RIDE);
+        // Standing still on a still window: nothing happens.
+        let quiet = step(&world, pet, FRAME, Input::Free);
+        assert!(matches!(quiet.state, State::Idle(_)));
+
+        let mut x = window.rect.left;
+        let mut riding = pet;
+        for frame in 0..120 {
+            x += 3.0;
+            riding = carried(riding, window, x, window.rect.top, Input::Free);
+            assert_eq!(riding.feet.x, 600.0 + x - window.rect.left);
+            assert_eq!(riding.support(), Some(top_of(window)));
+            let State::Ride { phase, rest } = riding.state else {
+                panic!("frame {frame}: {:?}", riding.state);
+            };
+            assert!(matches!(rest, PropRest::Idle(5.0)));
+            // Opens the arms, then holds them out however long the move lasts.
+            assert!(phase <= RIDE.hold);
+            assert_eq!(riding.ride_holding(), phase == RIDE.hold);
+            assert!(riding.state.animated_at_refresh_rate());
+            assert_eq!(riding.state.shadow(), 1.0);
+            assert_eq!(riding.state.animation(), ("ride", false));
+        }
+        assert!(riding.ride_holding());
+        // The window settles: the arms close and the same idle resumes.
+        let moved = World::new(SCREEN, &[sill(5, x, window.rect.top, 400.0)]);
+        // Once closing, a new nudge neither reopens nor parks the arms.
+        let mut closing = riding;
+        for _ in 0..30 {
+            closing = step(&moved, closing, FRAME, Input::Free);
+        }
+        let State::Ride { phase, .. } = closing.state else {
+            panic!("{:?}", closing.state);
+        };
+        assert!(phase > RIDE.hold);
+        let nudged = carried(closing, window, x + 3.0, window.rect.top, Input::Free);
+        assert!(matches!(nudged.state, State::Ride { phase: next, .. } if next > phase));
+        assert!(!nudged.ride_holding());
+        let mut frames = 0;
+        while matches!(riding.state, State::Ride { .. }) {
+            riding = step(&moved, riding, FRAME, Input::Free);
+            frames += 1;
+            assert!(frames < 120, "the ride never ended");
+        }
+        let expected = (RIDE_SETTLE + RIDE.seconds - RIDE.hold) / FRAME;
+        assert!(
+            (f64::from(frames) - expected).abs() <= 2.0,
+            "{frames} frames"
+        );
+        assert!(matches!(riding.state, State::Idle(5.0)));
+        assert!(!riding.ride_holding());
+        // A still window never re-triggers it; the next move is a new reaction.
+        for _ in 0..60 {
+            riding = step(&moved, riding, FRAME, Input::Free);
+            assert!(matches!(riding.state, State::Idle(_)));
+        }
+        let again = carried(riding, window, x - 4.0, window.rect.top, Input::Free);
+        assert!(matches!(again.state, State::Ride { phase: 0.0, .. }));
+    }
+
+    #[test]
+    fn a_ride_needs_a_settled_pet_a_sideways_move_and_a_clip() {
+        let window = sill(5, 400.0, 420.0, 400.0);
+        let world = World::new(SCREEN, &[window]);
+        let mut pet = settled_on(&world, window, 600.0);
+        pet.body.ride = Some(RIDE);
+        let sideways = |pet| carried(pet, window, 404.0, 420.0, Input::Free);
+        assert!(matches!(sideways(pet).state, State::Ride { .. }));
+
+        let mut no_clip = pet;
+        no_clip.body.ride = None;
+        let mut just_arrived = pet;
+        just_arrived.rest_age = 0.1;
+        let mut sitting = pet;
+        sitting.state = State::Sit(6.0);
+        for pet in [no_clip, just_arrived, sitting] {
+            assert!(!matches!(sideways(pet).state, State::Ride { .. }));
+        }
+        assert!(!matches!(
+            carried(pet, window, 401.0, 410.0, Input::Free).state,
+            State::Ride { .. }
+        ));
+        for activity in [Activity::Stay, Activity::Follow] {
+            let moved = World::new(SCREEN, &[sill(5, 404.0, 420.0, 400.0)]);
+            let other = step_with_activity(&moved, pet, FRAME, Input::Free, activity, pet.feet);
+            assert!(!matches!(other.state, State::Ride { .. }));
+        }
+        // A pet that was not yet settled when the move began sits out the rest of it.
+        let mut late = just_arrived;
+        let mut x = 400.0;
+        for _ in 0..90 {
+            x += 2.0;
+            late = carried(late, window, x, 420.0, Input::Free);
+            assert!(!matches!(late.state, State::Ride { .. }));
+        }
+        // The ground never carries the pet.
+        let mut grounded = pet;
+        grounded.relocate(&world, Point::new(200.0, SCREEN.bottom), true);
+        grounded.state = State::Idle(5.0);
+        grounded.rest_age = 1.0;
+        let shifted = World::new(
+            Rect {
+                left: SCREEN.left + 4.0,
+                right: SCREEN.right + 4.0,
+                ..SCREEN
+            },
+            &[window],
+        );
+        assert!(!matches!(
+            step(&shifted, grounded, FRAME, Input::Free).state,
+            State::Ride { .. }
+        ));
+    }
+
+    #[test]
+    fn a_ride_ends_at_once_for_gestures_lost_support_and_fast_drags() {
+        let window = sill(5, 400.0, 420.0, 400.0);
+        let world = World::new(SCREEN, &[window]);
+        let mut pet = settled_on(&world, window, 600.0);
+        pet.body.ride = Some(RIDE);
+        pet.body.poke_seconds = Some(0.5);
+        let riding = carried(pet, window, 406.0, 420.0, Input::Free);
+        assert!(matches!(riding.state, State::Ride { .. }));
+        for (input, expected) in [
+            (Input::Pressed, "idle"),
+            (Input::Poke(riding.feet.x), "poke"),
+            (Input::Hold(riding.feet), "held"),
+        ] {
+            let stopped = carried(riding, window, 409.0, 420.0, input);
+            assert_eq!(stopped.state.name(), expected);
+            // Nothing resumes it while the same move goes on.
+            let next = carried(stopped, window, 412.0, 420.0, Input::Free);
+            assert!(!matches!(next.state, State::Ride { .. }));
+        }
+        let mut paused = riding;
+        paused.cancel_prop(); // The shared pause and hide path.
+        assert!(matches!(paused.state, State::Idle(5.0)));
+        // Dragged away too fast to follow, the pet drops; under it again, it lands at once.
+        let fast = carried(riding, window, 406.0 + 300.0, 420.0, Input::Free);
+        assert!(matches!(fast.state, State::Fall(_)));
+        let caught = carried(
+            riding,
+            window,
+            406.0 + MAX_WINDOW_SHIFT + 1.0,
+            420.0,
+            Input::Free,
+        );
+        assert!(matches!(caught.state, State::Land(_)));
+        let gone = step(&World::new(SCREEN, &[]), riding, FRAME, Input::Free);
+        assert!(matches!(gone.state, State::Fall(_)));
+        let cover = Window {
+            id: 6,
+            rect: Rect::from_origin_size(Point::new(500.0, 300.0), Point::new(300.0, 200.0)),
+        };
+        let moved = sill(5, 409.0, 420.0, 400.0);
+        let covered = step(
+            &World::new(SCREEN, &[cover, moved]),
+            riding,
+            FRAME,
+            Input::Free,
+        );
+        assert!(matches!(covered.state, State::Fall(_)));
+        let stay = step_with_activity(
+            &World::new(SCREEN, &[moved]),
+            riding,
+            FRAME,
+            Input::Free,
+            Activity::Stay,
+            riding.feet,
+        );
+        assert!(matches!(stay.state, State::Sit(_)));
+    }
+
+    fn stretch_motion(top: f64) -> Option<PropMotion> {
+        Some(PropMotion {
+            seconds: 1.9,
+            sweep: crate::prop::Sweep {
+                min: [-60.0, 0.0, -40.0],
+                max: [60.0, top, 40.0],
+            },
+            dip: None,
+        })
+    }
+
+    fn lying(world: &World) -> Critter {
+        let mut pet = naiwa(world);
+        pet.body.stretch = stretch_motion(190.0);
+        pet.state = State::Lie(0.2);
+        pet.natural_rest = true;
+        pet
+    }
+
+    fn rest_until_up(
+        world: &World,
+        mut pet: Critter,
+        input: impl Fn(u32) -> Input,
+    ) -> Vec<&'static str> {
+        let mut names = vec![pet.state.name()];
+        for frame in 0..600 {
+            pet = step(world, pet, FRAME, input(frame));
+            if names.last() != Some(&pet.state.name()) {
+                names.push(pet.state.name());
+            }
+            if matches!(pet.state, State::Idle(_)) {
+                return names;
+            }
+        }
+        panic!("never got up: {names:?}");
+    }
+
+    #[test]
+    fn getting_up_on_its_own_ends_in_one_stretch_in_place() {
+        let world = World::new(SCREEN, &[]);
+        let pet = lying(&world);
+        assert_eq!(
+            rest_until_up(&world, pet, |_| Input::Free),
+            ["lie", "rise", "stretch", "idle"]
+        );
+        let mut stretching = pet;
+        while !matches!(stretching.state, State::Stretch(_)) {
+            stretching = step(&world, stretching, FRAME, Input::Free);
+        }
+        assert_eq!(stretching.feet, pet.feet);
+        assert_eq!(stretching.state.animation(), ("stretch", false));
+        assert!(stretching.state.animated_at_refresh_rate());
+        assert_eq!(stretching.yaw(1.0), stretching.facing * REST_YAW);
+        let mut frames = 0;
+        while matches!(stretching.state, State::Stretch(_)) {
+            stretching = step(&world, stretching, FRAME, Input::Free);
+            assert_eq!(stretching.feet, pet.feet);
+            frames += 1;
+        }
+        assert!(
+            (f64::from(frames) * FRAME - 1.9).abs() <= 1.5 * FRAME,
+            "{frames}"
+        );
+        // A pressed stretch stops for good.
+        let mut pressed = pet;
+        while !matches!(pressed.state, State::Stretch(_)) {
+            pressed = step(&world, pressed, FRAME, Input::Free);
+        }
+        pressed = step(&world, pressed, FRAME, Input::Pressed);
+        assert!(matches!(pressed.state, State::Idle(_)));
+        assert!(!matches!(
+            step(&world, pressed, FRAME, Input::Free).state,
+            State::Stretch(_)
+        ));
+    }
+
+    #[test]
+    fn an_interrupted_rest_or_low_ceiling_gets_up_without_stretching() {
+        let world = World::new(SCREEN, &[]);
+        let pet = lying(&world);
+        // Pressed while lying or getting up, or paused, the rest is no longer its own.
+        for pressed_at in [2, 20, 60] {
+            let names = rest_until_up(&world, pet, |frame| {
+                if frame == pressed_at {
+                    Input::Pressed
+                } else {
+                    Input::Free
+                }
+            });
+            assert!(!names.contains(&"stretch"), "{names:?}");
+        }
+        let mut paused = pet;
+        paused.cancel_prop();
+        assert!(!rest_until_up(&world, paused, |_| Input::Free).contains(&"stretch"));
+        let mut chosen = pet;
+        chosen.natural_rest = false;
+        assert!(!rest_until_up(&world, chosen, |_| Input::Free).contains(&"stretch"));
+        let mut no_clip = pet;
+        no_clip.body.stretch = None;
+        assert!(!rest_until_up(&world, no_clip, |_| Input::Free).contains(&"stretch"));
+        // Without the headroom for raised arms it skips the stretch, not the getting up.
+        let low = World::new(
+            Rect {
+                top: SCREEN.bottom - 185.0,
+                ..SCREEN
+            },
+            &[],
+        );
+        let mut cramped = pet;
+        cramped.relocate(&low, pet.feet, true);
+        cramped.state = State::Lie(0.2);
+        cramped.natural_rest = true;
+        assert_eq!(
+            rest_until_up(&low, cramped, |_| Input::Free),
+            ["lie", "rise", "idle"]
+        );
+        // Only a rest chosen while roaming counts as its own.
+        let mut roaming = naiwa(&world);
+        roaming.body.stretch = stretch_motion(190.0);
+        for seed in 0..400 {
+            roaming.random = seed;
+            roaming.natural_rest = false;
+            roaming.state = State::Idle(0.0);
+            let ground = world.at(GROUND, roaming.feet).unwrap();
+            choose_activity(&world, &mut roaming, ground);
+            assert_eq!(roaming.natural_rest, matches!(roaming.state, State::Lie(_)));
+        }
+    }
+
+    fn neighbors() -> (Window, Window) {
+        (sill(1, 300.0, 520.0, 260.0), sill(2, 640.0, 470.0, 300.0))
+    }
+
+    fn hesitating(world: &World, from: Window, to: Window) -> Critter {
+        let mut pet = settled_on(world, from, from.rect.right - 20.0);
+        pet.body.hesitate_seconds = Some(0.8);
+        let origin = world.at(top_of(from), pet.feet).unwrap();
+        let (_, velocity, leap) = jumps(world, &pet, origin)
+            .into_iter()
+            .find(|(_, _, leap)| leap.target == top_of(to))
+            .unwrap();
+        pet.face(velocity.x);
+        pet.state = State::Hesitate {
+            remaining: 0.8,
+            leap,
+        };
+        pet
+    }
+
+    #[test]
+    fn a_hesitation_precedes_only_jumps_to_another_window() {
+        let (from, to) = neighbors();
+        let world = World::new(SCREEN, &[from, to]);
+        let mut seen = [0; 2];
+        for seed in 0..400 {
+            let mut pet = settled_on(&world, from, from.rect.right - 1.0);
+            pet.body.hesitate_seconds = Some(0.8);
+            pet.random = seed;
+            let origin = world.at(top_of(from), pet.feet).unwrap();
+            let mut plain = pet;
+            plain.body.hesitate_seconds = None;
+            choose_activity(&world, &mut pet, origin);
+            choose_activity(&world, &mut plain, origin);
+            assert_eq!(pet.random, plain.random);
+            assert_eq!(pet.special_cooldown, plain.special_cooldown);
+            match (pet.state, plain.state) {
+                (State::Hesitate { remaining, leap }, State::Jump { velocity, .. }) => {
+                    assert_eq!(remaining, 0.8);
+                    assert_eq!(leap.target, top_of(to));
+                    assert_eq!(pet.support(), Some(top_of(from)));
+                    assert_eq!(
+                        jump_velocity(&world, pet.feet, leap.to, JUMP_RISE),
+                        Some(velocity)
+                    );
+                    assert_eq!(f64::from(pet.facing), velocity.x.signum());
+                    seen[0] += 1;
+                }
+                (State::Jump { velocity, .. }, State::Jump { velocity: same, .. }) => {
+                    assert_eq!(velocity, same);
+                    let target = jumps(&world, &plain, origin)
+                        .into_iter()
+                        .find(|(_, candidate, _)| *candidate == velocity)
+                        .unwrap()
+                        .2
+                        .target;
+                    assert_eq!(target, GROUND);
+                    seen[1] += 1;
+                }
+                (a, b) => assert_eq!(a.name(), b.name()),
+            }
+        }
+        assert!(seen[0] > 0 && seen[1] > 0, "{seen:?}");
+        // From the ground, a jump up onto a window goes straight away.
+        let mut grounded = naiwa(&world);
+        grounded.body.hesitate_seconds = Some(0.8);
+        for seed in 0..200 {
+            grounded.random = seed;
+            grounded.state = State::Idle(0.0);
+            let ground = world.at(GROUND, grounded.feet).unwrap();
+            choose_activity(&world, &mut grounded, ground);
+            assert!(!matches!(grounded.state, State::Hesitate { .. }));
+        }
+    }
+
+    #[test]
+    fn a_hesitation_jumps_only_if_the_target_is_still_there() {
+        let (from, to) = neighbors();
+        let world = World::new(SCREEN, &[from, to]);
+        let pet = hesitating(&world, from, to);
+        assert_eq!(pet.state.animation(), ("hesitate", false));
+        assert!(pet.state.animated_at_refresh_rate());
+        let run = |world: &World, mut pet: Critter| {
+            for _ in 0..47 {
+                pet = step(world, pet, FRAME, Input::Free);
+                assert!(
+                    matches!(pet.state, State::Hesitate { .. }),
+                    "{:?}",
+                    pet.state
+                );
+            }
+            step(world, pet, FRAME * 2.0, Input::Free)
+        };
+        let jumping = run(&world, pet);
+        let State::Jump { velocity, .. } = jumping.state else {
+            panic!("no take-off: {:?}", jumping.state);
+        };
+        let State::Hesitate { leap, .. } = pet.state else {
+            unreachable!()
+        };
+        assert_eq!(
+            jump_velocity(&world, pet.feet, leap.to, JUMP_RISE),
+            Some(velocity)
+        );
+        let mut flying = jumping;
+        for _ in 0..240 {
+            flying = step(&world, flying, FRAME, Input::Free);
+            if flying.support().is_some() {
+                break;
+            }
+        }
+        assert_eq!(flying.support(), Some(top_of(to)));
+
+        // The pet's own window may carry it; the jump starts from where it now stands.
+        let carried = World::new(SCREEN, &[sill(1, 310.0, 520.0, 260.0), to]);
+        let from_moved = run(&carried, pet);
+        let State::Jump {
+            velocity: launch, ..
+        } = from_moved.state
+        else {
+            panic!("no take-off: {:?}", from_moved.state);
+        };
+        assert_ne!(launch, velocity);
+
+        let target_moved = World::new(SCREEN, &[from, sill(2, 660.0, 470.0, 300.0)]);
+        let cover = Window {
+            id: 3,
+            rect: Rect::from_origin_size(Point::new(600.0, 400.0), Point::new(360.0, 120.0)),
+        };
+        let covered = World::new(SCREEN, &[cover, from, to]);
+        let target_gone = World::new(SCREEN, &[from]);
+        for world in [&target_moved, &covered, &target_gone] {
+            let cancelled = run(world, pet);
+            assert!(
+                matches!(cancelled.state, State::Idle(_)),
+                "{:?}",
+                cancelled.state
+            );
+            assert_eq!(cancelled.support(), Some(top_of(from)));
+        }
+        let fallen = step(&World::new(SCREEN, &[to]), pet, FRAME, Input::Free);
+        assert!(matches!(fallen.state, State::Fall(_)));
+        let pressed = step(&world, pet, FRAME, Input::Pressed);
+        assert!(matches!(pressed.state, State::Idle(_)));
+        assert!(matches!(
+            step(&world, pressed, 1.0, Input::Free).state,
+            State::Idle(_)
+        ));
+        let stay = step_with_activity(&world, pet, FRAME, Input::Free, Activity::Stay, pet.feet);
+        assert!(matches!(stay.state, State::Sit(_)));
+    }
+
+    fn fishing_motion() -> PropMotion {
+        // At the walking yaw (66 degrees) the line and boot hang 69 to 113 points ahead.
+        PropMotion {
+            seconds: 3.6,
+            sweep: crate::prop::Sweep {
+                min: [-50.0, -60.0, -40.0],
+                max: [50.0, 150.0, 125.0],
+            },
+            dip: Some(crate::prop::Sweep {
+                min: [-10.0, -60.0, 80.0],
+                max: [10.0, -2.0, 120.0],
+            }),
+        }
+    }
+
+    fn ready_to_fish(world: &World, window: Window, x: f64, facing: f32) -> Critter {
+        let mut pet = settled_on(world, window, x);
+        pet.body.props[PropKind::Fishing as usize] = Some(fishing_motion());
+        pet.facing = facing;
+        pet.prop_wait = 0.01;
+        pet
+    }
+
+    #[test]
+    fn fishing_casts_past_a_real_corner_of_its_window() {
+        let window = sill(4, 400.0, 420.0, 400.0);
+        let world = World::new(SCREEN, &[window]);
+        for (x, facing, expected) in [
+            (780.0, 1.0, Some(1.0)),
+            (780.0, -1.0, Some(1.0)),
+            (800.0, 1.0, Some(1.0)),
+            (420.0, 1.0, Some(-1.0)),
+            (600.0, 1.0, None),
+            (700.0, 1.0, None),
+        ] {
+            let pet = ready_to_fish(&world, window, x, facing);
+            let next = step(&world, pet, FRAME, Input::Free);
+            assert_eq!(
+                next.prop_phase().map(|_| next.facing),
+                expected,
+                "x={x} facing={facing}"
+            );
+            if expected.is_some() {
+                assert_eq!(next.feet, pet.feet);
+                assert_eq!(next.state.animation(), ("fishing", false));
+                assert_eq!(next.yaw(1.1519), next.facing * 1.1519);
+            }
+        }
+        let fisher = ready_to_fish(&world, window, 780.0, 1.0);
+        let mut no_dip = fisher;
+        no_dip.body.props[PropKind::Fishing as usize] = Some(PropMotion {
+            dip: None,
+            ..fishing_motion()
+        });
+        let mut just_stopped = fisher;
+        just_stopped.rest_age = 0.1;
+        let mut walking = fisher;
+        walking.state = State::Walk {
+            target: 600.0,
+            wall: None,
+        };
+        let mut grounded = fisher;
+        grounded.relocate(&world, Point::new(780.0, SCREEN.bottom), true);
+        grounded.rest_age = 1.0;
+        grounded.prop_wait = 0.01;
+        for pet in [no_dip, just_stopped, walking, grounded] {
+            assert!(step(&world, pet, FRAME, Input::Free).prop_phase().is_none());
+        }
+        let blocked = |windows: &[Window]| {
+            let world = World::new(SCREEN, windows);
+            step(&world, fisher, FRAME, Input::Free)
+                .prop_phase()
+                .is_none()
+        };
+        // A front window over the corner, the line, or the side right below the top.
+        let front = |left, top, width, height| Window {
+            id: 9,
+            rect: Rect::from_origin_size(Point::new(left, top), Point::new(width, height)),
+        };
+        assert!(blocked(&[front(760.0, 380.0, 200.0, 60.0), window]));
+        assert!(blocked(&[front(820.0, 440.0, 120.0, 100.0), window]));
+        assert!(blocked(&[front(790.0, 421.0, 120.0, 30.0), window]));
+        // A window behind the line is only scenery.
+        assert!(!blocked(&[window, front(820.0, 440.0, 120.0, 100.0)]));
+        // The side has to be inside the usable area: near the screen edge it doesn't count.
+        let at_edge = sill(4, 1040.0, 420.0, 400.0);
+        let pet = ready_to_fish(&World::new(SCREEN, &[at_edge]), at_edge, 1370.0, 1.0);
+        assert!(
+            step(&World::new(SCREEN, &[at_edge]), pet, FRAME, Input::Free)
+                .prop_phase()
+                .is_none()
+        );
+        // The existing transparent window must hold the whole cast.
+        let mut cramped = World::new(SCREEN, &[window]);
+        cramped.prop_view = Some((
+            Rect::from_origin_size(
+                Point::new(780.0 - 160.0, 420.0 - 230.0),
+                Point::new(220.0, 320.0),
+            ),
+            1.1519,
+        ));
+        assert!(
+            step(&cramped, fisher, FRAME, Input::Free)
+                .prop_phase()
+                .is_none()
+        );
+    }
+
+    #[test]
+    fn fishing_follows_its_window_and_stops_when_the_corner_is_lost() {
+        let window = sill(4, 400.0, 420.0, 400.0);
+        let world = World::new(SCREEN, &[window]);
+        let fishing = step(
+            &world,
+            ready_to_fish(&world, window, 780.0, 1.0),
+            FRAME,
+            Input::Free,
+        );
+        assert_eq!(
+            fishing.prop_phase().map(|phase| phase.kind),
+            Some(PropKind::Fishing)
+        );
+        let moved = World::new(SCREEN, &[sill(4, 380.0, 430.0, 400.0)]);
+        let next = step(&moved, fishing, FRAME, Input::Free);
+        assert_eq!(next.feet, fishing.feet + Point::new(-20.0, 10.0));
+        assert!(next.prop_phase().is_some());
+        let front = Window {
+            id: 9,
+            rect: Rect::from_origin_size(Point::new(800.0, 460.0), Point::new(100.0, 60.0)),
+        };
+        let covered = step(
+            &World::new(SCREEN, &[front, sill(4, 380.0, 430.0, 400.0)]),
+            next,
+            FRAME,
+            Input::Free,
+        );
+        assert!(matches!(covered.state, State::Idle(_)));
+        assert_eq!(covered.feet, next.feet);
+        let gone = step(&World::new(SCREEN, &[]), next, FRAME, Input::Free);
+        assert!(matches!(gone.state, State::Fall(_)) && gone.prop_phase().is_none());
+        let done = step(&moved, fishing, 3.6, Input::Free);
+        assert!(matches!(done.state, State::Idle(5.0)));
+    }
+
+    #[test]
+    fn cups_wait_for_a_seated_rest_on_the_ground_and_resume_it() {
+        let window = sill(4, 400.0, 420.0, 400.0);
+        let world = World::new(SCREEN, &[window]);
+        let mut pet = naiwa(&world);
+        pet.body.props[PropKind::Cups as usize] = test_motion(3.3);
+        pet.state = State::Sit(9.5);
+        pet.prop_wait = 0.01;
+        assert!(step(&world, pet, FRAME, Input::Free).prop_phase().is_none());
+        pet.rest_age = pet.body.sit_seconds;
+        let active = step(&world, pet, FRAME, Input::Free);
+        assert_eq!(
+            active.prop_phase().map(|phase| phase.kind),
+            Some(PropKind::Cups)
+        );
+        assert_eq!(active.feet, pet.feet);
+        let done = step(&world, active, 3.3, Input::Free);
+        assert!(matches!(done.state, State::Seated(9.5)));
+        let pressed = step(&world, active, FRAME, Input::Pressed);
+        assert!(matches!(pressed.state, State::Seated(_)) && pressed.prop_phase().is_none());
+        let mut perched = settled_on(&world, window, 600.0);
+        perched.body.props[PropKind::Cups as usize] = test_motion(3.3);
+        perched.state = State::Seated(6.0);
+        perched.prop_wait = 0.01;
+        assert!(
+            step(&world, perched, FRAME, Input::Free)
+                .prop_phase()
+                .is_none()
+        );
+    }
+
+    #[test]
+    fn new_props_share_the_existing_timer_one_at_a_time() {
+        let world = World::new(SCREEN, &[]);
+        let mut pet = naiwa(&world);
+        pet.body.props[PropKind::Fan as usize] = test_motion(2.8);
+        pet.body.props[PropKind::Cups as usize] = test_motion(3.3);
+        pet.state = State::Seated(9.0);
+        let before = pet.prop_wait;
+        let quiet = step(&world, pet, before - 1.0, Input::Free);
+        assert!(quiet.prop_phase().is_none());
+        let mut seen = [false; PropKind::COUNT];
+        for seed in 0..16 {
+            let mut due = pet;
+            due.prop_wait = FRAME;
+            due.prop_random = seed;
+            let active = step(&world, due, FRAME, Input::Free);
+            let kind = active.prop_phase().unwrap().kind;
+            seen[kind as usize] = true;
+            assert!((120.0..=300.0).contains(&active.prop_wait));
+            assert!(
+                step(&world, active, 1.0, Input::Free)
+                    .prop_phase()
+                    .is_some_and(|phase| phase.kind == kind)
+            );
+        }
+        assert!(seen[PropKind::Fan as usize] && seen[PropKind::Cups as usize]);
     }
 }

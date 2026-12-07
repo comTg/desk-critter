@@ -10,6 +10,7 @@ use super::AppResult;
 pub enum Command {
     Pause,
     Hide,
+    ClickThrough,
     Size(Size),
     Activity(Activity),
     CurrentScreen,
@@ -24,6 +25,7 @@ impl Command {
         match self {
             Self::Pause => settings.paused = !settings.paused,
             Self::Hide => settings.hidden = !settings.hidden,
+            Self::ClickThrough => settings.click_through = !settings.click_through,
             Self::Size(size) => settings.size = size,
             Self::Activity(activity) => settings.activity = activity,
             Self::CurrentScreen => settings.current_screen_only = !settings.current_screen_only,
@@ -54,6 +56,7 @@ impl Tray {
         for (command, label) in [
             (Command::Pause, "Pause"),
             (Command::Hide, "Hide"),
+            (Command::ClickThrough, "Click through"),
             (Command::Size(Size::Small), "Small"),
             (Command::Size(Size::Medium), "Medium"),
             (Command::Size(Size::Large), "Large"),
@@ -137,6 +140,7 @@ impl Tray {
             item.set_checked(match command {
                 Command::Pause => settings.paused,
                 Command::Hide => settings.hidden,
+                Command::ClickThrough => settings.click_through,
                 Command::Size(size) => settings.size == *size,
                 Command::Activity(activity) => settings.activity == *activity,
                 Command::CurrentScreen => settings.current_screen_only,

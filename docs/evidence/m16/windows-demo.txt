@@ -1,0 +1,29 @@
+Windows 11 26H2 / RTX 5070 / native DX12 / default small / isolated TOML / MSVC release of the M16 working tree
+Command: desk-critter.exe --mode demo --trace --config <isolated TOML> --duration 56
+Captured over a plain backdrop at about 24.5, 27.0, 28.8, 47.6, 48.6 and 51.3 s (ride, stretch, hesitate, fishing twice, cups).
+backend=Dx12 adapter=NVIDIA GeForce RTX 5070 type=DiscreteGpu
+animation=idle elapsed=0.014
+animation=walk elapsed=2.000
+animation=climb elapsed=4.000
+animation=fall elapsed=6.000
+animation=land elapsed=8.000
+animation=dangle elapsed=10.000
+animation=sit elapsed=12.000
+animation=climb-top elapsed=14.000
+animation=lie elapsed=16.000
+animation=think elapsed=18.000
+animation=poke elapsed=20.000
+animation=peek elapsed=22.000
+animation=ride elapsed=24.001
+animation=stretch elapsed=26.000
+animation=hesitate elapsed=28.300
+animation=cola elapsed=30.301
+animation=magnifier elapsed=33.400
+animation=umbrella elapsed=36.201
+animation=fan elapsed=39.934
+animation=handkerchief elapsed=42.734
+animation=fishing elapsed=46.334
+animation=cups elapsed=49.733
+animation=idle elapsed=53.184
+animation=walk elapsed=55.184
+finished frames=3360 pointer_polls=1680 hidden=false window_polls=0
