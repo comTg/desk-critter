@@ -107,7 +107,7 @@ pub(crate) fn build(
 pub(crate) fn covers(vertices: &[ArtVertex], point: Vec2) -> bool {
     point.x.abs() < 1.0
         && (0.0..1.15).contains(&point.y)
-        && vertices.chunks_exact(3).any(|triangle| {
+        && vertices.as_chunks::<3>().0.iter().any(|triangle| {
             if triangle.iter().any(|vertex| vertex.color[3] != 255) {
                 return false;
             }
