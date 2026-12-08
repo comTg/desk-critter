@@ -6,6 +6,7 @@ use crate::behavior::{
 };
 use crate::motion::{PET_HEIGHT, Point};
 use crate::prop::{PropKind, PropMotion, PropPhase, Sweep};
+use crate::scene;
 use bytemuck::{Pod, Zeroable};
 use glam::{Mat4, Quat, Vec2, Vec3, Vec4};
 use gltf::{animation, buffer, mesh};
@@ -13,6 +14,7 @@ use serde::Deserialize;
 use std::{collections::BTreeMap, error::Error, fs, io, ops::Range, path::Path};
 
 const STATES: [&str; 7] = ["idle", "walk", "climb", "fall", "land", "dangle", "sit"];
+const SCENE_STATES: [&str; 3] = ["rain", "door-enter", "door-exit"];
 const OPTIONAL_STATES: [&str; 8] = [
     "climb-top",
     "lie",
@@ -296,7 +298,15 @@ impl Asset {
                 .ok_or_else(|| format!("pet.toml references missing joint {name}"))
         };
         let mut prop_configs = [const { None }; PropKind::COUNT];
+        let mut scene_actions = Vec::new();
         if let Some(config) = &mut config {
+            for state in SCENE_STATES {
+                if let Some(name) = config.animations.remove(state)
+                    && let Some(clip) = clips.iter().position(|clip| clip.name == name)
+                {
+                    scene_actions.push((state, clip));
+                }
+            }
             for kind in PropKind::ALL {
                 let mapping = config.props.remove(kind.name()).or_else(|| {
                     if kind == PropKind::Cola {
@@ -512,6 +522,22 @@ impl Asset {
                 dip,
             });
         }
+        if let Some(actions) = &mut actions {
+            actions.extend(scene_actions);
+        }
+        let scene_clip = |name, seconds: f64| {
+            state_clip(actions.as_deref(), &rig.clips, name)
+                .filter(|&index| (f64::from(rig.clips[index].duration) - seconds).abs() < 0.025)
+        };
+        let door = scene_clip("door-enter", scene::DOOR_ENTER_END).is_some()
+            && scene_clip("door-exit", scene::DOOR_EXIT_LENGTH).is_some();
+        let rain = scene_clip("rain", scene::RAIN_END)
+            .zip(props[PropKind::Umbrella as usize].as_ref())
+            .filter(|(_, umbrella)| {
+                umbrella.visible.start <= scene::RAIN_RUN
+                    && umbrella.visible.end >= scene::RAIN_CLEAR
+            })
+            .is_some();
         Ok(Self {
             pet: Pet {
                 rig,
@@ -535,6 +561,8 @@ impl Asset {
                     ride,
                     stretch,
                     hesitate_seconds,
+                    rain,
+                    door,
                 },
                 walk_yaw,
                 matcap_fill,
@@ -593,12 +621,19 @@ impl Pet {
     }
 
     pub fn demo_len(&self) -> usize {
-        self.actions.as_ref().map_or(self.rig.clips.len(), Vec::len)
+        self.actions
+            .as_ref()
+            .map_or(self.rig.clips.len(), |actions| {
+                actions
+                    .iter()
+                    .take_while(|(state, _)| !SCENE_STATES.contains(state))
+                    .count()
+            })
     }
 
     pub fn demo_action(&self, step: usize) -> Action {
         if let Some(actions) = &self.actions {
-            let (state, clip) = actions[step % actions.len()];
+            let (state, clip) = actions[step % self.demo_len()];
             Action {
                 clip,
                 repeat: !ONE_SHOTS.contains(&state) && self.prop_for_clip(clip).is_none(),
@@ -1549,8 +1584,22 @@ mod tests {
         assert!((4..=MAX_JOINTS).contains(&pet.rig.joints.len()));
         assert_eq!(
             pet.rig.clips.len(),
-            STATES.len() + OPTIONAL_STATES.len() + pet.props.iter().flatten().count()
+            STATES.len()
+                + OPTIONAL_STATES.len()
+                + SCENE_STATES.len()
+                + pet.props.iter().flatten().count()
         );
+        assert!(pet.body.rain && pet.body.door);
+        for (state, seconds) in SCENE_STATES.into_iter().zip([
+            scene::RAIN_END,
+            scene::DOOR_ENTER_END,
+            scene::DOOR_EXIT_LENGTH,
+        ]) {
+            let action = pet.action(state, false);
+            let clip = &pet.rig.clips[action.clip];
+            assert_eq!(clip.name, state);
+            assert!((f64::from(clip.duration) - seconds).abs() < 0.001);
+        }
         assert!(pet.props.iter().all(Option::is_some));
         assert_eq!(pet.origin, Vec3::ZERO);
         assert_ne!(pet.body.walk_speed, DEFAULT_WALK_SPEED);

@@ -113,6 +113,7 @@ pub struct World {
     pub size: f64,
     pub prop_view: Option<(Rect, f32)>,
     screen: Rect,
+    height: f64,
     windows: Vec<Window>,
 }
 
@@ -172,21 +173,30 @@ impl World {
             size,
             prop_view: None,
             screen,
+            height: f64::from(height) * size,
             windows: windows.to_vec(),
         }
     }
 
+    pub fn body_height(&self) -> f64 {
+        self.height
+    }
+
     pub fn room_for_prop(&self, area: Rect, surface: Surface) -> bool {
+        self.prop_view
+            .is_none_or(|(viewport, _)| viewport.fits(area))
+            && self.room_for_scene(area, surface)
+    }
+
+    /// Scenes follow the pet's viewport. Check the whole route against the desktop and
+    /// the support, without mistaking the viewport's old location for a desktop edge.
+    pub fn room_for_scene(&self, area: Rect, surface: Surface) -> bool {
         // Foot meshes can cross the mathematical support plane by a fraction of a point.
         let above = Rect {
             bottom: area.bottom.min(surface.fixed),
             ..area
         };
-        if !self.screen.fits(above)
-            || self
-                .prop_view
-                .is_some_and(|(viewport, _)| !viewport.fits(area))
-        {
+        if !self.screen.fits(above) {
             return false;
         }
         if let Some(id) = surface.id.window {

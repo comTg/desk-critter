@@ -4,7 +4,7 @@ mod login;
 use super::actor::Actor;
 use super::common::{
     AppResult, LIFECYCLE_PERIOD, Options, POINTER_PERIOD, Simulation, USAGE, advance,
-    apply_command, centered_origin, edge_margin, load_settings, pixels, screen_at, screen_clip,
+    apply_command, centered_origin, load_settings, pixels, screen_at, screen_clip,
 };
 use super::tray::{Command, Tray};
 use super::update::{self, Status, Updater};
@@ -406,8 +406,7 @@ impl Overlay {
             surface,
             [width, height],
             wgpu::CompositeAlphaMode::PreMultiplied,
-            &vertices,
-            &indices,
+            (&actor.pet, &vertices, &indices),
             options.trace,
         )?;
         let refresh_hz = window
@@ -583,6 +582,9 @@ impl Overlay {
         self.actor
             .pet
             .hits(virtual_point(delta, size), yaw, &self.pose)
+            && !self
+                .renderer
+                .door_covers(delta, f64::from(self.actor.pet.height_points) * size)
     }
 
     fn pointer_down(&mut self, physical: Point) {
@@ -777,7 +779,7 @@ impl Overlay {
     fn draw(&mut self, elapsed: f64, freeze: bool) -> Result<(), &'static str> {
         let size = self.settings.size.scale();
         let local = self.actor.center - self.origin;
-        let margin = edge_margin(self.actor.pet.height_points, size);
+        let margin = self.actor.view_margin(size);
         let far = self.actor.viewport - margin;
         if local.x < margin.x || local.y < margin.y || local.x > far.x || local.y > far.y {
             self.reposition(self.actor.center);
@@ -795,6 +797,8 @@ impl Overlay {
         let scale = self.displays[self.display].scale;
         let sample_time = actor.still_pose_time.unwrap_or(elapsed);
         let prop_phase = actor.prop_phase();
+        let scene_art = actor.scene_art();
+        let body_visible = actor.body_visible();
         let pose = actor.animator.sample(&actor.pet.rig, sample_time);
         if self.renderer.draw(
             Viewport {
@@ -808,13 +812,15 @@ impl Overlay {
                     .map(|sim| screen_clip(sim.screen, self.origin, actor.viewport, scale)),
                 shadow: actor.simulation.as_ref().map_or(1.0, Simulation::shadow),
                 prop_phase,
+                scene_art,
+                body_visible,
             },
             actor.yaw,
             &actor.pet,
             pose,
         )? {
             self.pose = *pose;
-            self.presented = Some((actor.center, actor.yaw));
+            self.presented = body_visible.then_some((actor.center, actor.yaw));
             self.frames += 1;
             self.redraw = false;
             if freeze && !actor.animator.is_fading() {

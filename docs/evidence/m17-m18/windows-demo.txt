@@ -1,0 +1,10 @@
+backend=Dx12 adapter=NVIDIA GeForce RTX 5070 type=DiscreteGpu
+animation=idle elapsed=0.015
+animation=rain elapsed=0.500
+scene=rain-downpour elapsed=3.850
+animation=idle elapsed=5.800
+animation=door-enter elapsed=6.500
+animation=door-exit elapsed=9.584
+animation=idle elapsed=10.983
+finished frames=716 pointer_polls=359 hidden=false window_polls=0
+finished frames=716 pointer_polls=359 hidden=false window_polls=0

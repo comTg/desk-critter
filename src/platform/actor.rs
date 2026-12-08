@@ -1,12 +1,14 @@
 use super::common::{
-    Drag, Options, PREVIEW_YAW, Simulation, demo_action, edge_margin, make_track, neighbor,
-    render_center, screen_at, viewport_size,
+    Drag, Options, PREVIEW_YAW, Simulation, demo_action, demo_cycle, edge_margin, make_track,
+    neighbor, render_center, screen_at, viewport_size,
 };
 use crate::animation::Animator;
 use crate::behavior::{Input, State};
 use crate::model::Pet;
 use crate::motion::{Mode, Point, Track};
 use crate::prop::{PropKind, PropPhase};
+use crate::scene::{self, Cue};
+use crate::scene_art::SceneArt;
 use crate::settings::Activity;
 use crate::world::{GROUND, Rect, Window};
 use std::{
@@ -21,6 +23,31 @@ const POKE_TIME: Duration = Duration::from_millis(250);
 struct Press {
     at: Instant,
     cursor: Point,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Preview {
+    Rain,
+    Door,
+}
+
+fn preview_scene(pet: &Pet, mut time: f64) -> Option<(Preview, f64)> {
+    time -= 0.5;
+    if pet.body.rain {
+        if (0.0..scene::RAIN_END).contains(&time) {
+            return Some((Preview::Rain, time));
+        }
+        time -= scene::RAIN_END + 0.7;
+    }
+    (pet.body.door && (0.0..scene::DOOR_END).contains(&time)).then_some((Preview::Door, time))
+}
+
+fn preview_length(pet: &Pet) -> f64 {
+    1.2 + if pet.body.rain {
+        scene::RAIN_END + 0.7
+    } else {
+        0.0
+    } + if pet.body.door { scene::DOOR_END } else { 0.0 }
 }
 
 /// The pet as both platforms present it: behavior, pose and drag state, in the
@@ -42,6 +69,11 @@ pub struct Actor {
     last_demo_clip: Option<usize>,
     demo_prop_phase: Option<PropPhase>,
     skipped_demo_prop: Option<PropKind>,
+    demo_cycle: f64,
+    demo_scene: Option<Cue>,
+    preview: Option<Preview>,
+    skipped_preview: Option<Preview>,
+    downpour: bool,
     click_through: bool,
 }
 
@@ -63,6 +95,11 @@ impl Actor {
             track.center
         };
         let viewport = viewport_size(mode, &track, size, pet.height_points);
+        let demo_cycle = if mode == Mode::Demo {
+            demo_cycle(&pet)
+        } else {
+            0.0
+        };
         let action = match mode {
             Mode::Demo => demo_action(&pet, 0.0).0,
             Mode::Walk(_) => pet.action("walk", true),
@@ -88,6 +125,11 @@ impl Actor {
             last_demo_clip: None,
             demo_prop_phase: None,
             skipped_demo_prop: None,
+            demo_cycle,
+            demo_scene: None,
+            preview: None,
+            skipped_preview: None,
+            downpour: false,
             click_through: false,
         }
     }
@@ -139,7 +181,26 @@ impl Actor {
             self.pointer_moved(cursor);
         }
         let pressed = self.pointer_held();
-        let demo = (self.mode == Mode::Demo).then(|| demo_action(&self.pet, elapsed));
+        let (demo, preview) = if matches!(self.mode, Mode::Demo | Mode::Scenes) {
+            let length = if self.pet.body.rain || self.pet.body.door || self.mode == Mode::Scenes {
+                preview_length(&self.pet)
+            } else {
+                0.0
+            };
+            let local = elapsed.rem_euclid(self.demo_cycle + length);
+            if local < self.demo_cycle {
+                (Some(demo_action(&self.pet, local)), None)
+            } else {
+                (None, preview_scene(&self.pet, local - self.demo_cycle))
+            }
+        } else {
+            (None, None)
+        };
+        self.preview = preview.map(|(kind, _)| kind);
+        self.skipped_preview = self
+            .preview
+            .filter(|kind| pressed || self.skipped_preview == Some(*kind));
+        self.demo_scene = None;
         let kind = demo.and_then(|(_, phase)| phase.map(|phase| phase.kind));
         self.skipped_demo_prop =
             kind.filter(|kind| pressed || self.skipped_demo_prop == Some(*kind));
@@ -175,13 +236,60 @@ impl Actor {
                     self.center = self.track.position(elapsed * f64::from(speed));
                     self.pet.action("walk", true)
                 }
-                Mode::Demo => {
-                    let (mut action, prop_phase) = demo.expect("demo mode has a slot");
-                    if self.skipped_demo_prop.is_some() {
-                        action = self.pet.action("idle", true);
+                Mode::Demo | Mode::Scenes => {
+                    let action = if let Some((kind, time)) = preview
+                        && self.skipped_preview.is_none()
+                    {
+                        let height = f64::from(self.pet.height_points) * size;
+                        let cue = match kind {
+                            Preview::Rain => {
+                                let cue = scene::rain_cue(time, 1.0);
+                                self.yaw = scene::rain_yaw(time, 1.0, self.pet.walk_yaw);
+                                self.center = self.track.center
+                                    + Point::new(
+                                        (cue.offset - scene::RAIN_TRAVEL * 0.5) * height,
+                                        0.0,
+                                    );
+                                self.demo_prop_phase = Some(PropPhase {
+                                    kind: PropKind::Umbrella,
+                                    elapsed: time,
+                                });
+                                cue
+                            }
+                            Preview::Door => {
+                                let cue = scene::door_cue(time);
+                                let side = if time < scene::DOOR_TRANSFER {
+                                    -1.0
+                                } else {
+                                    1.0
+                                };
+                                self.center = self.track.center
+                                    + Point::new(
+                                        (side * 1.25 + cue.offset) * height,
+                                        side * -0.25 * height,
+                                    );
+                                self.yaw = 0.52;
+                                cue
+                            }
+                        };
+                        self.demo_scene = Some(cue);
+                        self.pet.action(cue.action, false)
+                    } else if let Some((action, phase)) = demo
+                        && self.skipped_demo_prop.is_none()
+                    {
+                        self.center = self.track.center;
+                        self.yaw = PREVIEW_YAW;
+                        self.demo_prop_phase = phase;
+                        action
                     } else {
-                        self.demo_prop_phase = prop_phase;
+                        self.pet.action("idle", true)
+                    };
+                    let downpour = matches!(self.demo_scene.and_then(|cue| cue.art), Some(SceneArt::Rain { elapsed, .. })
+                        if (scene::RAIN_DRENCH as f32..scene::RAIN_CLEAR as f32).contains(&elapsed));
+                    if downpour && !self.downpour {
+                        println!("scene=rain-downpour elapsed={elapsed:.3}");
                     }
+                    self.downpour = downpour;
                     if self.last_demo_clip != Some(action.clip) {
                         println!(
                             "animation={} elapsed={elapsed:.3}",
@@ -214,6 +322,7 @@ impl Actor {
                 .simulation
                 .as_ref()
                 .and_then(Simulation::animation_phase)
+                .or_else(|| self.demo_scene.map(|cue| (cue.animation_time, 0.0)))
                 .or_else(|| self.demo_prop_phase.map(|phase| (phase.elapsed, 1.0)));
             if let Some((phase, rate)) = phase {
                 self.animator.set_phase(phase, rate, elapsed);
@@ -249,13 +358,43 @@ impl Actor {
             .or(self.demo_prop_phase)
     }
 
+    fn scene_cue(&self) -> Option<Cue> {
+        self.simulation
+            .as_ref()
+            .and_then(|sim| sim.critter.scene_cue())
+            .or(self.demo_scene)
+    }
+
+    pub fn scene_art(&self) -> Option<SceneArt> {
+        self.scene_cue().and_then(|cue| cue.art)
+    }
+
+    pub fn body_visible(&self) -> bool {
+        self.scene_cue().is_none_or(|cue| cue.visible)
+    }
+
+    /// Keep the scene inside the same viewport by recentering sooner, only while it plays.
+    pub fn view_margin(&self, size: f64) -> Point {
+        let height = f64::from(self.pet.height_points) * size;
+        let normal = edge_margin(self.pet.height_points, size);
+        match self.scene_art() {
+            Some(SceneArt::Rain { .. }) => Point::new(1.04 * height, 1.09 * height),
+            Some(SceneArt::Door { .. }) => Point::new(0.99 * height, 0.68 * height),
+            None => normal,
+        }
+    }
+
     pub fn cancel_prop(&mut self) {
         if let Some(sim) = &mut self.simulation {
             sim.critter.cancel_prop();
         }
-        if let Some(phase) = self.demo_prop_phase.take() {
+        if let Some(phase) = self.demo_prop_phase.take()
+            && self.preview.is_none()
+        {
             self.skipped_demo_prop = Some(phase.kind);
         }
+        self.demo_scene = None;
+        self.skipped_preview = self.preview;
     }
 
     pub fn set_prop_view(&mut self, origin: Point) {
@@ -270,7 +409,7 @@ impl Actor {
 
     /// The caller has already hit-tested the press. Leave the pet in place until it is dragged.
     pub fn pointer_down(&mut self, now: Instant, cursor: Point) -> bool {
-        if self.pointer_held() || self.click_through {
+        if self.pointer_held() || self.click_through || !self.body_visible() {
             return false;
         }
         self.press = Some(Press { at: now, cursor });
@@ -406,7 +545,10 @@ impl Actor {
         let sim = self.simulation.as_ref()?;
         if self.pointer_held()
             || sim.critter.support() != Some(GROUND)
-            || matches!(sim.critter.state, State::Poke(_) | State::Look(_))
+            || matches!(
+                sim.critter.state,
+                State::Poke(_) | State::Look(_) | State::Rain { .. }
+            )
             || activity == Activity::Stay
         {
             return None;

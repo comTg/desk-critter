@@ -857,3 +857,15 @@ macOS 端只做了类型检查，实机回放、性能对照和双平台人工�
 在 Blender 5.1.2 后台用[节奏脚本](../tools/retime-naiwa-shows.py)处理原 GLB。逐字节对照确认二进制缓冲区只变更了十段动作的时间轨，姿态关键帧、网格与其余动作不变。Khronos glTF Validator 2.0.0-dev.3.10：0 错误、0 警告，仍为 7 条未使用访问器的 info。`cargo fmt --check`、Windows 与 Apple Silicon 目标的 Clippy、Windows 116 项单测及 Release 构建通过。
 
 Windows 本地控制台用 DX12 运行 `--mode demo --trace --config <隔离空 TOML> --duration 69`。十段从第 24.001 秒的搭窗便车播到第 61.634 秒的叠杯，第 66.734 秒回到待机；期间伸懒腰完整占用约 3.5 秒，且七段道具均播完才切段。69 秒共提交 4,139 帧，全程未隐藏。演示只验证播出和片段时长；Apple Silicon 只做交叉检查，观感与交互仍需双平台人工确认。
+
+## M17 雨云与 M18 任意门
+
+2026-12-08，AMD Ryzen 5 5600、RTX 5070、Windows 11 Pro 26H2（10.0.26300），本地控制台、DX12、3840×2160／60 Hz，默认小号。Rust 1.96.0、`x86_64-pc-windows-msvc`，`cargo build --release`，不加 `RUSTFLAGS`。`wc -c` 量得 EXE **6,091,776 字节**（比 M16 调速版多 161,280 字节）；Python `zipfile` 用 `ZIP_DEFLATED`、级别 9 压单 EXE，本地测试 ZIP 为 **2,651,423 字节**，未发行。
+
+在 Blender 5.1.2 后台用[脚本](../tools/add-naiwa-scenes.py)从 M16 GLB 追加雨伞小跑、进门和出门。GLB 为 **1,459,712 字节**（+115,892），仍为 11,830 三角面、25 关节；原 22 段和原缓冲区前缀不变，复建结果逐字节相同。glTF Validator 2.0.0-dev.3.10 为 0 错误、0 警告，Blender 能回读全部 25 段。云、雨和门是同一个渲染 pass 内的简单几何，不计入 GLB，不新增窗口或轮询。
+
+Windows 用 `--mode scenes --click-through --trace --config <隔离空 TOML> --duration 12` 播放，在纯色背板前用 GDI 取合成关键帧。第 0.500 秒开始雨云，第 3.850 秒骤雨，第 6.500 秒进门，第 9.584 秒出门；共提交 716 帧，全程未隐藏。[新版实机截帧](evidence/m17-m18/windows-scenes.png) · [回放轨迹](evidence/m17-m18/windows-demo.txt)
+
+另以 `--mode scenes --trace --config <隔离空 TOML> --duration 40` 短测连续演出。WMI 预热后等 3 秒，取 16 个 `Win32_PerfRawData_PerfProc_Process.WorkingSetPrivate` 和进程 `TotalProcessorTime` 快照；用首末 `Stopwatch` 墙钟差（18.621 秒）计算，平均单核 CPU **4.531%**，专用工作集峰值 **53.764 MB**。这是含过场间隔的诊断短测，不是冻结／走动，也不代表单独场景峰值或相对 M16 的性能增减。[原始样本](evidence/m17-m18/windows-scenes-perf.csv)
+
+Windows 格式检查、Clippy、125 项单测和 Release 构建通过。新增用例覆盖骤雨切换与遮雨、特效占用范围、门扇遮挡命中、空白换位、窗台失效后的回退和手势中断。仍需双端基线性能对照、macOS 实机回放和两端人工验收；Windows 的诊断门口是预设位置，不等于真实窗台的跟随、失效回退和交互验收。

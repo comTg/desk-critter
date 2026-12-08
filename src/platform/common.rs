@@ -15,7 +15,7 @@ use std::{
 };
 
 pub type AppResult<T> = Result<T, Box<dyn Error>>;
-pub const USAGE: &str = "Usage: desk-critter [--version] [--mode pet|desktop|60|200|800|idle|still|demo] [--seed INTEGER] [--trace] [--probe-windows] [--click-through] [--model PATH.glb] [--config PATH.toml] [--hide-after SECONDS] [--duration SECONDS]";
+pub const USAGE: &str = "Usage: desk-critter [--version] [--mode pet|desktop|60|200|800|idle|still|demo|scenes] [--seed INTEGER] [--trace] [--probe-windows] [--click-through] [--model PATH.glb] [--config PATH.toml] [--hide-after SECONDS] [--duration SECONDS]";
 pub const POINTER_PERIOD: Duration = Duration::from_nanos(1_000_000_000 / 30);
 pub const LIFECYCLE_PERIOD: Duration = Duration::from_millis(250);
 pub const PREVIEW_YAW: f32 = 0.25;
@@ -180,6 +180,7 @@ impl Options {
                         "idle" => Mode::Idle,
                         "still" => Mode::Still,
                         "demo" => Mode::Demo,
+                        "scenes" => Mode::Scenes,
                         _ => return Err(USAGE.into()),
                     }
                 }
@@ -276,6 +277,9 @@ impl Simulation {
                 .peek_seconds
                 .map(|duration| (duration - remaining, 1.0));
         }
+        if let Some(cue) = pet.scene_cue() {
+            return Some((cue.animation_time, 0.0));
+        }
         if let Some(phase) = pet.prop_phase() {
             return Some((phase.elapsed, 1.0));
         }
@@ -340,7 +344,8 @@ impl Simulation {
     }
 
     pub fn update_world(&mut self, bounds: Rect, windows: &[Window], scale: f64) {
-        if self.screen != bounds {
+        if self.screen != bounds || (self.world.size != scale && self.critter.scene_cue().is_some())
+        {
             self.critter.cancel_prop();
         }
         self.screen = bounds;
@@ -430,29 +435,28 @@ impl Drag {
     }
 }
 
-pub fn demo_action(pet: &Pet, elapsed: f64) -> (Action, Option<PropPhase>) {
-    if pet.body.props.iter().all(Option::is_none) {
-        return (
-            pet.demo_action((elapsed / DEMO_CLIP_SECONDS) as usize),
-            None,
-        );
-    }
-    let clips = pet.demo_len();
-    let slot = |index| {
-        let action = pet.demo_action(index);
-        let kind = pet.prop_for_clip(action.clip);
-        // One-shots play to their last key, however long; loops get the usual slot.
-        let duration = if action.repeat {
-            DEMO_CLIP_SECONDS
-        } else {
-            DEMO_CLIP_SECONDS.max(f64::from(pet.rig.clips[action.clip].duration))
-        };
-        (action, kind, duration)
+fn demo_slot(pet: &Pet, index: usize) -> (Action, Option<crate::prop::PropKind>, f64) {
+    let action = pet.demo_action(index);
+    let kind = pet.prop_for_clip(action.clip);
+    // One-shots play to their last key, however long; loops get the usual slot.
+    let duration = if action.repeat || pet.body.props.iter().all(Option::is_none) {
+        DEMO_CLIP_SECONDS
+    } else {
+        DEMO_CLIP_SECONDS.max(f64::from(pet.rig.clips[action.clip].duration))
     };
-    let cycle: f64 = (0..clips).map(|index| slot(index).2).sum();
-    let mut time = elapsed.rem_euclid(cycle);
-    for index in 0..clips {
-        let (action, kind, duration) = slot(index);
+    (action, kind, duration)
+}
+
+pub fn demo_cycle(pet: &Pet) -> f64 {
+    (0..pet.demo_len())
+        .map(|index| demo_slot(pet, index).2)
+        .sum()
+}
+
+pub fn demo_action(pet: &Pet, elapsed: f64) -> (Action, Option<PropPhase>) {
+    let mut time = elapsed.rem_euclid(demo_cycle(pet));
+    for index in 0..pet.demo_len() {
+        let (action, kind, duration) = demo_slot(pet, index);
         if time < duration {
             return (
                 action,
@@ -750,6 +754,7 @@ mod tests {
             ("idle", Mode::Idle),
             ("still", Mode::Still),
             ("demo", Mode::Demo),
+            ("scenes", Mode::Scenes),
         ] {
             assert_eq!(parse(&["--mode", name]).unwrap().unwrap().mode, mode);
         }

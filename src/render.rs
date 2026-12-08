@@ -1,9 +1,10 @@
 use crate::animation::MAX_JOINTS;
 use crate::model::{Pet, Vertex};
 use crate::motion::Point;
-use crate::prop::PropPhase;
+use crate::prop::{PropKind, PropPhase};
+use crate::scene_art::{self, ArtVertex, RainRoof, SceneArt};
 use bytemuck::{Pod, Zeroable};
-use glam::Mat4;
+use glam::{Mat4, Vec2, Vec3};
 use std::error::Error;
 use wgpu::{util::DeviceExt, *};
 
@@ -34,6 +35,8 @@ pub struct Viewport {
     /// The foot shadow's opacity, 0 to 1.
     pub shadow: f32,
     pub prop_phase: Option<PropPhase>,
+    pub scene_art: Option<SceneArt>,
+    pub body_visible: bool,
 }
 
 pub struct Renderer<'window> {
@@ -43,6 +46,12 @@ pub struct Renderer<'window> {
     config: SurfaceConfiguration,
     pet_pipeline: RenderPipeline,
     shadow_pipeline: RenderPipeline,
+    art_pipeline: RenderPipeline,
+    art_bindings: BindGroup,
+    art_buffer: Buffer,
+    art_vertices: Vec<ArtVertex>,
+    door_occluders: std::ops::Range<usize>,
+    canopy: Option<Canopy>,
     scene_uniform: Buffer,
     joint_uniform: Buffer,
     pet_bindings: BindGroup,
@@ -59,10 +68,14 @@ impl<'window> Renderer<'window> {
         surface: Surface<'window>,
         size: [u32; 2],
         alpha_mode: CompositeAlphaMode,
-        vertices: &[Vertex],
-        indices: &[u32],
+        (pet, vertices, indices): (&Pet, &[Vertex], &[u32]),
         trace: bool,
     ) -> Result<Self, Box<dyn Error>> {
+        let canopy = pet
+            .body
+            .rain
+            .then(|| Canopy::from_mesh(pet, vertices, indices))
+            .flatten();
         let adapter = pollster::block_on(instance.request_adapter(&RequestAdapterOptions {
             compatible_surface: Some(&surface),
             ..Default::default()
@@ -120,8 +133,24 @@ impl<'window> Renderer<'window> {
                 0 => Float32x3, 1 => Float32x3, 2 => Float32x3, 3 => Uint16x4, 4 => Float32x4
             ],
         })];
-        let pet_pipeline = make_pipeline(&device, &shader, &pet_layout, true);
-        let shadow_pipeline = make_pipeline(&device, &shader, &[], false);
+        let pet_pipeline = make_pipeline(&device, &shader, &pet_layout, DrawKind::Pet);
+        let shadow_pipeline = make_pipeline(&device, &shader, &[], DrawKind::Shadow);
+        let art_shader = device.create_shader_module(ShaderModuleDescriptor {
+            label: Some("flat scene effects"),
+            source: ShaderSource::Wgsl(include_str!("scene_art.wgsl").into()),
+        });
+        let art_layout = [Some(VertexBufferLayout {
+            array_stride: size_of::<ArtVertex>() as u64,
+            step_mode: VertexStepMode::Vertex,
+            attributes: &vertex_attr_array![0 => Float32x2, 1 => Unorm8x4],
+        })];
+        let art_pipeline = make_pipeline(&device, &art_shader, &art_layout, DrawKind::Art);
+        let art_buffer = device.create_buffer(&BufferDescriptor {
+            label: Some("scene effects vertices"),
+            size: (scene_art::MAX_VERTICES * size_of::<ArtVertex>()) as u64,
+            usage: BufferUsages::VERTEX | BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
         let uniform = |label, size| {
             device.create_buffer(&BufferDescriptor {
                 label: Some(label),
@@ -166,6 +195,14 @@ impl<'window> Renderer<'window> {
             layout: &shadow_pipeline.get_bind_group_layout(0),
             entries: &[scene_binding],
         });
+        let art_bindings = device.create_bind_group(&BindGroupDescriptor {
+            label: Some("scene effects view"),
+            layout: &art_pipeline.get_bind_group_layout(0),
+            entries: &[BindGroupEntry {
+                binding: 0,
+                resource: scene_uniform.as_entire_binding(),
+            }],
+        });
         let vertices = device.create_buffer_init(&util::BufferInitDescriptor {
             label: Some("pet vertices"),
             contents: bytemuck::cast_slice(vertices),
@@ -185,6 +222,12 @@ impl<'window> Renderer<'window> {
             config,
             pet_pipeline,
             shadow_pipeline,
+            art_pipeline,
+            art_bindings,
+            art_buffer,
+            art_vertices: Vec::with_capacity(scene_art::MAX_VERTICES),
+            door_occluders: 0..0,
+            canopy,
             scene_uniform,
             joint_uniform,
             pet_bindings,
@@ -192,6 +235,17 @@ impl<'window> Renderer<'window> {
             vertices,
             indices,
         })
+    }
+
+    pub fn door_covers(&self, point_from_center: Point, height: f64) -> bool {
+        !self.door_occluders.is_empty()
+            && scene_art::covers(
+                &self.art_vertices[self.door_occluders.clone()],
+                Vec2::new(
+                    (point_from_center.x / height) as f32,
+                    (0.5 - point_from_center.y / height) as f32,
+                ),
+            )
     }
 
     pub fn draw(
@@ -209,6 +263,8 @@ impl<'window> Renderer<'window> {
             clip,
             shadow,
             prop_phase,
+            scene_art,
+            body_visible,
         } = viewport;
         if size != [self.config.width, self.config.height] {
             self.config.width = size[0];
@@ -247,14 +303,39 @@ impl<'window> Renderer<'window> {
             shadow_opacity: shadow.clamp(0.0, 1.0),
             _padding: [0.0; 2],
         };
-        let mut palette = [[0.0; 16]; MAX_JOINTS];
-        for (dst, matrix) in palette.iter_mut().zip(matrices) {
-            *dst = matrix.to_cols_array();
-        }
         self.queue
             .write_buffer(&self.scene_uniform, 0, bytemuck::bytes_of(&scene));
-        self.queue
-            .write_buffer(&self.joint_uniform, 0, bytemuck::cast_slice(&palette));
+        if body_visible {
+            let palette = matrices.map(|matrix| matrix.to_cols_array());
+            self.queue
+                .write_buffer(&self.joint_uniform, 0, bytemuck::cast_slice(&palette));
+        }
+        let [behind, in_front] = scene_art.map_or([0..0, 0..0], |art| {
+            let roof = match art {
+                SceneArt::Rain { elapsed, facing }
+                    if (crate::scene::RAIN_RUN as f32..crate::scene::RAIN_CLEAR as f32)
+                        .contains(&elapsed) =>
+                {
+                    self.canopy
+                        .map(|canopy| canopy.project(pet, matrices, yaw, facing))
+                }
+                _ => None,
+            };
+            let ranges = scene_art::build(art, roof, &mut self.art_vertices);
+            if !self.art_vertices.is_empty() {
+                self.queue.write_buffer(
+                    &self.art_buffer,
+                    0,
+                    bytemuck::cast_slice(&self.art_vertices),
+                );
+            }
+            ranges
+        });
+        self.door_occluders = if matches!(scene_art, Some(SceneArt::Door { .. })) {
+            in_front.start as usize..in_front.end as usize
+        } else {
+            0..0
+        };
         let view = frame.texture.create_view(&TextureViewDescriptor::default());
         let mut encoder = self
             .device
@@ -283,20 +364,32 @@ impl<'window> Renderer<'window> {
             if let Some([x, y, width, height]) = clip {
                 pass.set_scissor_rect(x, y, width, height);
             }
-            if shadow > 0.0 {
+            if body_visible && shadow > 0.0 {
                 pass.set_pipeline(&self.shadow_pipeline);
                 pass.set_bind_group(0, &self.shadow_bindings, &[]);
                 pass.draw(0..4, 0..1);
             }
-            pass.set_pipeline(&self.pet_pipeline);
-            pass.set_bind_group(0, &self.pet_bindings, &[]);
-            pass.set_vertex_buffer(0, self.vertices.slice(..));
-            pass.set_index_buffer(self.indices.slice(..), IndexFormat::Uint32);
-            let (body, prop) = pet.draw_ranges(prop_phase);
-            pass.draw_indexed(body, 0, 0..1);
-            if let Some(prop) = prop {
-                pass.draw_indexed(prop, 0, 0..1);
+            let draw_art = |pass: &mut RenderPass<'_>, range: std::ops::Range<u32>| {
+                if !range.is_empty() {
+                    pass.set_pipeline(&self.art_pipeline);
+                    pass.set_bind_group(0, &self.art_bindings, &[]);
+                    pass.set_vertex_buffer(0, self.art_buffer.slice(..));
+                    pass.draw(range, 0..1);
+                }
+            };
+            draw_art(&mut pass, behind);
+            if body_visible {
+                pass.set_pipeline(&self.pet_pipeline);
+                pass.set_bind_group(0, &self.pet_bindings, &[]);
+                pass.set_vertex_buffer(0, self.vertices.slice(..));
+                pass.set_index_buffer(self.indices.slice(..), IndexFormat::Uint32);
+                let (body, prop) = pet.draw_ranges(prop_phase);
+                pass.draw_indexed(body, 0, 0..1);
+                if let Some(prop) = prop {
+                    pass.draw_indexed(prop, 0, 0..1);
+                }
             }
+            draw_art(&mut pass, in_front);
         }
         self.queue.submit([encoder.finish()]);
         self.queue.present(frame);
@@ -304,26 +397,124 @@ impl<'window> Renderer<'window> {
     }
 }
 
+/// A compact support-point set for the canopy, selected once from the prop mesh.
+/// The shipped umbrella has a rigid canopy joint (separate from the handle).
+#[derive(Clone, Copy)]
+struct Canopy {
+    joint: usize,
+    points: [Vec3; 50],
+}
+
+impl Canopy {
+    fn from_mesh(pet: &Pet, vertices: &[Vertex], indices: &[u32]) -> Option<Self> {
+        let (body, prop) = pet.draw_ranges(Some(PropPhase {
+            kind: PropKind::Umbrella,
+            elapsed: 1.30,
+        }));
+        let range = prop.unwrap_or_else(|| pet.draw_ranges(None).0.end..body.end);
+        let mesh = |range: std::ops::Range<u32>| {
+            indices[range.start as usize..range.end as usize]
+                .iter()
+                .map(|&i| &vertices[i as usize])
+        };
+        let mut counts = [0u32; MAX_JOINTS];
+        for vertex in mesh(range.clone()).filter(|v| v.weights[0] == 1.0) {
+            counts[usize::from(vertex.joints[0])] += 1;
+        }
+        let (joint, &count) = counts.iter().enumerate().max_by_key(|&(_, count)| count)?;
+        if count == 0 {
+            return None;
+        }
+        // Sample the supporting point in each of several evenly spaced
+        // directions; unlike an AABB these preserve the actual domed outline.
+        let directions: [Vec3; 50] = std::array::from_fn(|i| match i {
+            48 => Vec3::Y,
+            49 => Vec3::NEG_Y,
+            _ => {
+                let azimuth = (i % 16) as f32 * std::f32::consts::TAU / 16.0;
+                let (x, z) = azimuth.sin_cos();
+                Vec3::new(x, (i / 16) as f32 - 1.0, z)
+            }
+        });
+        let mut scores = [f32::NEG_INFINITY; 50];
+        let mut points = [Vec3::ZERO; 50];
+        for v in mesh(range).filter(|v| usize::from(v.joints[0]) == joint && v.weights[0] == 1.0) {
+            let point = Vec3::from_array(v.position);
+            for ((score, saved), direction) in scores.iter_mut().zip(&mut points).zip(directions) {
+                let candidate = point.dot(direction);
+                if candidate > *score {
+                    *score = candidate;
+                    *saved = point;
+                }
+            }
+        }
+        Some(Self { joint, points })
+    }
+
+    fn project(&self, pet: &Pet, matrices: &[Mat4; MAX_JOINTS], yaw: f32, facing: f32) -> RainRoof {
+        let y_slant = scene_art::rain_slant(facing);
+        let (sin, cos) = yaw.sin_cos();
+        let scale = pet.points_per_unit / pet.height_points;
+        let project = |point| {
+            let p = matrices[self.joint].transform_point3(point) - pet.origin;
+            Vec2::new(cos * p.x + sin * p.z, p.y) * scale
+        };
+        let mut projected = self.points.iter().copied().map(project);
+        let first = projected.next().unwrap_or_default();
+        let mut roof = RainRoof {
+            left: first,
+            top: first,
+            right: first,
+        };
+        let rain_column = |p: Vec2| p.x - p.y * y_slant;
+        for point in projected {
+            if rain_column(point) < rain_column(roof.left) {
+                roof.left = point;
+            }
+            if rain_column(point) > rain_column(roof.right) {
+                roof.right = point;
+            }
+            if point.y > roof.top.y {
+                roof.top = point;
+            }
+        }
+        roof
+    }
+}
+
+#[derive(Clone, Copy)]
+enum DrawKind {
+    Pet,
+    Shadow,
+    Art,
+}
+
 fn make_pipeline(
     device: &Device,
     shader: &ShaderModule,
     buffers: &[Option<VertexBufferLayout<'_>>],
-    pet: bool,
+    kind: DrawKind,
 ) -> RenderPipeline {
-    let (label, vertex, fragment, topology) = if pet {
-        (
+    let pet = matches!(kind, DrawKind::Pet);
+    let (label, vertex, fragment, topology) = match kind {
+        DrawKind::Pet => (
             "pet",
             "pet_vertex",
             "pet_fragment",
             PrimitiveTopology::TriangleList,
-        )
-    } else {
-        (
+        ),
+        DrawKind::Shadow => (
             "shadow",
             "shadow_vertex",
             "shadow_fragment",
             PrimitiveTopology::TriangleStrip,
-        )
+        ),
+        DrawKind::Art => (
+            "scene effects",
+            "art_vertex",
+            "art_fragment",
+            PrimitiveTopology::TriangleList,
+        ),
     };
     device.create_render_pipeline(&RenderPipelineDescriptor {
         label: Some(label),

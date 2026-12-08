@@ -49,6 +49,7 @@ pub enum Mode {
     Idle,
     Still,
     Demo,
+    Scenes,
 }
 
 impl Mode {
@@ -56,7 +57,7 @@ impl Mode {
     /// has stopped changing, as after a finished sit.
     pub fn frame_rate(self, refresh_hz: u32, moving: bool, held: bool) -> u32 {
         let limit = match (self, moving) {
-            (Self::Walk(_) | Self::Demo, _) | (_, true) => 60,
+            (Self::Walk(_) | Self::Demo | Self::Scenes, _) | (_, true) => 60,
             _ if held => HELD_RATE,
             _ => 30,
         };

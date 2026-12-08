@@ -1,5 +1,6 @@
 use crate::motion::Point;
 use crate::prop::{PropKind, PropMotion, PropPhase};
+use crate::scene::{self, Cue, Portal};
 use crate::settings::Activity;
 use crate::world::{Edge, GROUND, Surface, SurfaceId, World};
 use std::f32::consts::FRAC_PI_2;
@@ -80,6 +81,8 @@ pub struct Body {
     /// The stretch after a natural rise; its sweep is the room it needs overhead.
     pub stretch: Option<PropMotion>,
     pub hesitate_seconds: Option<f64>,
+    pub rain: bool,
+    pub door: bool,
 }
 
 impl Default for Body {
@@ -101,6 +104,8 @@ impl Default for Body {
             ride: None,
             stretch: None,
             hesitate_seconds: None,
+            rain: false,
+            door: false,
         }
     }
 }
@@ -137,6 +142,12 @@ pub enum State {
         phase: PropPhase,
         rest: PropRest,
     },
+    Rain {
+        elapsed: f64,
+        remaining: f64,
+        height: f64,
+    },
+    Door(Portal),
     /// Arms out on a window being carried sideways; `phase` is the clip time.
     Ride {
         phase: f64,
@@ -209,6 +220,8 @@ impl State {
             Self::Poke(_) => ("poke", false),
             Self::Peek { .. } => ("peek", false),
             Self::Prop { phase, .. } => (phase.kind.name(), false),
+            Self::Rain { .. } => ("rain", false),
+            Self::Door(portal) => (scene::door_cue(portal.elapsed).action, false),
             Self::Ride { .. } => ("ride", false),
             Self::Stretch(_) => ("stretch", false),
             Self::Hesitate { .. } => ("hesitate", false),
@@ -222,6 +235,11 @@ impl State {
 
     pub fn name(self) -> &'static str {
         match self {
+            Self::Rain { elapsed, .. }
+                if (scene::RAIN_DRENCH..scene::RAIN_CLEAR).contains(&elapsed) =>
+            {
+                "rain-downpour"
+            }
             Self::Jump { .. } => "jump",
             Self::Held => "held",
             Self::Proud(_) => "proud",
@@ -239,6 +257,8 @@ impl State {
             Self::Walk { .. }
                 | Self::Peek { .. }
                 | Self::Prop { .. }
+                | Self::Rain { .. }
+                | Self::Door(_)
                 | Self::Ride { .. }
                 | Self::Stretch(_)
                 | Self::Hesitate { .. }
@@ -275,6 +295,8 @@ impl State {
                     | Self::Poke(_)
                     | Self::Peek { .. }
                     | Self::Prop { .. }
+                    | Self::Rain { .. }
+                    | Self::Door(_)
                     | Self::Ride { .. }
                     | Self::Stretch(_)
                     | Self::Hesitate { .. }
@@ -367,6 +389,8 @@ impl Critter {
     pub fn yaw(self, walk_yaw: f32) -> f32 {
         let angle = match self.state {
             State::Walk { .. } | State::Peek { .. } => walk_yaw,
+            State::Rain { elapsed, .. } => return scene::rain_yaw(elapsed, self.facing, walk_yaw),
+            State::Door(_) => 0.52,
             State::Prop { phase, .. } if phase.kind == PropKind::Fishing => walk_yaw,
             State::Lie(_) | State::Rise(_) => 1.0,
             State::Climb(_) | State::Traverse { .. } | State::Descend { .. } => FRAC_PI_2,
@@ -395,7 +419,8 @@ impl Critter {
         self.natural_rest = false;
         match self.state {
             State::Prop { rest, .. } | State::Ride { rest, .. } => self.state = rest.resume(),
-            State::Stretch(_) | State::Hesitate { .. } => self.idle(),
+            State::Rain { remaining, .. } => self.state = State::Idle(remaining),
+            State::Stretch(_) | State::Hesitate { .. } | State::Door(_) => self.idle(),
             _ => {}
         }
     }
@@ -408,11 +433,22 @@ impl Critter {
                 && self.body.ride.is_some_and(|ride| phase == ride.hold))
     }
 
+    pub fn scene_cue(&self) -> Option<Cue> {
+        match self.state {
+            State::Rain { elapsed, .. } => Some(scene::rain_cue(elapsed, self.facing)),
+            State::Door(portal) => Some(scene::door_cue(portal.elapsed)),
+            _ => None,
+        }
+    }
+
     pub fn prop_phase(self) -> Option<PropPhase> {
-        if let State::Prop { phase, .. } = self.state {
-            Some(phase)
-        } else {
-            None
+        match self.state {
+            State::Prop { phase, .. } => Some(phase),
+            State::Rain { elapsed, .. } => Some(PropPhase {
+                kind: PropKind::Umbrella,
+                elapsed,
+            }),
+            _ => None,
         }
     }
 
@@ -422,9 +458,10 @@ impl Critter {
     }
 
     fn prop_due(&mut self, seconds: f64) -> bool {
-        if !PropKind::ALL
-            .into_iter()
-            .any(|kind| self.prop_motion(kind).is_some())
+        if !self.body.door
+            && !PropKind::ALL
+                .into_iter()
+                .any(|kind| self.prop_motion(kind).is_some())
         {
             return false;
         }
@@ -517,6 +554,107 @@ impl Critter {
             0 => None,
             1 => Some(candidates[0]),
             _ => Some(candidates[(unit_random(&mut self.prop_random) * len as f64) as usize]),
+        }
+    }
+
+    fn try_scene(&mut self, world: &World, surface: Surface) -> bool {
+        let State::Idle(remaining) = self.state else {
+            return false;
+        };
+        if remaining <= 0.0 || self.rest_age < SETTLED || !surface.horizontal() {
+            return false;
+        }
+        // Use a sample of the existing opportunity without perturbing its PRNG or the
+        // ordinary route. Most opportunities still use the existing short props.
+        let roll = unit_random(&mut (self.prop_random ^ 0xf1eb51876edcd00d));
+        if roll < 0.28 && surface.id == GROUND && self.body.rain {
+            let height = world.body_height();
+            if let Some(facing) = [self.facing, -self.facing].into_iter().find(|&facing| {
+                let end = self.feet.x + f64::from(facing) * scene::RAIN_TRAVEL * height;
+                scene::rain_room(world, surface, self.feet, end)
+            }) {
+                self.facing = facing;
+                self.state = State::Rain {
+                    elapsed: 0.0,
+                    remaining,
+                    height,
+                };
+                return true;
+            }
+        } else if roll < 0.14
+            && self.body.door
+            && self.support_still >= SETTLED
+            && let Some(portal) = scene::plan_portal(world, surface, self.feet)
+        {
+            self.facing = 1.0;
+            self.state = State::Door(portal);
+            return true;
+        }
+        false
+    }
+
+    fn step_door(&mut self, world: &World, mut portal: Portal, dt: f64) {
+        let previous_elapsed = portal.elapsed;
+        portal.elapsed = (portal.elapsed + dt).min(scene::DOOR_END);
+        let visible_exit =
+            previous_elapsed >= scene::DOOR_EXIT && scene::door_cue(previous_elapsed).visible;
+        let destination = if portal.elapsed < scene::DOOR_TRANSFER && !portal.returning {
+            portal.entry
+        } else if portal.returning {
+            portal.elapsed = portal.elapsed.max(scene::DOOR_DARK);
+            portal.entry
+        } else {
+            portal.exit
+        };
+        // The blank frames also cover a hidden return from an invalid exit. Don't move back
+        // to the entry until the old presentation has had a chance to clear.
+        if portal.returning && portal.elapsed < scene::DOOR_TRANSFER {
+            self.state = State::Door(portal);
+            return;
+        }
+        let following_same_site =
+            (previous_elapsed < scene::DOOR_TRANSFER) == (portal.elapsed < scene::DOOR_TRANSFER);
+        let follows = |surface: Surface| {
+            self.attachment.is_none_or(|attachment| {
+                let shift = surface.origin - attachment.origin;
+                attachment.id != surface.id || shift.x.hypot(shift.y) <= MAX_WINDOW_SHIFT
+            })
+        };
+        let location = destination
+            .resolve(world)
+            .filter(|(surface, _)| !following_same_site || follows(*surface));
+        if !portal.returning
+            && !following_same_site
+            && portal
+                .entry
+                .resolve(world)
+                .is_none_or(|(surface, _)| !follows(surface))
+        {
+            self.cancel_prop();
+            follow_support(world, self);
+        } else if let Some((surface, anchor)) = location {
+            self.feet = anchor
+                + Point::new(
+                    scene::door_cue(portal.elapsed).offset * world.body_height(),
+                    0.0,
+                );
+            self.attach(surface);
+            if portal.elapsed >= scene::DOOR_END {
+                self.idle();
+            } else {
+                self.state = State::Door(portal);
+            }
+        } else if portal.elapsed >= scene::DOOR_TRANSFER
+            && !portal.returning
+            && !visible_exit
+            && portal.entry.resolve(world).is_some()
+        {
+            portal.returning = true;
+            portal.elapsed = scene::DOOR_DARK;
+            self.state = State::Door(portal);
+        } else {
+            self.cancel_prop();
+            follow_support(world, self);
         }
     }
 
@@ -696,6 +834,11 @@ pub fn step_with_activity(
         Input::Free | Input::Pressed | Input::Poke(_) => {}
     }
 
+    if let State::Door(portal) = pet.state {
+        pet.step_door(world, portal, dt);
+        pet.special_cooldown = special_cooldown;
+        return pet;
+    }
     let previous_support = pet.support();
     let (surface, shift) = follow_support(world, &mut pet);
     let moved = shift != Point::default();
@@ -725,19 +868,27 @@ pub fn step_with_activity(
         pet.cancel_prop();
     } else if prop_due
         && matches!(input, Input::Free)
+        && let Some(surface) = surface
         && let Some(rest) = PropRest::from_state(pet.state)
-        && let Some((kind, facing)) = surface.and_then(|surface| pet.choose_prop(world, surface))
     {
-        pet.facing = facing;
-        pet.state = State::Prop {
-            phase: PropPhase { kind, elapsed: 0.0 },
-            rest,
-        };
-        pet.idle_after_ground_walk = false;
-        pet.idle_after_climb = false;
-        // Adding the one-shot shouldn't advance the ordinary route's cooldown or idle.
-        pet.special_cooldown = special_cooldown;
-        return pet;
+        if pet.try_scene(world, surface) {
+            pet.idle_after_ground_walk = false;
+            pet.idle_after_climb = false;
+            pet.special_cooldown = special_cooldown;
+            return pet;
+        }
+        if let Some((kind, facing)) = pet.choose_prop(world, surface) {
+            pet.facing = facing;
+            pet.state = State::Prop {
+                phase: PropPhase { kind, elapsed: 0.0 },
+                rest,
+            };
+            pet.idle_after_ground_walk = false;
+            pet.idle_after_climb = false;
+            // Adding the one-shot shouldn't advance the ordinary route's cooldown or idle.
+            pet.special_cooldown = special_cooldown;
+            return pet;
+        }
     }
     // A window carried sideways under a settled pet: brace once per movement.
     if activity == Activity::Free
@@ -862,6 +1013,37 @@ pub fn step_with_activity(
             }
             pet.special_cooldown = special_cooldown;
         }
+        State::Rain {
+            elapsed,
+            remaining,
+            height,
+        } => {
+            let next = (elapsed + dt).min(scene::RAIN_END);
+            let direction = f64::from(pet.facing);
+            let end = pet.feet.x
+                + (scene::RAIN_TRAVEL - scene::rain_distance(elapsed)) * height * direction;
+            if let Some(ground) = surface
+                && height == world.body_height()
+                && scene::rain_room(world, ground, pet.feet, end)
+            {
+                pet.feet.x += (scene::rain_distance(next) - scene::rain_distance(elapsed))
+                    * height
+                    * direction;
+                if next < scene::RAIN_END {
+                    pet.state = State::Rain {
+                        elapsed: next,
+                        remaining,
+                        height,
+                    };
+                } else {
+                    pet.cancel_prop();
+                }
+                pet.special_cooldown = special_cooldown;
+            } else {
+                pet.cancel_prop();
+            }
+        }
+        State::Door(_) => unreachable!("door has its own support transition"),
         State::Ride { phase, rest } => {
             pet.state = match pet.body.ride {
                 Some(ride) => {
@@ -1507,7 +1689,202 @@ mod tests {
         ride: None,
         stretch: None,
         hesitate_seconds: None,
+        rain: false,
+        door: false,
     };
+
+    fn scene_opportunity(world: &World, pet: Critter) -> Critter {
+        (1..100)
+            .find_map(|seed| {
+                let mut candidate = pet;
+                candidate.prop_random = seed;
+                candidate.prop_wait = 0.0;
+                candidate.rest_age = 1.0;
+                candidate.support_still = 1.0;
+                let candidate = step(world, candidate, FRAME, Input::Free);
+                candidate.scene_cue().is_some().then_some(candidate)
+            })
+            .expect("a seeded opportunity starts the eligible scene")
+    }
+
+    fn advance_scene(world: &World, mut pet: Critter, frames: u32) -> Critter {
+        for _ in 0..frames {
+            pet = step(world, pet, FRAME, Input::Free);
+        }
+        pet
+    }
+
+    #[test]
+    fn rain_stays_on_the_ground_stops_before_the_downpour_and_cancels_on_input() {
+        let world = World::new(SCREEN, &[]);
+        let mut pet = naiwa(&world);
+        pet.state = State::Idle(5.0);
+        pet.body.rain = true;
+        pet.body.props[PropKind::Umbrella as usize] = Some(PropMotion {
+            seconds: 5.4,
+            ..Default::default()
+        });
+        let started = scene_opportunity(&world, pet);
+        assert_eq!(started.prop_phase().unwrap().kind, PropKind::Umbrella);
+        assert_eq!(advance_scene(&world, started, 30).feet, started.feet);
+        let running = advance_scene(&world, started, 120);
+        assert!(running.feet.x > started.feet.x);
+        let drenched = advance_scene(&world, started, 219);
+        assert_eq!(drenched.state.name(), "rain-downpour");
+        assert_eq!(drenched.support(), Some(GROUND));
+        assert!(
+            (drenched.feet.x - started.feet.x - scene::RAIN_TRAVEL * world.body_height()).abs()
+                < 1e-6
+        );
+        assert_eq!(advance_scene(&world, drenched, 18).feet, drenched.feet);
+        let done = advance_scene(&world, started, 320);
+        assert!(matches!(done.state, State::Idle(remaining) if remaining > 4.9));
+        assert!(done.scene_cue().is_none());
+        assert!(
+            step(&world, running, FRAME, Input::Pressed)
+                .scene_cue()
+                .is_none()
+        );
+        assert!(
+            step(&world, running, FRAME, Input::Hold(running.feet))
+                .scene_cue()
+                .is_none()
+        );
+        let narrow_view = Rect::from_origin_size(Point::default(), Point::new(210.0, 210.0));
+        let mut changed = World::new(SCREEN, &[]);
+        changed.prop_view = Some((narrow_view, 0.0));
+        assert!(
+            step(&changed, running, FRAME, Input::Free)
+                .scene_cue()
+                .is_none()
+        );
+        let surface = changed.at(GROUND, started.feet).unwrap();
+        assert!(!scene::rain_room(
+            &changed,
+            surface,
+            started.feet,
+            drenched.feet.x
+        ));
+    }
+
+    const ENTRY: Window = Window {
+        id: 1,
+        rect: Rect {
+            left: 100.0,
+            top: 520.0,
+            right: 580.0,
+            bottom: 840.0,
+        },
+    };
+    const EXIT: Window = Window {
+        id: 2,
+        rect: Rect {
+            left: 800.0,
+            top: 430.0,
+            right: 1_300.0,
+            bottom: 810.0,
+        },
+    };
+
+    fn portal_opportunity(world: &World) -> Critter {
+        let mut pet = naiwa(world);
+        pet.body.door = true;
+        pet.feet = Point::new(230.0, ENTRY.rect.top);
+        pet.attach(world.at(top_of(ENTRY), pet.feet).unwrap());
+        pet.state = State::Idle(5.0);
+        scene_opportunity(world, pet)
+    }
+
+    #[test]
+    fn door_follows_the_window_then_transfers_only_while_blank() {
+        let world = World::new(SCREEN, &[ENTRY, EXIT]);
+        let started = portal_opportunity(&world);
+        let moved = Window {
+            rect: Rect {
+                left: 125.0,
+                right: 605.0,
+                ..ENTRY.rect
+            },
+            ..ENTRY
+        };
+        let world = World::new(SCREEN, &[moved, EXIT]);
+        let following = step(&world, started, FRAME, Input::Free);
+        assert_eq!(following.feet.x, started.feet.x + 25.0);
+        let closed = advance_scene(&world, following, 156);
+        assert_eq!(closed.support(), Some(top_of(moved)));
+        assert!(!closed.scene_cue().unwrap().visible);
+        let transferred = advance_scene(&world, following, 178);
+        assert_eq!(transferred.support(), Some(top_of(EXIT)));
+        let cue = transferred.scene_cue().unwrap();
+        assert!(!cue.visible && cue.art.is_none());
+        let finished = advance_scene(&world, following, 270);
+        assert_eq!(finished.support(), Some(top_of(EXIT)));
+        assert!(finished.scene_cue().is_none());
+        assert!(world.at(top_of(EXIT), finished.feet).is_some());
+    }
+
+    #[test]
+    fn door_rechecks_the_destination_and_returns_once_or_falls() {
+        let world = World::new(SCREEN, &[ENTRY, EXIT]);
+        let started = portal_opportunity(&world);
+        let entry_only = World::new(SCREEN, &[ENTRY]);
+        let transferred = advance_scene(&world, started, 178);
+        let fallback = step(&entry_only, transferred, FRAME, Input::Free);
+        assert!(matches!(
+            fallback.state,
+            State::Door(Portal {
+                returning: true,
+                ..
+            })
+        ));
+        assert!(!fallback.scene_cue().unwrap().visible);
+        let finished = advance_scene(&entry_only, fallback, 108);
+        assert!(finished.scene_cue().is_none());
+        assert_eq!(finished.support(), Some(top_of(ENTRY)));
+        let visible = advance_scene(&world, started, 215);
+        assert!(visible.scene_cue().unwrap().visible);
+        assert!(matches!(
+            step(&entry_only, visible, FRAME, Input::Free).state,
+            State::Fall(_)
+        ));
+        let neither = World::new(SCREEN, &[]);
+        assert!(matches!(
+            step(&neither, transferred, FRAME, Input::Free).state,
+            State::Fall(_)
+        ));
+        let covered = Window {
+            id: 3,
+            rect: Rect {
+                top: 380.0,
+                bottom: 490.0,
+                ..EXIT.rect
+            },
+        };
+        let covered_world = World::new(SCREEN, &[covered, ENTRY, EXIT]);
+        let State::Door(portal) = started.state else {
+            unreachable!()
+        };
+        assert!(portal.exit.resolve(&covered_world).is_none());
+        let dragged = Window {
+            rect: Rect {
+                left: 530.0,
+                right: 1_030.0,
+                ..EXIT.rect
+            },
+            ..EXIT
+        };
+        assert!(
+            portal
+                .exit
+                .resolve(&World::new(SCREEN, &[ENTRY, dragged]))
+                .is_none()
+        );
+        assert!(
+            step(&world, started, FRAME, Input::Pressed)
+                .scene_cue()
+                .is_none()
+        );
+    }
 
     fn left_side(window: Window) -> SurfaceId {
         SurfaceId {

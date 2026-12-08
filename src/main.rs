@@ -7,6 +7,8 @@ mod motion;
 mod platform;
 mod prop;
 mod render;
+mod scene;
+mod scene_art;
 mod settings;
 mod world;
 

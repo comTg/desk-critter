@@ -35,6 +35,9 @@ stretch = "stretch"
 hesitate = "hesitate"
 fishing = "fishing"
 cups = "cups"
+rain = "rain"
+door-enter = "door-enter"
+door-exit = "door-exit"
 
 # Visibility follows the shipped timeline from tools/retime-naiwa-shows.py.
 [cola]

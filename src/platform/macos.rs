@@ -4,7 +4,7 @@ mod windows;
 use super::actor::Actor;
 use super::common::{
     AppResult, LIFECYCLE_PERIOD, Options, POINTER_PERIOD, Simulation, USAGE, advance,
-    apply_command, centered_origin, edge_margin, load_settings, pixels, screen_at, screen_clip,
+    apply_command, centered_origin, load_settings, pixels, screen_at, screen_clip,
 };
 use super::tray::{Command, Tray};
 use super::update::{Status, Updater};
@@ -460,6 +460,8 @@ struct Overlay {
     poller: WindowPoller,
     window_snapshot: Vec<Window>,
     presented_yaw: f32,
+    presented_center: Point,
+    presented_body: bool,
     started: Instant,
     next_frame: Instant,
     next_pointer: Instant,
@@ -563,12 +565,12 @@ impl Overlay {
             surface,
             pixels(viewport, scale),
             wgpu::CompositeAlphaMode::PostMultiplied,
-            &vertices,
-            &indices,
+            (&actor.pet, &vertices, &indices),
             options.trace,
         )?;
         let presented_pose = *actor.animator.sample(&actor.pet.rig, 0.0);
         let presented_yaw = actor.yaw;
+        let presented_center = actor.center;
         let refresh_hz = screen.maximumFramesPerSecond().max(1) as u32;
         let display_link = if objc2::available!(macos = 14.0) {
             // SAFETY: this selector is declared above on PointerView and accepts a CADisplayLink.
@@ -610,6 +612,8 @@ impl Overlay {
             poller,
             window_snapshot: Vec::new(),
             presented_yaw,
+            presented_center,
+            presented_body: false,
             started: now,
             next_frame: now,
             next_pointer: now,
@@ -948,7 +952,7 @@ impl Overlay {
         }
         let started = Instant::now();
         let size = self.settings.size.scale();
-        let margin = edge_margin(self.actor.pet.height_points, size);
+        let margin = self.actor.view_margin(size);
         let far_edge = self.actor.viewport - margin;
         let reposition = local.x < margin.x
             || local.x > far_edge.x
@@ -971,6 +975,8 @@ impl Overlay {
         let local = actor.center - origin;
         let sample_time = actor.still_pose_time.unwrap_or(elapsed);
         let prop_phase = actor.prop_phase();
+        let scene_art = actor.scene_art();
+        let body_visible = actor.body_visible();
         let palette = actor.animator.sample(&actor.pet.rig, sample_time);
         let result = self.renderer.draw(
             Viewport {
@@ -984,6 +990,8 @@ impl Overlay {
                     .map(|sim| screen_clip(sim.screen, origin, actor.viewport, scale)),
                 shadow: actor.simulation.as_ref().map_or(1.0, Simulation::shadow),
                 prop_phase,
+                scene_art,
+                body_visible,
             },
             actor.yaw,
             &actor.pet,
@@ -992,6 +1000,8 @@ impl Overlay {
         if matches!(result, Ok(true)) {
             self.presented_pose = *palette;
             self.presented_yaw = actor.yaw;
+            self.presented_center = actor.center;
+            self.presented_body = body_visible;
             if can_freeze && !actor.animator.is_fading() {
                 actor.still_pose_time = Some(sample_time);
             }
@@ -1031,16 +1041,18 @@ impl Overlay {
     }
 
     fn hits(&self, cursor: Point) -> bool {
-        if !self.actor.takes_pointer() {
+        if !self.presented_body || !self.actor.takes_pointer() {
             return false;
         }
-        let delta = cursor - self.actor.center;
+        let delta = cursor - self.presented_center;
         let size = self.settings.size.scale();
         self.actor.pet.hits(
             Point::new(delta.x / size, delta.y / size),
             self.presented_yaw,
             &self.presented_pose,
-        )
+        ) && !self
+            .renderer
+            .door_covers(delta, f64::from(self.actor.pet.height_points) * size)
     }
 
     fn recover_offscreen_panel(&mut self, now: Instant) {
