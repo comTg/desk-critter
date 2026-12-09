@@ -1,3 +1,4 @@
+use crate::clock::Day;
 use serde::{Deserialize, Serialize};
 use std::{error::Error, fs, io, path::Path};
 
@@ -42,6 +43,9 @@ pub struct Settings {
     /// Watch only: clicks on the pet reach the app below. Off at every launch, never saved.
     #[serde(skip)]
     pub click_through: bool,
+    /// The local day the pet last waved good morning.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub greeted: Option<Day>,
 }
 
 impl Default for Settings {
@@ -55,6 +59,7 @@ impl Default for Settings {
             hide_fullscreen: true,
             start_at_login: false,
             click_through: false,
+            greeted: None,
         }
     }
 }
@@ -116,6 +121,24 @@ mod tests {
                 ..Settings::default()
             }
         );
+    }
+
+    #[test]
+    fn the_greeting_day_is_kept_as_a_date_and_left_out_until_there_is_one() {
+        assert!(
+            !toml::to_string(&Settings::default())
+                .unwrap()
+                .contains("greeted")
+        );
+        let greeted = Settings {
+            greeted: Day::new(2026, 12, 9),
+            ..Settings::default()
+        };
+        let saved = toml::to_string(&greeted).unwrap();
+        assert!(saved.contains("greeted = \"2026-12-09\""), "{saved}");
+        assert_eq!(toml::from_str::<Settings>(&saved).unwrap(), greeted);
+        // A day that cannot be read makes the whole file unreadable, as for other fields.
+        assert!(toml::from_str::<Settings>("greeted = \"yesterday\"").is_err());
     }
 
     #[test]

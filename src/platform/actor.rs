@@ -4,16 +4,18 @@ use super::common::{
 };
 use crate::animation::Animator;
 use crate::attention::{
-    self, AWAY, Cursor, Gaze, LOOK_LINGER, LOOK_RANGE, STARTLE_REST, Strokes, Swings, TICKLE_AFTER,
+    self, AWAY, Cursor, Gaze, LOOK_LINGER, LOOK_RANGE, NIGHT_AWAY, STARTLE_REST, Strokes, Swings,
+    TICKLE_AFTER,
 };
 use crate::behavior::{self, Input, Reaction, State};
+use crate::clock::{Day, LocalTime};
 use crate::model::Pet;
 use crate::motion::{Mode, Point, Track};
 use crate::prop::{PropKind, PropPhase};
 use crate::scene::{self, Cue};
 use crate::scene_art::SceneArt;
 use crate::settings::Activity;
-use crate::world::{GROUND, Rect, Window};
+use crate::world::{self, GROUND, Rect, Window};
 use std::{
     collections::VecDeque,
     time::{Duration, Instant},
@@ -29,6 +31,11 @@ const STARTLE_GLANCE: f64 = 0.35;
 /// Seconds it keeps looking there, and how far ahead along the cursor's path it looks.
 const GLANCE_SECONDS: f64 = 1.4;
 const GLANCE_AHEAD: f64 = 0.5;
+/// Seconds between readings of the local clock.
+const CLOCK_PERIOD: f64 = 1.0;
+
+/// Reads the local clock; the platforms supply it.
+pub type Clock = fn() -> Option<LocalTime>;
 
 #[derive(Clone, Copy)]
 struct Press {
@@ -116,10 +123,20 @@ pub struct Actor {
     /// Where a cursor rushing past went, and until when the pet looks there.
     glance: Option<(Point, f64)>,
     startled_at: f64,
-    /// Seconds of a still cursor before the pet falls asleep; shorter only for diagnostics.
-    away: f64,
+    /// Seconds of a still cursor before the pet falls asleep, when a diagnostic sets it;
+    /// otherwise by the time of day.
+    away: Option<f64>,
     /// Diagnostics: a cursor circling slowly about the head stands in for the real one.
     orbit: bool,
+    clock: Option<Clock>,
+    /// The last clock reading, and when it was taken.
+    now: Option<LocalTime>,
+    clock_read: Option<f64>,
+    /// The day of the last morning wave, and a new one the platform has yet to save.
+    greeted: Option<Day>,
+    greeting: Option<Day>,
+    /// The windows in the last snapshot; none until one arrives after starting or resuming.
+    known_windows: Option<Vec<u32>>,
 }
 
 impl Actor {
@@ -182,9 +199,71 @@ impl Actor {
             swings: Swings::default(),
             glance: None,
             startled_at: f64::NEG_INFINITY,
-            away: options.away.map_or(AWAY, |away| away.as_secs_f64()),
+            away: options.away.map(|away| away.as_secs_f64()),
             orbit: options.orbit_cursor,
+            clock: None,
+            now: None,
+            clock_read: None,
+            greeted: None,
+            greeting: None,
+            known_windows: None,
         }
+    }
+
+    /// Gives the pet the local clock and the day it last waved good morning.
+    pub fn keep_time(&mut self, clock: Clock, greeted: Option<Day>) {
+        self.clock = Some(clock);
+        self.greeted = greeted;
+        self.clock_read = None;
+    }
+
+    /// The day of a morning wave that has just started, once, for the platform to save.
+    pub fn take_greeting(&mut self) -> Option<Day> {
+        self.greeting.take()
+    }
+
+    fn night(&self) -> bool {
+        self.now.is_some_and(LocalTime::night)
+    }
+
+    /// Reads the local clock about once a second.
+    fn read_clock(&mut self, elapsed: f64) {
+        let Some(clock) = self.clock else {
+            return;
+        };
+        if self
+            .clock_read
+            .is_some_and(|at| (0.0..CLOCK_PERIOD).contains(&(elapsed - at)))
+        {
+            return;
+        }
+        self.clock_read = Some(elapsed);
+        self.now = clock();
+    }
+
+    /// Takes a window snapshot the platform has just read, in the simulation's units. The
+    /// first one after starting or resuming only sets the baseline; after that, a window
+    /// that appears on the pet's display draws a look. Returns whether the state changed.
+    pub fn observe_windows(&mut self, windows: &[Window], activity: Activity) -> bool {
+        let ids = windows.iter().map(|window| window.id).collect();
+        let Some(before) = self.known_windows.replace(ids) else {
+            return false;
+        };
+        let held = self.pointer_held();
+        let Some(sim) = &mut self.simulation else {
+            return false;
+        };
+        if activity != Activity::Free || held {
+            return false;
+        }
+        world::appeared(&before, windows, sim.screen)
+            .is_some_and(|window| sim.critter.notice(&sim.world, window))
+    }
+
+    /// Forgets the window snapshot while the pet is paused or hidden, so windows opened
+    /// meanwhile are not taken for new ones.
+    pub fn forget_windows(&mut self) {
+        self.known_windows = None;
     }
 
     /// The diagnostic cursor: once round the head every ten seconds, a body height out.
@@ -215,9 +294,13 @@ impl Actor {
         if self.drag.is_some() {
             self.swings.feed(elapsed, cursor, height);
         }
+        self.read_clock(elapsed);
+        let night = self.night();
+        let away = self.away.unwrap_or(if night { NIGHT_AWAY } else { AWAY });
         let Some(sim) = &mut self.simulation else {
             return false;
         };
+        sim.critter.set_night(night);
         let before = sim.critter.state.name();
         if activity != Activity::Free {
             self.strokes.reset();
@@ -225,8 +308,17 @@ impl Actor {
         }
         if reading.moved {
             sim.critter.wake();
-        } else if !held && self.cursor.still_for(elapsed) >= self.away {
+        } else if !held && self.cursor.still_for(elapsed) >= away {
             sim.critter.fall_asleep(&sim.world);
+        }
+        // The first settled stand on the ground of a new day: a wave at the screen.
+        if let Some(today) = self.now.map(|now| now.day)
+            && self.greeted != Some(today)
+            && !held
+            && sim.critter.react(&sim.world, Reaction::Wave)
+        {
+            self.greeted = Some(today);
+            self.greeting = Some(today);
         }
         if let Some((previous, seconds)) = reading.previous
             && !held
@@ -279,6 +371,10 @@ impl Actor {
             HEAD_STANDING
         };
         let head = critter.feet - Point::new(0.0, lift * height);
+        if let Some(window) = critter.noticing() {
+            self.glance = None;
+            return Some(attention::look_angles(head, window, self.yaw, height));
+        }
         if let Some((point, until)) = self.glance {
             let glancing = match critter.reaction() {
                 Some((Reaction::Startle, time)) => time >= STARTLE_GLANCE,
@@ -798,6 +894,7 @@ impl Actor {
                     | State::React { .. }
                     | State::Sleep { .. }
                     | State::Wake { .. }
+                    | State::Notice { .. }
             )
             || activity == Activity::Stay
         {
@@ -1802,5 +1899,161 @@ mod tests {
             }
             assert_eq!(saw, dizzy, "amplitude {amplitude}");
         }
+    }
+
+    // M23: the local clock, and windows that appear.
+
+    thread_local! {
+        static TIME: std::cell::Cell<Option<LocalTime>> = const { std::cell::Cell::new(None) };
+    }
+
+    fn fake_clock() -> Option<LocalTime> {
+        TIME.with(std::cell::Cell::get)
+    }
+
+    fn set_time(day: u8, hour: u8, minute: u8) -> Day {
+        let time = LocalTime::new(2026, 12, day, hour, minute).unwrap();
+        TIME.with(|cell| cell.set(Some(time)));
+        time.day
+    }
+
+    /// Polls and steps a pet left alone with a still cursor; returns the time reached and
+    /// the days of every greeting handed over to be saved.
+    fn alone(actor: &mut Actor, start: f64, seconds: f64, waves: &mut Vec<Day>) -> f64 {
+        let cursor = Point::new(5.0, 5.0);
+        let now = Instant::now();
+        let mut t = start;
+        for _ in 0..(seconds * 30.0).round() as u32 {
+            actor.observe_pointer(t, cursor, false, Activity::Free, 1.0);
+            actor.step(now, t, None, Activity::Free, 1.0);
+            waves.extend(actor.take_greeting());
+            t += 1.0 / 30.0;
+        }
+        t
+    }
+
+    #[test]
+    fn the_first_settled_stand_on_the_ground_each_day_waves_at_the_screen_once() {
+        let mut actor = actor(Mode::Desktop);
+        let today = set_time(9, 8, 15);
+        actor.keep_time(fake_clock, None);
+        let mut waves = Vec::new();
+        let t = alone(&mut actor, 0.0, 0.5, &mut waves);
+        assert!(matches!(
+            state(&actor),
+            State::React {
+                kind: Reaction::Wave,
+                ..
+            }
+        ));
+        assert_eq!(waves, [today]);
+        assert_eq!(
+            actor.simulation.as_ref().unwrap().facing_yaw(&actor.pet),
+            0.0
+        );
+        // Once only, however late the day gets.
+        let t = alone(&mut actor, t, 20.0, &mut waves);
+        set_time(9, 23, 30);
+        let t = alone(&mut actor, t, 20.0, &mut waves);
+        assert_eq!(waves, [today]);
+        // Past midnight it is a new day: the next settled stand on the ground waves again.
+        let tomorrow = set_time(10, 0, 5);
+        alone(&mut actor, t, 90.0, &mut waves);
+        assert_eq!(waves, [today, tomorrow]);
+
+        // A day already saved as greeted, or another mode: no wave.
+        let mut greeted = super::tests::actor(Mode::Desktop);
+        greeted.keep_time(fake_clock, Some(tomorrow));
+        let mut none = Vec::new();
+        alone(&mut greeted, 0.0, 10.0, &mut none);
+        assert!(none.is_empty());
+        let mut staying = super::tests::actor(Mode::Desktop);
+        staying.keep_time(fake_clock, None);
+        let now = Instant::now();
+        let mut t = 0.0;
+        while t < 5.0 {
+            staying.observe_pointer(t, Point::new(5.0, 5.0), false, Activity::Stay, 1.0);
+            staying.step(now, t, None, Activity::Stay, 1.0);
+            assert!(staying.take_greeting().is_none());
+            t += 1.0 / 30.0;
+        }
+        // Without a clock the pet keeps no days.
+        let mut timeless = super::tests::actor(Mode::Desktop);
+        alone(&mut timeless, 0.0, 5.0, &mut none);
+        assert!(none.is_empty());
+    }
+
+    #[test]
+    fn late_at_night_a_still_cursor_sends_the_pet_to_sleep_after_two_minutes() {
+        for (hour, asleep_by) in [(23, true), (3, true), (14, false)] {
+            let mut actor = actor(Mode::Desktop);
+            let today = set_time(9, hour, 0);
+            actor.keep_time(fake_clock, Some(today));
+            let mut waves = Vec::new();
+            let t = alone(&mut actor, 0.0, 119.0, &mut waves);
+            assert!(
+                !actor.simulation.as_ref().unwrap().critter.asleep(),
+                "{hour}"
+            );
+            let mut slept = false;
+            let mut t = t;
+            while t < 160.0 && !slept {
+                t = alone(&mut actor, t, 1.0, &mut waves);
+                slept = actor.simulation.as_ref().unwrap().critter.asleep();
+            }
+            assert_eq!(slept, asleep_by, "{hour}:00");
+        }
+    }
+
+    #[test]
+    fn a_window_that_appears_turns_the_head_but_a_first_snapshot_or_a_new_order_do_not() {
+        let mut actor = actor(Mode::Pet);
+        let feet = settled(&mut actor, State::Idle(6.0));
+        let window = |id, left: f64| Window {
+            id,
+            rect: Rect::from_origin_size(Point::new(left, 300.0), Point::new(400.0, 300.0)),
+        };
+        let (a, b) = (window(1, 100.0), window(2, 300.0));
+        let opened = window(3, feet.x + 300.0);
+        let elsewhere = Window {
+            id: 4,
+            rect: Rect::from_origin_size(Point::new(2400.0, 300.0), Point::new(400.0, 300.0)),
+        };
+        assert!(!actor.observe_windows(&[a, b], Activity::Free));
+        assert!(!actor.observe_windows(&[b, a], Activity::Free));
+        assert!(!actor.observe_windows(&[elsewhere, b, a], Activity::Free));
+        assert!(!actor.observe_windows(&[b], Activity::Free));
+        assert!(actor.observe_windows(&[opened, b], Activity::Free));
+        assert_eq!(state(&actor).name(), "notice");
+        // The head turns toward the window, at the animation tier, then turns back.
+        let t = poll(&mut actor, 0.0, 0.5, false, |_| {
+            feet + Point::new(-700.0, -500.0)
+        });
+        let (yaw, _) = actor.gaze.turn();
+        assert!(yaw > 0.3, "{yaw}");
+        let held = actor.step(Instant::now(), t, None, Activity::Free, 1.0);
+        assert!(!held);
+        assert_eq!(actor.frame_rate(144, held), 30);
+        poll(&mut actor, t, 1.2, false, |_| {
+            feet + Point::new(-700.0, -500.0)
+        });
+        assert_ne!(state(&actor).name(), "notice");
+
+        // Paused or hidden, the snapshot is forgotten: the next one only sets the baseline.
+        let mut resumed = super::tests::actor(Mode::Pet);
+        settled(&mut resumed, State::Idle(6.0));
+        assert!(!resumed.observe_windows(&[a], Activity::Free));
+        resumed.forget_windows();
+        assert!(!resumed.observe_windows(&[opened, a], Activity::Free));
+        // Another mode, or a pet in hand: no look.
+        let mut following = super::tests::actor(Mode::Pet);
+        settled(&mut following, State::Idle(6.0));
+        assert!(!following.observe_windows(&[a], Activity::Follow));
+        assert!(!following.observe_windows(&[opened, a], Activity::Follow));
+        let mut holding = super::tests::actor(Mode::Pet);
+        let grip = settled(&mut holding, State::Idle(6.0));
+        assert!(!holding.observe_windows(&[a], Activity::Free));
+        assert!(holding.pointer_down(Instant::now(), grip));
+        assert!(!holding.observe_windows(&[opened, a], Activity::Free));
     }
 }

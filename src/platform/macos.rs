@@ -4,7 +4,7 @@ mod windows;
 use super::actor::Actor;
 use super::common::{
     AppResult, LIFECYCLE_PERIOD, Options, POINTER_PERIOD, Simulation, USAGE, advance,
-    apply_command, centered_origin, load_settings, pixels, screen_at, screen_clip,
+    apply_command, centered_origin, load_settings, pixels, record_greeting, screen_at, screen_clip,
 };
 use super::tray::{Command, Tray};
 use super::update::{Status, Updater};
@@ -406,6 +406,10 @@ impl ApplicationHandler<OverlayEvent> for App {
                 event_loop.exit();
                 return;
             }
+            if let Some(day) = overlay.actor.take_greeting() {
+                record_greeting(&mut self.settings, day, &self.settings_path);
+                overlay.settings.greeted = self.settings.greeted;
+            }
             deadline = [
                 deadline,
                 (!overlay.uses_display_link()).then_some(overlay.next_frame),
@@ -497,6 +501,7 @@ impl Overlay {
         let visible_rect = screens[active_screen];
         let mut actor = Actor::new(pet, options, visible_rect, settings.size.scale());
         actor.set_click_through(settings.click_through);
+        actor.keep_time(lifecycle::local_time, settings.greeted);
         let viewport = actor.viewport;
         let scale = NSScreen::screens(mtm)
             .objectAtIndex(active_screen)
@@ -713,6 +718,8 @@ impl Overlay {
                 &self.window_snapshot,
                 self.settings.size.scale(),
             );
+            self.actor
+                .observe_windows(&self.window_snapshot, self.settings.activity);
             self.next_frame = now;
         }
     }
@@ -741,6 +748,7 @@ impl Overlay {
                 self.next_pointer = now;
             }
         } else {
+            self.actor.forget_windows();
             self.actor.cancel_pointer();
             if self.stopped_at.is_none() {
                 self.stopped_at = Some(now);

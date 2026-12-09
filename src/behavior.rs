@@ -4,7 +4,7 @@ use crate::prop::{PropKind, PropMotion, PropPhase};
 use crate::scene::{self, Cue, Portal};
 use crate::scene_art::SceneArt;
 use crate::settings::Activity;
-use crate::world::{Edge, GROUND, Rect, Surface, SurfaceId, World};
+use crate::world::{Edge, GROUND, Rect, Surface, SurfaceId, Window, World};
 use std::f32::consts::FRAC_PI_2;
 
 const GRAVITY: f64 = 1_180.0;
@@ -43,6 +43,13 @@ const LIE_YAW: f32 = 1.0;
 const HANG_ROLL: f64 = 1.0 / 3.0;
 /// The side below the hands must run on at least this far, in body heights, to hang.
 const HANG_DEPTH: f64 = 0.5;
+/// Seconds a pet looks at a window that just appeared, and the least time between looks.
+pub const NOTICE_SECONDS: f64 = 1.5;
+const NOTICE_REST: f64 = 20.0;
+/// The share of noticed windows the pet then goes to claim, when their top is in reach.
+const CLAIM_ROLL: f64 = 1.0 / 3.0;
+/// How much more often, at night, a sleepy fidget is picked than by day.
+const NIGHT_SLEEPINESS: f64 = 2.0;
 
 pub const CLIMB_TOP_SAMPLES: usize = 25;
 
@@ -65,10 +72,21 @@ pub enum Reaction {
     Tickle,
     /// Staggers about after a shake while held.
     Dizzy,
+    /// Waves at the screen: the first greeting of the day.
+    Wave,
+    /// Lands on its bottom and rubs it, after the window under it closed.
+    Bump,
 }
 
 impl Reaction {
-    pub const ALL: [Self; 4] = [Self::Startle, Self::Nuzzle, Self::Tickle, Self::Dizzy];
+    pub const ALL: [Self; 6] = [
+        Self::Startle,
+        Self::Nuzzle,
+        Self::Tickle,
+        Self::Dizzy,
+        Self::Wave,
+        Self::Bump,
+    ];
     pub const COUNT: usize = Self::ALL.len();
 
     pub const fn name(self) -> &'static str {
@@ -77,6 +95,8 @@ impl Reaction {
             Self::Nuzzle => "nuzzle",
             Self::Tickle => "tickle",
             Self::Dizzy => "dizzy",
+            Self::Wave => "wave",
+            Self::Bump => "bump",
         }
     }
 }
@@ -144,6 +164,8 @@ pub struct Body {
     pub hang_seconds: Option<f64>,
     /// Clip lengths of the short fidgets that may play over a settled idle.
     pub fidgets: [Option<f64>; MAX_FIDGETS],
+    /// The fidgets that look sleepy, picked more often late at night.
+    pub sleepy: [bool; MAX_FIDGETS],
     /// Clip lengths of the reactions to the user.
     pub reactions: [Option<f64>; Reaction::COUNT],
     pub lie_sleep: Option<Slumber>,
@@ -174,6 +196,7 @@ impl Default for Body {
             butterfly: false,
             hang_seconds: None,
             fidgets: [None; MAX_FIDGETS],
+            sleepy: [false; MAX_FIDGETS],
             reactions: [None; Reaction::COUNT],
             lie_sleep: None,
             sit_sleep: None,
@@ -276,6 +299,15 @@ pub enum State {
         elapsed: f64,
         up: bool,
     },
+    /// Standing, the head turned toward a window that just appeared at `at`; then, if
+    /// `claim`, off to its top. `rest` is the idle time it was standing for.
+    Notice {
+        elapsed: f64,
+        rest: f64,
+        at: Point,
+        window: u32,
+        claim: bool,
+    },
 }
 
 /// A fidget playing over a settled idle: its place in the body's list and the clip time.
@@ -320,7 +352,7 @@ impl PropRest {
 impl State {
     pub fn animation(self) -> (&'static str, bool) {
         match self {
-            Self::Idle(_) => ("idle", true),
+            Self::Idle(_) | Self::Notice { .. } => ("idle", true),
             Self::Walk { .. } => ("walk", true),
             Self::Sit(_) | Self::Seated(_) | Self::Proud(_) => ("sit", false),
             Self::Lie(_) | Self::Rise(_) => ("lie", false),
@@ -372,6 +404,7 @@ impl State {
             Self::Descend { .. } => "descend",
             Self::Sleep { .. } => "sleep",
             Self::Wake { .. } => "wake",
+            Self::Notice { .. } => "notice",
             _ => self.animation().0,
         }
     }
@@ -433,6 +466,7 @@ impl State {
                     | Self::Sleep { .. }
                     | Self::Wake { .. }
                     | Self::Butterfly { .. }
+                    | Self::Notice { .. }
             )
         {
             1.0
@@ -501,6 +535,14 @@ pub struct Critter {
     hang: Option<bool>,
     /// Draws whether to hang and how to end, apart from the route's random sequence.
     hang_random: u64,
+    /// Late at night by the local clock: sleepy fidgets come more often.
+    night: bool,
+    /// Dropped because the window under it closed: it lands on its bottom.
+    bump: bool,
+    /// Seconds since the pet last turned to look at a new window.
+    since_notice: f64,
+    /// Draws whether a noticed window gets claimed, apart from the route's random sequence.
+    notice_random: u64,
 }
 
 impl Critter {
@@ -536,6 +578,10 @@ impl Critter {
             dizzy: false,
             hang: None,
             hang_random: seed ^ 0xbb67ae8584caa73b,
+            night: false,
+            bump: false,
+            since_notice: NOTICE_REST,
+            notice_random: seed ^ 0x3c6ef372fe94f82b,
         };
         critter.prop_wait = prop_interval(&mut critter.prop_random);
         critter.fidget_wait = fidget_interval(&mut critter.fidget_random);
@@ -571,6 +617,11 @@ impl Critter {
                 let length = self.body.reactions[Reaction::Dizzy as usize].unwrap_or(1.0);
                 return self.facing * dizzy_yaw(elapsed, length);
             }
+            // The greeting faces the screen.
+            State::React {
+                kind: Reaction::Wave,
+                ..
+            } => 0.0,
             State::Climb(_)
             | State::Traverse { .. }
             | State::Descend { .. }
@@ -603,6 +654,9 @@ impl Critter {
             State::Prop { rest, .. } | State::Ride { rest, .. } => self.state = rest.resume(),
             State::Rain { remaining, .. } | State::Butterfly { remaining, .. } => {
                 self.state = State::Idle(remaining);
+            }
+            State::Notice { elapsed, rest, .. } => {
+                self.state = State::Idle((rest - elapsed).max(0.0))
             }
             State::React { rest, .. } => self.end_reaction(rest),
             // Hanging beside a wall, it climbs down the rest of the way.
@@ -693,7 +747,8 @@ impl Critter {
 
     /// Starts a reaction to the user, if the pet is at rest on a horizontal support and
     /// has the clip: a startle only from a settled stand, a nuzzle from standing,
-    /// sitting or thinking, and a ticklish roll only from a nuzzle, with room to roll.
+    /// sitting or thinking, a ticklish roll only from a nuzzle, with room to roll, and
+    /// the morning wave from a settled stand on the ground with no fidget playing.
     /// Returns whether it started.
     pub fn react(&mut self, world: &World, kind: Reaction) -> bool {
         if self.body.reactions[kind as usize].is_none() {
@@ -723,6 +778,14 @@ impl Critter {
                     ..
                 },
             ) if self.room_to_lie(world, surface) => rest,
+            (Reaction::Wave, State::Idle(remaining))
+                if self.rest_age >= SETTLED
+                    && self.support_still >= SETTLED
+                    && self.fidget.is_none()
+                    && surface.id == GROUND =>
+            {
+                Some(remaining)
+            }
             _ => return false,
         };
         self.fidget = None;
@@ -735,6 +798,44 @@ impl Critter {
             rest: rest.map(|remaining| remaining.max(SETTLED)),
         };
         true
+    }
+
+    /// Turns to look at a window that just appeared, from a stand on a horizontal support
+    /// with no fidget playing, at most once in a while. A third of the time it then goes
+    /// to claim the window's top, if that still works out when the look ends. Returns
+    /// whether it looks.
+    pub fn notice(&mut self, world: &World, window: Window) -> bool {
+        if self.since_notice < NOTICE_REST || self.fidget.is_some() {
+            return false;
+        }
+        let State::Idle(rest) = self.state else {
+            return false;
+        };
+        if self.standing_on(world).is_none() {
+            return false;
+        }
+        self.since_notice = 0.0;
+        self.state = State::Notice {
+            elapsed: 0.0,
+            rest,
+            at: window.rect.center(),
+            window: window.id,
+            claim: unit_random(&mut self.notice_random) < CLAIM_ROLL,
+        };
+        true
+    }
+
+    /// Where the pet is looking while it notices a new window.
+    pub fn noticing(self) -> Option<Point> {
+        match self.state {
+            State::Notice { at, .. } => Some(at),
+            _ => None,
+        }
+    }
+
+    /// Late at night by the local clock, or not.
+    pub fn set_night(&mut self, night: bool) {
+        self.night = night;
     }
 
     /// Marks a pet just let go after a good shake: it staggers about once it lands.
@@ -898,8 +999,8 @@ impl Critter {
         if len == 0 {
             return;
         }
-        let pick = (unit_random(&mut self.fidget_random) * len as f64) as usize;
-        let index = candidates[pick.min(len - 1)];
+        let roll = unit_random(&mut self.fidget_random);
+        let index = pick_fidget(&candidates[..len], &self.body, self.night, roll);
         self.fidget = Some(Fidget {
             index,
             elapsed: 0.0,
@@ -1308,6 +1409,7 @@ impl Critter {
         self.attachment = None;
         self.tossed = false;
         self.dizzy = false;
+        self.bump = false;
         self.hang = None;
         self.look_at = None;
         if ground || self.feet.y == world.bounds.bottom {
@@ -1334,6 +1436,34 @@ fn prop_interval(random: &mut u64) -> f64 {
 
 fn fidget_interval(random: &mut u64) -> f64 {
     FIDGET_INTERVAL.0 + FIDGET_INTERVAL.1 * unit_random(random)
+}
+
+/// One of the `candidates` for a fidget, from a `roll` in [0, 1): any of them alike, or
+/// at night the sleepy ones at twice their daytime share of the body's fidgets.
+fn pick_fidget(candidates: &[usize], body: &Body, night: bool, roll: f64) -> usize {
+    let alike = |group: &[usize], roll: f64| {
+        group[((roll * group.len() as f64) as usize).min(group.len() - 1)]
+    };
+    let listed = body.fidgets.iter().flatten().count();
+    let sleepy = (0..MAX_FIDGETS)
+        .filter(|&index| body.sleepy[index] && body.fidgets[index].is_some())
+        .count();
+    if !night || sleepy == 0 || sleepy == listed {
+        return alike(candidates, roll);
+    }
+    let share = (NIGHT_SLEEPINESS * sleepy as f64 / listed as f64).min(1.0);
+    let (drowsy, awake): (Vec<usize>, Vec<usize>) =
+        candidates.iter().partition(|&&index| body.sleepy[index]);
+    let (group, roll) = if roll < share {
+        (drowsy, roll / share)
+    } else {
+        (awake, (roll - share) / (1.0 - share))
+    };
+    if group.is_empty() {
+        // Only the fidget that just played was left in this group.
+        return alike(candidates, roll);
+    }
+    alike(&group, roll)
 }
 
 /// The yaw from the facing side while dizzy: through the front to the other side and back.
@@ -1402,6 +1532,7 @@ fn advance(
     }
     let special_cooldown = pet.special_cooldown;
     pet.special_cooldown = (special_cooldown - dt).max(0.0);
+    pet.since_notice += dt;
     if activity != Activity::Free {
         pet.idle_after_ground_walk = false;
     }
@@ -1413,6 +1544,7 @@ fn advance(
             pet.attachment = None;
             pet.tossed = false;
             pet.dizzy = false;
+            pet.bump = false;
             pet.look_at = None;
             return pet;
         }
@@ -1423,6 +1555,7 @@ fn advance(
             pet.state = State::Fall(velocity);
             pet.attachment = None;
             pet.tossed = true;
+            pet.bump = false;
             pet.look_at = None;
             return pet;
         }
@@ -1436,6 +1569,10 @@ fn advance(
     }
     let previous_support = pet.support();
     let (surface, shift) = follow_support(world, &mut pet);
+    if activity != Activity::Free {
+        // The mode takes over the landing.
+        pet.bump = false;
+    }
     let moved = shift != Point::default();
     let still_before = pet.support_still;
     pet.support_still = if moved { 0.0 } else { pet.support_still + dt };
@@ -1827,6 +1964,31 @@ fn advance(
             }
             pet.special_cooldown = special_cooldown;
         }
+        State::Notice {
+            elapsed,
+            rest,
+            at,
+            window,
+            claim,
+        } => {
+            if let Some(surface) = surface {
+                let elapsed = elapsed + dt;
+                if elapsed < NOTICE_SECONDS {
+                    pet.state = State::Notice {
+                        elapsed,
+                        rest,
+                        at,
+                        window,
+                        claim,
+                    };
+                } else {
+                    pet.state = State::Idle((rest - elapsed).max(0.0));
+                    if claim {
+                        claim_window(world, &mut pet, surface, window);
+                    }
+                }
+            }
+        }
         State::Wake { lying, elapsed } => {
             let elapsed = elapsed + dt;
             let slumber = if lying {
@@ -1890,12 +2052,66 @@ fn follow_support(world: &World, pet: &mut Critter) -> (Option<Surface>, Point) 
         }
         (Some(surface), shift)
     } else {
+        // A window closed or minimized from under the feet drops the pet on its bottom; one
+        // dragged away too fast, covered or pushed up out of headroom does not.
+        pet.bump = support.id.edge == Edge::Top
+            && support.id.window.is_some_and(|id| !world.has_window(id));
         pet.feet = world.bounds.clamp(previous);
         pet.attachment = None;
         pet.tossed = false;
         pet.state = State::Fall(Point::default());
         (None, Point::default())
     }
+}
+
+/// Heads for the top of a window that just appeared, when the special-move cooldown
+/// allows and the top is roomy and in reach: up one of its sides from the ground, or a
+/// jump across from another window's top. Returns whether it set off.
+fn claim_window(world: &World, pet: &mut Critter, surface: Surface, window: u32) -> bool {
+    let ground = surface.id == GROUND;
+    if pet.special_cooldown > if ground { 0.0 } else { 12.0 } {
+        return false;
+    }
+    if ground {
+        let Some((wall, x)) = world
+            .surfaces
+            .iter()
+            .copied()
+            .filter(|wall| !wall.horizontal() && wall.id.window == Some(window))
+            .filter_map(|wall| {
+                let x = pet.approach(world, surface, wall)?;
+                let (top, _, _) = traversal_points(world, pet, wall)?;
+                pet.roomy_perch(world, top)?;
+                Some((wall.id, x))
+            })
+            .min_by(|(_, a), (_, b)| (a - pet.feet.x).abs().total_cmp(&(b - pet.feet.x).abs()))
+        else {
+            return false;
+        };
+        pet.state = State::Walk {
+            target: x,
+            wall: Some(wall),
+        };
+    } else {
+        let Some((_, velocity, leap)) = jumps(world, pet, surface)
+            .into_iter()
+            .find(|(roomy, _, _)| *roomy == Some(window))
+        else {
+            return false;
+        };
+        pet.face(velocity.x);
+        if let Some(remaining) = pet.body.hesitate_seconds {
+            pet.state = State::Hesitate { remaining, leap };
+        } else {
+            pet.state = State::Jump {
+                velocity,
+                wall: None,
+            };
+            pet.attachment = None;
+        }
+    }
+    pet.start_special_cooldown();
+    true
 }
 
 fn choose_activity(world: &World, pet: &mut Critter, surface: Surface) {
@@ -2363,7 +2579,19 @@ fn fly(world: &World, pet: &mut Critter, mut velocity: Point, wall: Option<Surfa
         pet.feet = point;
         pet.attach(surface);
         pet.tossed &= surface.id.window.is_some();
-        pet.state = State::Land(0.62);
+        pet.state = if std::mem::take(&mut pet.bump)
+            && pet.body.reactions[Reaction::Bump as usize].is_some()
+        {
+            // Down on its bottom instead of its feet; the window it fell from is gone.
+            pet.look_at = None;
+            State::React {
+                kind: Reaction::Bump,
+                elapsed: 0.0,
+                rest: None,
+            }
+        } else {
+            State::Land(0.62)
+        };
         return;
     }
     pet.feet = world.bounds.clamp(Point::new(next_x, next_y));
@@ -2417,6 +2645,7 @@ mod tests {
         butterfly: false,
         hang_seconds: None,
         fidgets: [None; MAX_FIDGETS],
+        sleepy: [false; MAX_FIDGETS],
         reactions: [None; Reaction::COUNT],
         lie_sleep: None,
         sit_sleep: None,
@@ -5604,7 +5833,8 @@ mod tests {
 
     // M21: reactions to the user, and sleeping while the user is away.
 
-    const REACTIONS: [Option<f64>; Reaction::COUNT] = [Some(1.2), Some(3.0), Some(3.5), Some(2.5)];
+    const REACTIONS: [Option<f64>; Reaction::COUNT] =
+        [Some(1.2), Some(3.0), Some(3.5), Some(2.5), None, None];
     const LIE_SLEEP: Slumber = Slumber {
         breath: 3.2,
         wake: 1.6,
@@ -6292,5 +6522,356 @@ mod tests {
         // The window going away drops it.
         let gone = step(&World::new(SCREEN, &[]), pet, FRAME, Input::Free);
         assert!(matches!(gone.state, State::Fall(_)));
+    }
+
+    // M23: the morning wave, windows that appear or close, and the late night.
+
+    const WAVE: f64 = 2.0;
+    const BUMP: f64 = 2.2;
+
+    fn greeter(world: &World) -> Critter {
+        let mut pet = interactive(world);
+        pet.body.reactions[Reaction::Wave as usize] = Some(WAVE);
+        pet.body.reactions[Reaction::Bump as usize] = Some(BUMP);
+        pet
+    }
+
+    #[test]
+    fn the_morning_wave_faces_the_screen_from_a_settled_stand_on_the_ground() {
+        let world = World::new(SCREEN, &[]);
+        let pet = greeter(&world);
+        let mut waving = pet;
+        assert!(waving.react(&world, Reaction::Wave));
+        assert_eq!(waving.yaw(REST_YAW), 0.0);
+        assert_eq!(waving.state.animation(), ("wave", false));
+        assert!(waving.state.animated_at_refresh_rate() && !waving.can_watch());
+        let (after, names) = run(&world, waving, WAVE + 0.05, Input::Free);
+        assert_eq!(names, ["wave", "idle"]);
+        assert!(matches!(after.state, State::Idle(remaining) if (remaining - 6.0).abs() < 0.05));
+        assert_eq!(after.feet, pet.feet);
+
+        let mut fresh = pet;
+        fresh.rest_age = 0.1;
+        let mut shifting = pet;
+        shifting.support_still = 0.1;
+        let mut seated = pet;
+        seated.state = State::Seated(4.0);
+        let mut fidgeting = pet;
+        fidgeting.fidget = Some(Fidget {
+            index: 0,
+            elapsed: 0.2,
+        });
+        let mut bare = pet;
+        bare.body.reactions[Reaction::Wave as usize] = None;
+        let window = sill(7, 400.0, 500.0, 500.0);
+        let sill_world = World::new(SCREEN, &[window]);
+        let mut perched = settled_on(&sill_world, window, 650.0);
+        perched.body = pet.body;
+        for mut pet in [fresh, shifting, seated, fidgeting, bare] {
+            assert!(!pet.react(&world, Reaction::Wave));
+        }
+        assert!(!perched.react(&sill_world, Reaction::Wave));
+        // A press ends it and gives the stand back.
+        let pressed = step(&world, waving, FRAME, Input::Pressed);
+        assert!(matches!(pressed.state, State::Idle(_)));
+    }
+
+    /// Steps until the pet stands again, listing the states it went through.
+    fn until_standing(world: &World, mut pet: Critter) -> (Critter, Vec<&'static str>) {
+        let mut names = vec![pet.state.name()];
+        for _ in 0..900 {
+            pet = step(world, pet, FRAME, Input::Free);
+            if names.last() != Some(&pet.state.name()) {
+                names.push(pet.state.name());
+            }
+            if matches!(pet.state, State::Idle(_)) {
+                return (pet, names);
+            }
+        }
+        panic!("never stood up again: {names:?}");
+    }
+
+    #[test]
+    fn a_window_closed_under_the_pet_drops_it_on_its_bottom_but_a_drag_does_not() {
+        let window = sill(7, 400.0, 500.0, 500.0);
+        let world = World::new(SCREEN, &[window]);
+        let mut pet = settled_on(&world, window, 650.0);
+        pet.body = greeter(&world).body;
+        pet.favorite_window = Some(7);
+
+        // Closed or minimized: the window is gone from the snapshot.
+        let empty = World::new(SCREEN, &[]);
+        let dropped = step(&empty, pet, FRAME, Input::Free);
+        assert!(matches!(dropped.state, State::Fall(_)) && dropped.bump);
+        let (stood, names) = until_standing(&empty, dropped);
+        assert_eq!(names, ["fall", "bump", "idle"]);
+        assert_eq!(stood.support(), Some(GROUND));
+        // It doesn't look back for a window that is gone.
+        let (_, after) = run(&empty, stood, 1.0, Input::Free);
+        assert!(!after.contains(&"look"), "{after:?}");
+
+        // The bump replaces the landing, then a fresh idle; nothing carries over.
+        let mut bumped = dropped;
+        while !matches!(bumped.state, State::React { .. }) {
+            bumped = step(&empty, bumped, FRAME, Input::Free);
+        }
+        assert_eq!(bumped.reaction(), Some((Reaction::Bump, 0.0)));
+        assert!(!bumped.bump && bumped.state.animated_at_refresh_rate());
+
+        // Dragged away too fast, or covered by another window: an ordinary landing.
+        let dragged = World::new(SCREEN, &[sill(7, 700.0, 300.0, 500.0)]);
+        let front = Window {
+            id: 8,
+            rect: Rect::from_origin_size(Point::new(600.0, 380.0), Point::new(200.0, 300.0)),
+        };
+        let covered = World::new(SCREEN, &[front, window]);
+        for moved in [dragged, covered] {
+            let fallen = step(&moved, pet, FRAME, Input::Free);
+            assert!(matches!(fallen.state, State::Fall(_)) && !fallen.bump);
+            let (_, names) = until_standing(&empty, fallen);
+            assert_eq!(names[..2], ["fall", "land"]);
+        }
+
+        // Without the clip it lands on its feet.
+        let mut bare = pet;
+        bare.body.reactions[Reaction::Bump as usize] = None;
+        let (_, names) = until_standing(&empty, step(&empty, bare, FRAME, Input::Free));
+        assert_eq!(names[..2], ["fall", "land"]);
+
+        // Caught on the way down, or outside free activity: the bump is forgotten.
+        let caught = step(&empty, dropped, FRAME, Input::Hold(dropped.feet));
+        let released = step(
+            &empty,
+            caught,
+            FRAME,
+            Input::Release {
+                feet: dropped.feet,
+                velocity: Point::default(),
+            },
+        );
+        let (_, names) = until_standing(&empty, released);
+        assert_eq!(names[..2], ["fall", "land"]);
+        let following =
+            step_with_activity(&empty, pet, FRAME, Input::Free, Activity::Follow, pet.feet);
+        assert!(!following.bump);
+        let following = step_with_activity(
+            &empty,
+            dropped,
+            FRAME,
+            Input::Free,
+            Activity::Stay,
+            pet.feet,
+        );
+        assert!(!following.bump);
+    }
+
+    const NEWCOMER: Window = Window {
+        id: 9,
+        rect: Rect {
+            left: 900.0,
+            top: 520.0,
+            right: 1_300.0,
+            bottom: 900.0,
+        },
+    };
+
+    /// A settled pet on the ground looking at the new window, going to claim it or not.
+    fn noticing(world: &World, claim: bool) -> Critter {
+        let mut pet = greeter(world);
+        pet.feet.x = 400.0;
+        assert!(pet.notice(world, NEWCOMER));
+        if let State::Notice {
+            claim: ref mut chosen,
+            ..
+        } = pet.state
+        {
+            *chosen = claim;
+        }
+        pet
+    }
+
+    #[test]
+    fn a_new_window_draws_a_look_then_sometimes_a_climb_onto_its_top() {
+        let world = World::new(SCREEN, &[NEWCOMER]);
+        let pet = noticing(&world, false);
+        assert_eq!(pet.noticing(), Some(NEWCOMER.rect.center()));
+        assert_eq!(pet.state.animation(), ("idle", true));
+        assert_eq!(pet.state.name(), "notice");
+        assert!(!pet.can_watch() && !pet.state.animated_at_refresh_rate());
+        assert_eq!(pet.state.shadow(), 1.0);
+        // A look, then the rest of the stand.
+        let (after, names) = run(&world, pet, NOTICE_SECONDS + 0.05, Input::Free);
+        assert_eq!(names, ["notice", "idle"]);
+        assert!(matches!(after.state, State::Idle(remaining) if (remaining - 4.5).abs() < 0.06));
+        assert_eq!((after.feet, after.random), (pet.feet, pet.random));
+        // Not again for a while.
+        let mut again = after;
+        again.state = State::Idle(6.0);
+        assert!(!again.notice(&world, NEWCOMER));
+        again.since_notice = NOTICE_REST;
+        assert!(again.notice(&world, NEWCOMER));
+
+        // Going to claim it: off to its nearest side, then up onto its top.
+        let claiming = noticing(&world, true);
+        let (set_off, names) = run(&world, claiming, NOTICE_SECONDS + 0.05, Input::Free);
+        assert_eq!(names, ["notice", "walk"]);
+        assert!(
+            matches!(set_off.state, State::Walk { wall: Some(id), .. } if id == left_side(NEWCOMER))
+        );
+        assert!(set_off.special_cooldown >= 18.0);
+        let mut climber = set_off;
+        for _ in 0..(40.0 / FRAME) as u32 {
+            climber = step(&world, climber, FRAME, Input::Free);
+            if climber.support() == Some(top_of(NEWCOMER)) {
+                break;
+            }
+        }
+        assert_eq!(climber.support(), Some(top_of(NEWCOMER)));
+
+        // A special move just made, a top too narrow to stand on, or one out of reach:
+        // it only looks.
+        let mut cooling = noticing(&world, true);
+        cooling.special_cooldown = 5.0;
+        let narrow = Window {
+            rect: Rect {
+                right: 960.0,
+                ..NEWCOMER.rect
+            },
+            ..NEWCOMER
+        };
+        let high = Window {
+            rect: Rect {
+                bottom: 600.0,
+                ..NEWCOMER.rect
+            },
+            ..NEWCOMER
+        };
+        let narrow_pet = noticing(&world, true);
+        let high_pet = noticing(&world, true);
+        for (world, pet) in [
+            (world, cooling),
+            (World::new(SCREEN, &[narrow]), narrow_pet),
+            (World::new(SCREEN, &[high]), high_pet),
+        ] {
+            let (_, names) = run(&world, pet, NOTICE_SECONDS + 0.05, Input::Free);
+            assert_eq!(names, ["notice", "idle"]);
+        }
+        let world = World::new(SCREEN, &[NEWCOMER]);
+
+        // Only from a stand with no fidget; a press or another mode ends the look.
+        let mut seated = greeter(&world);
+        seated.state = State::Seated(4.0);
+        let mut fidgeting = greeter(&world);
+        fidgeting.fidget = Some(Fidget {
+            index: 0,
+            elapsed: 0.2,
+        });
+        for mut pet in [seated, fidgeting] {
+            assert!(!pet.notice(&world, NEWCOMER));
+        }
+        let pressed = step(&world, pet, FRAME, Input::Pressed);
+        assert!(matches!(pressed.state, State::Idle(remaining) if remaining > 5.9));
+        let staying = step_with_activity(&world, pet, FRAME, Input::Free, Activity::Stay, pet.feet);
+        assert!(matches!(staying.state, State::Sit(_)));
+        // While it looks, no show, fidget or sleep starts.
+        let mut busy = pet;
+        busy.prop_wait = FRAME;
+        busy.fidget_wait = FRAME;
+        busy.body.fidgets = FIDGETS;
+        busy.body.props[PropKind::Umbrella as usize] = test_motion(3.6);
+        let busy = step(&world, busy, FRAME, Input::Free);
+        assert!(matches!(busy.state, State::Notice { .. }) && busy.fidget().is_none());
+        let mut drowsy = busy;
+        assert!(!drowsy.fall_asleep(&world));
+    }
+
+    #[test]
+    fn about_a_third_of_noticed_windows_are_claimed_and_from_a_sill_by_a_jump() {
+        let world = World::new(SCREEN, &[NEWCOMER]);
+        let claims = (0..600)
+            .filter(|&seed| {
+                let mut pet = greeter(&world);
+                pet.notice_random = seed;
+                pet.notice(&world, NEWCOMER);
+                matches!(pet.state, State::Notice { claim: true, .. })
+            })
+            .count();
+        assert!((160..=240).contains(&claims), "{claims}");
+
+        // From another window's top, a hesitation and then a jump across.
+        let home = sill(7, 450.0, 560.0, 400.0);
+        let world = World::new(SCREEN, &[NEWCOMER, home]);
+        let mut pet = settled_on(&world, home, 800.0);
+        pet.body = greeter(&world).body;
+        pet.body.hesitate_seconds = Some(1.7);
+        pet.special_cooldown = 0.0;
+        assert!(pet.notice(&world, NEWCOMER));
+        if let State::Notice { ref mut claim, .. } = pet.state {
+            *claim = true;
+        }
+        let (set_off, names) = run(&world, pet, NOTICE_SECONDS + 0.05, Input::Free);
+        assert_eq!(names, ["notice", "hesitate"]);
+        assert!(
+            matches!(set_off.state, State::Hesitate { leap, .. } if leap.target == top_of(NEWCOMER))
+        );
+    }
+
+    #[test]
+    fn late_at_night_sleepy_fidgets_come_twice_as_often_and_never_twice_running() {
+        let mut body = NAIWA;
+        body.fidgets = [Some(1.5); MAX_FIDGETS];
+        body.sleepy[2] = true;
+        body.sleepy[7] = true;
+        let share = |night: bool| {
+            let mut random = 5;
+            let mut last = None;
+            let mut sleepy = 0;
+            let rounds = 40_000;
+            for _ in 0..rounds {
+                let candidates: Vec<usize> = (0..MAX_FIDGETS)
+                    .filter(|&index| Some(index) != last)
+                    .collect();
+                let pick = pick_fidget(&candidates, &body, night, unit_random(&mut random));
+                assert_ne!(Some(pick), last);
+                sleepy += usize::from(body.sleepy[pick]);
+                last = Some(pick);
+            }
+            sleepy as f64 / f64::from(rounds)
+        };
+        let (day, night) = (share(false), share(true));
+        println!("sleepy fidgets: {day:.3} of picks by day, {night:.3} at night");
+        assert!((0.23..0.27).contains(&day) && (0.47..0.53).contains(&night));
+        // Without sleepy fidgets the night picks the same as the day.
+        let plain = NAIWA;
+        for roll in [0.0, 0.3, 0.7, 0.99] {
+            assert_eq!(
+                pick_fidget(&[0, 1, 2], &plain, true, roll),
+                pick_fidget(&[0, 1, 2], &plain, false, roll)
+            );
+        }
+
+        // Two sleepy of three: at night only those two, taking turns.
+        let world = World::new(SCREEN, &[]);
+        let mut pet = fidgety(&world);
+        pet.body.sleepy = [false, true, true, false, false, false, false, false];
+        let played = |mut pet: Critter| {
+            let mut indices = Vec::new();
+            for _ in 0..(30.0 * 60.0 / FRAME) as u32 {
+                let before = pet.fidget();
+                pet = step(&world, pet, FRAME, Input::Free);
+                if let Some(fidget) = pet.fidget()
+                    && before.is_none()
+                {
+                    indices.push(fidget.index);
+                }
+            }
+            indices
+        };
+        let by_day = played(pet);
+        pet.set_night(true);
+        let at_night = played(pet);
+        println!("by day {by_day:?}, at night {at_night:?}");
+        assert!(by_day.contains(&0) && at_night.len() >= 15);
+        assert!(at_night.iter().all(|&index| index != 0));
     }
 }

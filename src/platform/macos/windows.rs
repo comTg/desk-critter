@@ -60,6 +60,7 @@ impl WindowPoller {
             events,
             counts: Arc::clone(&counts),
             snapshot: Vec::new(),
+            fresh: false,
             track,
             report_first_poll,
             trace,
@@ -106,6 +107,8 @@ struct Worker {
     events: EventLoopProxy<OverlayEvent>,
     counts: Arc<Counts>,
     snapshot: Vec<Window>,
+    /// The first poll after resuming is sent even if unchanged: it is the new baseline.
+    fresh: bool,
     track: bool,
     report_first_poll: bool,
     trace: bool,
@@ -124,6 +127,7 @@ impl Worker {
             let reply = match request {
                 Ok(Request::Running(running)) => {
                     next = (self.track && running).then_some(now);
+                    self.fresh = running;
                     None
                 }
                 Ok(Request::Attached(attached)) => {
@@ -180,7 +184,7 @@ impl Worker {
         if period == ATTACHED_PERIOD {
             self.counts.fast_polls.fetch_add(1, Ordering::Relaxed);
         }
-        if windows == self.snapshot {
+        if !std::mem::take(&mut self.fresh) && windows == self.snapshot {
             return None;
         }
         self.snapshot.clone_from(&windows);

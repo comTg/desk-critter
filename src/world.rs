@@ -2,6 +2,9 @@ use crate::motion::Point;
 
 const SIDE_CLEARANCE: f64 = 65.0;
 const EDGE_TOLERANCE: f64 = 1e-6;
+/// The most windows that may appear between two snapshots and still be noticed; more at
+/// once is a switch of desktop or Space, not a window being opened.
+const NEW_AT_ONCE: usize = 2;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Rect {
@@ -262,6 +265,33 @@ impl World {
             .copied()
             .find(|surface| surface.id == id && surface.contains(point))
     }
+
+    /// Whether the window is still in the snapshot at all, wherever it is and whatever
+    /// covers it: false once it is closed, minimized or hidden.
+    pub fn has_window(&self, id: u32) -> bool {
+        self.windows.iter().any(|window| window.id == id)
+    }
+}
+
+/// The front-most window in `after` that was not in `before`, overlaps `screen` and is not
+/// hidden whole behind one window in front of it. Windows that only changed places in the
+/// stacking order are not new; none is noticed when more than a couple appear at once.
+pub fn appeared(before: &[u32], after: &[Window], screen: Rect) -> Option<Window> {
+    let new = |window: &&Window| !before.contains(&window.id);
+    if after.iter().filter(new).count() > NEW_AT_ONCE {
+        return None;
+    }
+    after
+        .iter()
+        .enumerate()
+        .find(|&(index, window)| {
+            !before.contains(&window.id)
+                && overlaps(window.rect, screen)
+                && !after[..index]
+                    .iter()
+                    .any(|front| front.rect.fits(window.rect))
+        })
+        .map(|(_, window)| *window)
 }
 
 fn overlaps(a: Rect, b: Rect) -> bool {
@@ -393,6 +423,49 @@ mod tests {
         for edge in [Edge::Top, Edge::Left, Edge::Right] {
             assert!(spans(&flipped, 10, edge).is_empty());
         }
+    }
+
+    #[test]
+    fn a_new_window_is_one_that_was_not_there_before_on_the_same_screen() {
+        let screen = rect(0.0, 24.0, 1000.0, 800.0);
+        let window = |id, left| Window {
+            id,
+            rect: rect(left, 300.0, left + 300.0, 600.0),
+        };
+        let (a, b, c) = (window(1, 100.0), window(2, 400.0), window(3, 600.0));
+        // Nothing new, however the stacking order changed.
+        assert_eq!(appeared(&[1, 2], &[a, b], screen), None);
+        assert_eq!(appeared(&[1, 2], &[b, a], screen), None);
+        // A window closing is not one appearing.
+        assert_eq!(appeared(&[1, 2], &[b], screen), None);
+        assert_eq!(appeared(&[1, 2], &[c, b, a], screen), Some(c));
+        // A window that was minimized and comes back appears again.
+        assert_eq!(appeared(&[2], &[a, b], screen), Some(a));
+        // Of two new ones, the front-most; one on another display doesn't count.
+        let away = Window {
+            id: 4,
+            rect: rect(1200.0, 300.0, 1500.0, 600.0),
+        };
+        assert_eq!(appeared(&[2], &[away, a, b], screen), Some(a));
+        assert_eq!(appeared(&[2], &[away, b], screen), None);
+        // One opened behind a maximized window can't be seen; one partly in view can.
+        let maximized = Window {
+            id: 5,
+            rect: screen,
+        };
+        assert_eq!(appeared(&[5], &[maximized, c], screen), None);
+        assert_eq!(appeared(&[5], &[maximized, c, a], screen), None);
+        let half = Window {
+            id: 5,
+            rect: rect(0.0, 24.0, 700.0, 800.0),
+        };
+        assert_eq!(appeared(&[5], &[half, c], screen), Some(c));
+        // Three at once is a switch of desktop.
+        assert_eq!(appeared(&[], &[a, b, c], screen), None);
+        assert_eq!(appeared(&[1], &[a, b, c, away], screen), None);
+
+        let world = World::new(screen, &[b, a]);
+        assert!(world.has_window(1) && world.has_window(2) && !world.has_window(3));
     }
 
     #[test]

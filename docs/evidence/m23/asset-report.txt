@@ -1,0 +1,40 @@
+M23 asset report: tools/add-naiwa-m23.py (revision 2: bump fixed for between-key floor dips)
+Machine: Windows 11 Pro 10.0.26300, Blender 5.1.2 (headless, --factory-startup)
+Source:  git HEAD assets/pets/naiwa/model.glb  1739404 bytes  sha256 613ad8852cb8801dc03697e77b8d03314b15b0687d4e2e4d502b523ae3aac713
+
+$ "D:/Blender Foundation/Blender 5.1/blender.exe" -b --factory-startup --python-exit-code 1 --python tools/add-naiwa-m23.py -- <HEAD model.glb> <scratch>/m23-asset/model.glb
+rub-eyes  2.24 s  321 keys in 10 moving tracks 18 channels ~  8709 bytes; soles slip 0.000 pt from 0.00 s, lowest +0.000 pt at 873 times
+wave      1.98 s  392 keys in 13 moving tracks 18 channels ~  9749 bytes; soles slip 0.263 pt from 0.00 s, lowest -0.119 pt at 769 times
+bump      2.30 s  869 keys in 19 moving tracks 19 channels ~ 19439 bytes; soles slip 0.194 pt from 0.87 s, lowest -0.199 pt at 1081 times
+GLB 1739404 -> 1789428 bytes
+
+Columns: clip, seconds, keys (summed over tracks), moving tracks, channels written, ~bytes added (accessor data + channel/sampler JSON),
+max planted-sole slip (points at the medium size, 140 pt tall) from the first planted beat, lowest body point vs idle's floor (points).
+Slip and lowest are checked the way the app plays the thinned tracks: at every key time of any track plus 8 steps between each
+pair, every body vertex skinned. Enforced: slip < 0.5 pt, lowest > -0.5 pt, rub-eyes <= 15000 bytes, wave/bump <= 40000 bytes,
+GLB <= 2000000 bytes, and every other clip, mesh, skin, node and material decodes byte-identical to the source.
+
+Output:  model.glb  1789428 bytes  sha256 d16446a822af69802ef50284d65ce4fb4484613330af553fa2d477ccf8a0d1cb
+
+Idempotency: rerun on its own output
+rub-eyes  2.24 s  321 keys in 10 moving tracks 18 channels ~  8709 bytes; soles slip 0.000 pt from 0.00 s, lowest +0.000 pt at 873 times
+wave      1.98 s  392 keys in 13 moving tracks 18 channels ~  9749 bytes; soles slip 0.263 pt from 0.00 s, lowest -0.119 pt at 769 times
+bump      2.30 s  869 keys in 19 moving tracks 19 channels ~ 19439 bytes; soles slip 0.194 pt from 0.87 s, lowest -0.199 pt at 1081 times
+GLB 1789428 -> 1789428 bytes
+rerun sha256              d16446a822af69802ef50284d65ce4fb4484613330af553fa2d477ccf8a0d1cb
+from integrated asset     d16446a822af69802ef50284d65ce4fb4484613330af553fa2d477ccf8a0d1cb  (source: working-tree assets/pets/naiwa/model.glb with the revision-1 clips)
+
+Against the revision-1 output (sha256 6cd37ac9...): clip order identical: True;rub-eyes: identical;wave: identical;bump: CHANGED; all other clips identical.
+
+Independent check, clips decoded from the output file, sampled at every key time and every fraction k/n (n = 2..8) between:
+bump: slip from 0.87 s = 0.265 pt
+bump: slip from 0.95 s = 0.199 pt
+bump: 2971 times, lowest -0.199 pt at 0.9739 s; next [(-0.177, 0.9718), (-0.173, 0.9716), (-0.169, 0.9712), (-0.163, 0.9706)]
+rub-eyes: slip from 0.00 s = 0.000 pt
+rub-eyes: 2399 times, lowest +0.000 pt at 0.0000 s; next [(0.0, 0.0021), (0.0, 0.0024), (0.0, 0.0027), (0.0, 0.0033)]
+wave: slip from 0.00 s = 0.263 pt
+wave: 2113 times, lowest -0.119 pt at 1.1745 s; next [(-0.119, 0.8145), (-0.112, 0.8166), (-0.112, 1.1766), (-0.111, 1.1769)]
+
+Khronos glTF Validator 2.0.0-dev.3.10 (validateBytes): validator 2.0.0-dev.3.10 errors 0 warnings 0 infos 0 hints 0 animations 48 nodes undefined materials 11 totalTriangleCount 11988 
+
+Clip order: 45 existing clips unchanged, then rub-eyes (45), wave (46), bump (47). Durations 2.24 s, 1.98 s, 2.30 s.

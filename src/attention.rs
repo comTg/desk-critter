@@ -38,8 +38,10 @@ pub const TICKLE_AFTER: f64 = 4.0;
 const SWING: f64 = 0.6;
 const SWINGS: usize = 4;
 const SWING_WINDOW: f64 = 1.5;
-/// Seconds of a still cursor before a pet in free activity falls asleep.
+/// Seconds of a still cursor before a pet in free activity falls asleep, by day and late
+/// at night.
 pub const AWAY: f64 = 300.0;
+pub const NIGHT_AWAY: f64 = 120.0;
 /// The least time between two startles, in seconds.
 pub const STARTLE_REST: f64 = 6.0;
 

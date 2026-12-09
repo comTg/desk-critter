@@ -3,6 +3,7 @@
 mod animation;
 mod attention;
 mod behavior;
+mod clock;
 mod deck;
 mod model;
 mod motion;

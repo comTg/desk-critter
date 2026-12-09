@@ -1,0 +1,84 @@
+M23 live check on Windows (2026-12-09): desk-critter.exe --mode pet --seed 4 --trace --config <fresh empty TOML>, small size,
+driven by a local PowerShell script; the test window is a WinForms window created top-most and shown without taking focus. The display was throttled (~4 frames/s), so the
+simulation ran slower than wall time; t= is the app's elapsed time.
+
+== live3: driver timeline (wall seconds) ==
+
+    0.1s started pet pid=49056
+    2.0s wave: t=1.042 state=wave feet=960.00,1032.00 support=screen:Top
+    5.0s config after the wave: paused = false | hidden = false | size = "small" | activity = "free" | current-screen-only = false | hide-fullscreen = true | start-at-login = false | greeted = "2026-12-09"
+    6.0s display: seed=4 visible=Rect { left: 0.0, top: 0.0, right: 1920.0, bottom: 1032.0 } feet_bounds=Rect { left: 65.0, top: 148.0, right: 1855.0, bottom: 1032.0 }; physical work area {X=0,Y=0,Width=3840,Height=2064}; scale 2
+    7.0s [close #1] test window 2693530 at logical (1130, 732) size 420 x 280, pet at x=960
+    7.0s   noticed: t=5.991 state=notice feet=960.00,1032.00 support=screen:Top
+   30.9s   on its top: t=29.829 state=idle feet=1211.52,732.00 support=2693530:Top
+   33.9s   close the window under the pet
+   36.2s   fell: t=33.021 state=fall feet=1211.52,732.05 support=-
+   36.2s   landed: t=35.087 state=bump feet=1211.52,1032.00 support=screen:Top
+   58.9s [minimize #1] test window 858812 at logical (1381.52, 732) size 420 x 280, pet at x=1211.52
+   62.9s   not noticed (the pet was busy); closing it
+   77.5s [minimize #2] test window 400528 at logical (676.12, 732) size 420 x 280, pet at x=1266.12
+   81.7s   not noticed (the pet was busy); closing it
+   96.3s [minimize #3] test window 203580 at logical (760.78, 732) size 420 x 280, pet at x=1350.78
+   96.7s   noticed: t=95.607 state=notice feet=1350.78,1032.00 support=screen:Top
+  120.4s   on its top: t=119.360 state=idle feet=1099.48,732.00 support=203580:Top
+  123.4s   minimize the window under the pet
+  125.3s   fell: t=122.537 state=fall feet=1099.48,732.36 support=-
+  125.3s   landed: t=124.344 state=bump feet=1099.48,1032.00 support=screen:Top
+  148.5s done
+-- state changes (app time) --
+t=0.000 state=idle support=screen:Top
+t=1.042 state=wave support=screen:Top
+t=2.865 state=idle support=screen:Top
+t=5.991 state=notice support=screen:Top
+t=9.656 state=walk support=screen:Top
+t=18.062 state=jump support=-
+t=18.325 state=climb support=2693530:Left
+t=26.958 state=climb-top support=2693530:Left
+t=29.829 state=idle support=2693530:Top
+t=33.021 state=fall support=-
+t=35.087 state=bump support=screen:Top
+t=37.453 state=idle support=screen:Top
+t=49.467 state=think support=screen:Top
+t=60.112 state=idle support=screen:Top
+t=65.728 state=idle feet=1211.52,1032.00
+t=67.539 state=idle support=screen:Top
+t=72.486 state=walk support=screen:Top
+t=81.138 state=idle support=screen:Top
+t=95.607 state=notice support=screen:Top
+t=99.242 state=walk support=screen:Top
+t=107.600 state=jump support=-
+t=107.863 state=climb support=203580:Right
+t=116.488 state=climb-top support=203580:Right
+t=119.360 state=idle support=203580:Top
+t=122.537 state=fall support=-
+t=124.344 state=bump support=screen:Top
+t=126.687 state=idle support=screen:Top
+t=143.717 state=sit support=screen:Top
+
+== live4: driver timeline (wall seconds) ==
+
+    0.0s started pet pid=18020
+    2.2s wave: t=1.187 state=wave feet=960.00,1032.00 support=screen:Top
+    5.2s config after the wave: paused = false | hidden = false | size = "small" | activity = "free" | current-screen-only = false | hide-fullscreen = true | start-at-login = false | greeted = "2026-12-09"
+    5.6s display: seed=4 visible=Rect { left: 0.0, top: 0.0, right: 1920.0, bottom: 1032.0 } feet_bounds=Rect { left: 65.0, top: 148.0, right: 1855.0, bottom: 1032.0 }; physical work area {X=0,Y=0,Width=3840,Height=2064}; scale 2
+    6.2s [move #1] test window 924822 at logical (1130, 732) size 420 x 280, pet at x=960
+    6.4s   noticed: t=5.356 state=notice feet=960.00,1032.00 support=screen:Top
+   30.3s   on its top: t=29.245 state=idle feet=1211.52,732.00 support=924822:Top
+   33.3s   move the window under the pet
+   36.1s   fell: t=33.181 state=fall feet=1211.52,737.90 support=-
+   36.1s   landed: t=35.017 state=land feet=1211.52,1032.00 support=screen:Top
+   59.2s done
+-- state changes (app time) --
+t=0.000 state=idle support=screen:Top
+t=1.187 state=wave support=screen:Top
+t=3.012 state=idle support=screen:Top
+t=5.356 state=notice support=screen:Top
+t=9.049 state=walk support=screen:Top
+t=17.461 state=jump support=-
+t=17.712 state=climb support=924822:Left
+t=26.354 state=climb-top support=924822:Left
+t=29.245 state=idle support=924822:Top
+t=33.181 state=fall support=-
+t=35.017 state=land support=screen:Top
+t=36.537 state=idle support=screen:Top
+t=48.583 state=think support=screen:Top

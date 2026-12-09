@@ -1,5 +1,6 @@
 use crate::animation::Action;
 use crate::behavior::{self, Critter, Input, State};
+use crate::clock::Day;
 use crate::model::Pet;
 use crate::motion::{Mode, Point, Track, WINDOW_SIZE};
 use crate::prop::PropPhase;
@@ -53,6 +54,15 @@ pub fn apply_command(
         next.save(path)?;
     }
     Ok(next)
+}
+
+/// Notes the day of the morning wave in the settings and saves them. A failed write is
+/// reported and otherwise let go: the pet still knows it waved today.
+pub fn record_greeting(settings: &mut Settings, day: Day, path: &Path) {
+    settings.greeted = Some(day);
+    if let Err(error) = settings.save(path) {
+        eprintln!("desk-critter: could not record the morning greeting: {error}");
+    }
 }
 
 pub fn render_center(feet: Point, size: f64, height: f32) -> Point {
@@ -584,7 +594,7 @@ mod tests {
         let mut elapsed = 0.0;
         let props = pet.body.props.iter().flatten().count();
         let fidgets = pet.body.fidgets.iter().flatten().count();
-        assert_eq!(fidgets, 7);
+        assert_eq!(fidgets, 8);
         for index in 0..pet.demo_len() - props - fidgets {
             let action = pet.demo_action(index);
             let duration = f64::from(pet.rig.clips[action.clip].duration);
@@ -880,6 +890,33 @@ mod tests {
         assert!(paused.click_through && paused.paused);
         assert!(!load_settings(&path).click_through);
         fs::remove_dir_all(&folder).unwrap();
+    }
+
+    #[test]
+    fn the_greeting_day_is_saved_with_the_settings_and_a_failed_write_is_let_go() {
+        let day = Day::new(2026, 12, 9).unwrap();
+        let folder = scratch("greeted");
+        let path = folder.join("settings.toml");
+        let mut settings = Settings {
+            paused: true,
+            ..Settings::default()
+        };
+        record_greeting(&mut settings, day, &path);
+        assert_eq!(settings.greeted, Some(day));
+        assert_eq!(load_settings(&path), settings);
+        // A later setting keeps the day.
+        let resumed = apply_command(settings, Command::Pause, &path, |_| Ok(())).unwrap();
+        assert_eq!(load_settings(&path).greeted, Some(day));
+        assert!(!resumed.paused);
+        fs::remove_dir_all(&folder).unwrap();
+
+        // Where the file can't be written, the day is still kept for this run.
+        let blocker = scratch("greeted-blocked");
+        fs::write(&blocker, b"").unwrap();
+        let mut settings = Settings::default();
+        record_greeting(&mut settings, day, &blocker.join("settings.toml"));
+        assert_eq!(settings.greeted, Some(day));
+        fs::remove_file(&blocker).unwrap();
     }
 
     #[test]

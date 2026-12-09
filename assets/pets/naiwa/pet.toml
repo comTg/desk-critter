@@ -11,8 +11,11 @@ foot-origin = [0.0, 0.0, 0.0]
 climb-top-root = "root_motion"
 # The ride clip holds its arms-out pose here while the window under the pet keeps moving.
 ride-hold-seconds = 0.50
-# Short clips played now and then over a settled idle, from tools/add-naiwa-fidgets.py.
-fidgets = ["sneeze", "scratch-belly", "yawn", "wiggle-toes", "stomp", "hiccup", "scratch-head"]
+# Short clips played now and then over a settled idle, from tools/add-naiwa-fidgets.py;
+# rub-eyes is from tools/add-naiwa-m23.py.
+fidgets = ["sneeze", "scratch-belly", "yawn", "wiggle-toes", "stomp", "hiccup", "scratch-head", "rub-eyes"]
+# Late at night these come twice as often.
+sleepy-fidgets = ["yawn", "rub-eyes"]
 # Strokes over this joint's hit capsules count as petting; effects float over it.
 head-joint = "head"
 # The turn toward the cursor, shared from the chest up.
@@ -59,6 +62,9 @@ jump-rope = "jump-rope"
 sunbathe = "sunbathe"
 butterfly = "butterfly"
 hang = "hang"
+# M23: the morning wave and the bump after a window closes under it, from tools/add-naiwa-m23.py.
+wave = "wave"
+bump = "bump"
 
 # Visibility matches VISIBLE in each tools/add-naiwa-*.py script.
 [cola]

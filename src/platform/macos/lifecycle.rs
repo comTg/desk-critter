@@ -1,4 +1,5 @@
 use super::{AppResult, OverlayEvent, PointerView};
+use crate::clock::LocalTime;
 use crate::motion::Point;
 use crate::settings::replace_file;
 use crate::world::Rect;
@@ -13,6 +14,25 @@ use objc2_app_kit::{
 };
 use objc2_foundation::NSNotificationCenter;
 use std::{fs, io, path::PathBuf};
+
+pub fn local_time() -> Option<LocalTime> {
+    // SAFETY: time and localtime_r write only to the stack values passed to them.
+    let fields = unsafe {
+        let now = libc::time(std::ptr::null_mut());
+        let mut fields: libc::tm = std::mem::zeroed();
+        if libc::localtime_r(&now, &mut fields).is_null() {
+            return None;
+        }
+        fields
+    };
+    LocalTime::new(
+        u16::try_from(fields.tm_year + 1900).ok()?,
+        u8::try_from(fields.tm_mon + 1).ok()?,
+        u8::try_from(fields.tm_mday).ok()?,
+        u8::try_from(fields.tm_hour).ok()?,
+        u8::try_from(fields.tm_min).ok()?,
+    )
+}
 
 pub fn displays(mtm: MainThreadMarker) -> Option<(f64, Vec<Rect>)> {
     let screens = NSScreen::screens(mtm);

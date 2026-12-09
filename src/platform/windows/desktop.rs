@@ -1,9 +1,10 @@
 use super::Event;
+use crate::clock::LocalTime;
 use crate::motion::Point;
 use crate::world::{Rect, Window};
 use std::{cell::RefCell, ffi::c_void, io, mem::size_of, ptr};
 use windows_sys::Win32::{
-    Foundation::{ERROR_FILE_NOT_FOUND, HWND, LPARAM, POINT, RECT, WIN32_ERROR},
+    Foundation::{ERROR_FILE_NOT_FOUND, HWND, LPARAM, POINT, RECT, SYSTEMTIME, WIN32_ERROR},
     Graphics::{
         Dwm::{DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS, DwmGetWindowAttribute},
         Gdi::{
@@ -11,6 +12,7 @@ use windows_sys::Win32::{
             MONITORINFO, MonitorFromWindow,
         },
     },
+    System::SystemInformation::GetLocalTime,
     UI::{
         Accessibility::{HWINEVENTHOOK, SetWinEventHook, UnhookWinEvent},
         HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI},
@@ -74,6 +76,19 @@ unsafe extern "system" fn monitor(handle: HMONITOR, _: HDC, _: *mut RECT, contex
         }
     }
     1
+}
+
+pub fn local_time() -> Option<LocalTime> {
+    let mut now = SYSTEMTIME::default();
+    // SAFETY: the system writes the local time to a valid stack variable.
+    unsafe { GetLocalTime(&mut now) };
+    LocalTime::new(
+        now.wYear,
+        u8::try_from(now.wMonth).ok()?,
+        u8::try_from(now.wDay).ok()?,
+        u8::try_from(now.wHour).ok()?,
+        u8::try_from(now.wMinute).ok()?,
+    )
 }
 
 pub fn cursor() -> Point {

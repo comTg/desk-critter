@@ -4,7 +4,7 @@ mod login;
 use super::actor::Actor;
 use super::common::{
     AppResult, LIFECYCLE_PERIOD, Options, POINTER_PERIOD, Simulation, USAGE, advance,
-    apply_command, centered_origin, load_settings, pixels, screen_at, screen_clip,
+    apply_command, centered_origin, load_settings, pixels, record_greeting, screen_at, screen_clip,
 };
 use super::tray::{Command, Tray};
 use super::update::{self, Status, Updater};
@@ -257,6 +257,10 @@ impl ApplicationHandler<Event> for App {
                 events.exit();
                 return;
             }
+            if let Some(day) = overlay.actor.take_greeting() {
+                record_greeting(&mut self.settings, day, &self.path);
+                overlay.settings.greeted = self.settings.greeted;
+            }
             [
                 Some(overlay.next_frame),
                 Some(overlay.next_pointer),
@@ -345,6 +349,7 @@ impl Overlay {
         let work = virtual_rect(monitor.work, monitor.scale);
         let mut actor = Actor::new(pet, options, work, settings.size.scale());
         actor.set_click_through(settings.click_through);
+        actor.keep_time(desktop::local_time, settings.greeted);
         let origin = centered_origin(actor.focus(), actor.viewport, monitor.scale);
         let [width, height] = pixels(actor.viewport, monitor.scale);
         let window = events.create_window(
@@ -522,6 +527,7 @@ impl Overlay {
         } else {
             self.tracking = None;
             self.windows_due = None;
+            self.actor.forget_windows();
             self.actor.cancel_pointer();
             self.stopped_at.get_or_insert(now);
             self.capture(false);
@@ -732,6 +738,14 @@ impl Overlay {
                 if snapshot != self.window_snapshot {
                     self.window_snapshot = snapshot;
                     self.update_world();
+                    self.next_frame = now;
+                }
+                // Every read counts, so the first after resuming sets the baseline.
+                if self.actor.mode == Mode::Pet
+                    && self
+                        .actor
+                        .observe_windows(&self.world_windows(), self.settings.activity)
+                {
                     self.next_frame = now;
                 }
             }

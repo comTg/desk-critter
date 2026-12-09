@@ -17,7 +17,7 @@ use std::{collections::BTreeMap, error::Error, fs, io, ops::Range, path::Path};
 
 const STATES: [&str; 7] = ["idle", "walk", "climb", "fall", "land", "dangle", "sit"];
 const SCENE_STATES: [&str; 4] = ["rain", "door-enter", "door-exit", "butterfly"];
-const OPTIONAL_STATES: [&str; 17] = [
+const OPTIONAL_STATES: [&str; 19] = [
     "climb-top",
     "lie",
     "think",
@@ -35,11 +35,13 @@ const OPTIONAL_STATES: [&str; 17] = [
     "wake-lie",
     "wake-sit",
     "hang",
+    "wave",
+    "bump",
 ];
 /// Seconds a fidget clip may last.
 const FIDGET_SECONDS: std::ops::RangeInclusive<f64> = 0.8..=3.0;
 /// One-shot states, as opposed to loops, when the demo plays every mapping in turn.
-const ONE_SHOTS: [&str; 18] = [
+const ONE_SHOTS: [&str; 20] = [
     "land",
     "sit",
     "climb-top",
@@ -58,6 +60,8 @@ const ONE_SHOTS: [&str; 18] = [
     "wake-lie",
     "wake-sit",
     "hang",
+    "wave",
+    "bump",
 ];
 /// How much wider than its hit capsule the head counts as being touched by a stroke.
 const HEAD_SLACK: f32 = 1.5;
@@ -107,6 +111,9 @@ struct PetConfig {
     /// Short clips to play now and then over a settled idle; none when left out.
     #[serde(default)]
     fidgets: Vec<String>,
+    /// The fidgets that look sleepy, played more often late at night.
+    #[serde(default)]
+    sleepy_fidgets: Vec<String>,
     /// The joint whose hit capsules are the head, for strokes and effects over it.
     head_joint: Option<String>,
     /// Joints that turn toward the cursor, from the root outward along one chain.
@@ -385,6 +392,20 @@ impl Asset {
             .unwrap_or_default();
         if fidget_names.len() > MAX_FIDGETS {
             return Err(format!("pet.toml lists more than {MAX_FIDGETS} fidgets").into());
+        }
+        let mut sleepy = [false; MAX_FIDGETS];
+        for name in config
+            .as_mut()
+            .map(|config| std::mem::take(&mut config.sleepy_fidgets))
+            .unwrap_or_default()
+        {
+            let slot = fidget_names
+                .iter()
+                .position(|fidget| *fidget == name)
+                .ok_or_else(|| {
+                    format!("pet.toml sleepy fidget {name} is not one of the fidgets")
+                })?;
+            sleepy[slot] = true;
         }
         if let Some(config) = &mut config {
             for state in SCENE_STATES {
@@ -683,6 +704,7 @@ impl Asset {
                     butterfly,
                     hang_seconds,
                     fidgets,
+                    sleepy,
                     reactions,
                     lie_sleep,
                     sit_sleep,
@@ -801,6 +823,8 @@ impl Pet {
                         | "wake-lie"
                         | "wake-sit"
                         | "hang"
+                        | "wave"
+                        | "bump"
                 ),
                 quick_entry: name == "poke",
             }
@@ -1891,6 +1915,11 @@ mod tests {
     /// The widest sideways travel of a sole point while it stays on the floor, and the
     /// lowest point of the body, in points. A sole may travel once it has lifted off.
     fn planted_slip(pet: &Pet, vertices: &[Vertex], action: Action) -> (f32, f32) {
+        planted_slip_from(pet, vertices, action, 0.0)
+    }
+
+    /// The same, from `from` seconds into the clip on.
+    fn planted_slip_from(pet: &Pet, vertices: &[Vertex], action: Action, from: f32) -> (f32, f32) {
         let mut animator = Animator::new(&pet.rig, action);
         let soles: Vec<_> = vertices
             .iter()
@@ -1900,6 +1929,9 @@ mod tests {
         let mut anchors = vec![None; soles.len()];
         let (mut slip, mut lowest) = (0.0_f32, f32::INFINITY);
         for time in sample_times(&pet.rig.clips[action.clip], 8) {
+            if time < from {
+                continue;
+            }
             let pose = animator.sample(&pet.rig, f64::from(time));
             for (anchor, vertex) in anchors.iter_mut().zip(&soles) {
                 let point = skinned(pose, vertex);
@@ -1924,7 +1956,7 @@ mod tests {
     fn naiwa_fidgets_start_and_end_on_idle_with_planted_soles() {
         let Asset { pet, vertices, .. } = Asset::load_bundled_body().unwrap();
         let idle = *Animator::new(&pet.rig, pet.action("idle", true)).sample(&pet.rig, 0.0);
-        assert_eq!(pet.fidget_clips.len(), 7);
+        assert_eq!(pet.fidget_clips.len(), 8);
         for (index, &clip) in pet.fidget_clips.iter().enumerate() {
             let name = &pet.rig.clips[clip].name;
             let seconds = pet.body.fidgets[index].unwrap();
@@ -2108,6 +2140,7 @@ mod tests {
         };
         let mut none = config();
         none.fidgets.clear();
+        none.sleepy_fidgets.clear();
         let asset = Asset::from_glb(bytes, Some(none)).unwrap();
         assert!(asset.pet.body.fidgets.iter().all(Option::is_none));
         assert!(asset.pet.fidget_clips.is_empty());
@@ -2116,10 +2149,25 @@ mod tests {
         assert!(Asset::from_glb(bytes, Some(missing)).is_err());
         let mut long = config();
         long.fidgets = vec!["stretch".to_owned()];
+        long.sleepy_fidgets.clear();
         assert!(Asset::from_glb(bytes, Some(long)).is_err());
         let mut many = config();
         many.fidgets = vec!["yawn".to_owned(); MAX_FIDGETS + 1];
         assert!(Asset::from_glb(bytes, Some(many)).is_err());
+        // Sleepy fidgets must be among the fidgets; Naiwa's are the yawn and rubbing its eyes.
+        let mut stranger = config();
+        stranger.sleepy_fidgets = vec!["stretch".to_owned()];
+        assert!(Asset::from_glb(bytes, Some(stranger)).is_err());
+        let pet = Asset::from_glb(bytes, Some(config())).unwrap().pet;
+        let sleepy: Vec<_> = (0..MAX_FIDGETS)
+            .filter(|&slot| pet.body.sleepy[slot])
+            .map(|slot| pet.rig.clips[pet.fidget_clips[slot]].name.as_str())
+            .collect();
+        assert_eq!(sleepy, ["yawn", "rub-eyes"]);
+        let mut awake = config();
+        awake.sleepy_fidgets.clear();
+        let pet = Asset::from_glb(bytes, Some(awake)).unwrap().pet;
+        assert!(pet.body.sleepy.iter().all(|sleepy| !sleepy));
     }
 
     // M16: the window theater's clips.
@@ -2366,6 +2414,95 @@ mod tests {
         let stretch = pet.body.stretch.unwrap();
         assert!(viewport_holds(&pet, stretch.sweep, REST_YAW));
         assert!(viewport_holds(&pet, stretch.sweep, -REST_YAW));
+    }
+
+    // M23: the morning wave, rubbing the eyes, and the bump after a closed window.
+
+    #[test]
+    fn naiwa_waves_rubs_its_eyes_and_lands_on_its_bottom_without_sinking() {
+        let Asset { pet, vertices, .. } = Asset::load_bundled_body().unwrap();
+        let points = pet.points_per_unit;
+        let idle = pose_of(&pet, "idle", true, 0.0);
+        let [hips, head, left, right] = naiwa_joints(["hips", "head", "hand.L", "hand.R"]);
+        let at = |pose: &[Mat4; MAX_JOINTS], joint| joint_point(&pet, pose, joint) * points;
+
+        // The wave: from idle and back with the feet planted, the right hand up beside
+        // the head and swinging while the left stays on the belly.
+        let wave = pet.body.reactions[Reaction::Wave as usize].unwrap();
+        assert!((1.8..=2.2).contains(&wave), "{wave}");
+        for time in [0.0, wave] {
+            assert!(same_body(&pose_of(&pet, "wave", false, time), &idle));
+        }
+        let action = pet.action("wave", false);
+        let (slip, lowest) = planted_slip(&pet, &vertices, action);
+        assert!(
+            slip < 0.5 && lowest > -0.5,
+            "wave slip {slip} lowest {lowest}"
+        );
+        let mut animator = Animator::new(&pet.rig, action);
+        let (mut raised, mut least, mut most, mut steady) = (f32::MIN, f32::MAX, f32::MIN, 0.0_f32);
+        for time in sample_times(&pet.rig.clips[action.clip], 4) {
+            let pose = *animator.sample(&pet.rig, f64::from(time));
+            let hand = at(&pose, right);
+            let over = hand.y - at(&pose, head).y;
+            raised = raised.max(over);
+            if over > 15.0 {
+                least = least.min(hand.x);
+                most = most.max(hand.x);
+            }
+            steady = steady.max((at(&pose, left) - at(&idle, left)).length());
+        }
+        println!(
+            "wave {wave:.2}s: hand {raised:.1}pt over the head joint, swinging {:.1}pt; \
+             the other hand moves {steady:.1}pt",
+            most - least
+        );
+        assert!(raised > 20.0 && most - least > 8.0 && steady < 4.0);
+
+        // Rubbing the eyes: both hands come up from the belly to the face, in front.
+        let slot = pet
+            .fidget_clips
+            .iter()
+            .position(|&clip| pet.rig.clips[clip].name == "rub-eyes")
+            .unwrap();
+        let rub = Action {
+            clip: pet.fidget_clips[slot],
+            repeat: false,
+            quick_entry: false,
+        };
+        let mut animator = Animator::new(&pet.rig, rub);
+        let face = *animator.sample(&pet.rig, 1.0);
+        for (side, hand) in [("left", left), ("right", right)] {
+            let lift = at(&face, hand).y - at(&idle, hand).y;
+            println!(
+                "rub-eyes: {side} hand {lift:.1}pt up, {:.1}pt in front",
+                at(&face, hand).z
+            );
+            assert!(lift > 30.0 && at(&face, hand).z > 20.0);
+        }
+
+        // The bump: down on its bottom, the hands rubbing it from behind once half up,
+        // never through the floor, and standing on planted feet at the end.
+        let bump = pet.body.reactions[Reaction::Bump as usize].unwrap();
+        assert!((2.0..=2.5).contains(&bump), "{bump}");
+        let seated = pose_of(&pet, "bump", false, 0.0);
+        let drop = at(&idle, hips).y - at(&seated, hips).y;
+        assert!(drop > 20.0, "{drop}");
+        assert!(same_body(&pose_of(&pet, "bump", false, bump), &idle));
+        let lowest = lowest_point(&pet, &vertices, "bump");
+        let (slip, _) = planted_slip_from(&pet, &vertices, pet.action("bump", false), 0.95);
+        println!(
+            "bump {bump:.2}s: hips {drop:.1}pt down, lowest {lowest:+.3}pt, standing slip {slip:.3}pt"
+        );
+        assert!(lowest > -0.5 && slip < 0.5);
+        let rubbing = [1.1, 1.3, 1.5, 1.7].into_iter().all(|time| {
+            let pose = pose_of(&pet, "bump", false, time);
+            let back = at(&pose, hips).z;
+            [left, right]
+                .into_iter()
+                .all(|hand| at(&pose, hand).z < back - 8.0)
+        });
+        assert!(rubbing);
     }
 
     fn asset_vertices(vertices: &[Vertex], indices: &Range<u32>) -> Vec<Vertex> {
