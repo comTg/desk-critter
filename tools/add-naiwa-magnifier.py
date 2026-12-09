@@ -292,7 +292,7 @@ def append_hand_prop(source, *, clip_name, material, beats, animate_pose, grip, 
                                                                        'roughnessFactor': .58}})
     doc['buffers'][0]['byteLength'] = len(blob)
     output = GLB['dump_glb'](doc, blob)
-    require(len(output) <= 1_500_000, 'GLB exceeds 1.5 MB')
+    require(len(output) <= 2_000_000, 'GLB exceeds 2 MB')
     return output
 
 

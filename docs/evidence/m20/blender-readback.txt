@@ -1,0 +1,8 @@
+4918 body vertices, 63 on the floor at idle
+sneeze         2.40 s: planted soles slip 0.001 pt, lowest -0.007 pt, first/last frame off idle by 0.0000/0.0000 pt
+scratch-belly  2.20 s: planted soles slip 0.000 pt, lowest +0.000 pt, first/last frame off idle by 0.0000/0.0000 pt
+yawn           2.48 s: planted soles slip 0.000 pt, lowest +0.000 pt, first/last frame off idle by 0.0000/0.0804 pt
+wiggle-toes    2.40 s: planted soles slip 0.057 pt, lowest -0.000 pt, first/last frame off idle by 0.0000/0.0000 pt
+stomp          2.02 s: planted soles slip 0.016 pt, lowest -0.035 pt, first/last frame off idle by 0.0000/0.0655 pt
+hiccup         1.78 s: planted soles slip 0.000 pt, lowest -0.004 pt, first/last frame off idle by 0.0000/0.0920 pt
+scratch-head   2.24 s: planted soles slip 0.000 pt, lowest +0.000 pt, first/last frame off idle by 0.0000/0.0402 pt

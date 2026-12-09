@@ -271,7 +271,7 @@ def rework(data):
     packed = SHOWS['compact'](doc, writer.blob)
     SHOWS['check_kept'](before, (doc, packed), {CLIP})
     output = GLB['dump_glb'](doc, packed)
-    require(len(output) <= 1_500_000, f'GLB exceeds 1.5 MB ({len(output)} bytes)')
+    require(len(output) <= 2_000_000, f'GLB exceeds 2 MB ({len(output)} bytes)')
 
     end = {key: values[-1] for key, values in rows.items()}
     belly = rig.world(end, 'spine').to_quaternion() \

@@ -225,8 +225,7 @@ impl Actor {
             let target = sim.facing_yaw(&self.pet);
             let turn = (elapsed - self.pose_time).min(0.1) as f32 * 10.0;
             self.yaw += (target - self.yaw).clamp(-turn, turn);
-            let (name, repeat) = sim.critter.state.animation();
-            self.pet.action(name, repeat)
+            self.pet.critter_action(sim.critter)
         } else if let (Some(drag), Some(cursor)) = (&self.drag, cursor) {
             self.center = cursor - drag.offset;
             self.pet.action("dangle", true)

@@ -2,7 +2,8 @@ use crate::animation::{
     Action, Animator, Clip, Interpolation, Joint, MAX_JOINTS, Node, Property, Rig, Track, Transform,
 };
 use crate::behavior::{
-    Body, CLIMB_TOP_SAMPLES, ClimbTop, DEFAULT_CLIMB_SPEED, DEFAULT_WALK_SPEED, REST_YAW, Ride,
+    Body, CLIMB_TOP_SAMPLES, ClimbTop, Critter, DEFAULT_CLIMB_SPEED, DEFAULT_WALK_SPEED,
+    MAX_FIDGETS, REST_YAW, Ride,
 };
 use crate::motion::{PET_HEIGHT, Point};
 use crate::prop::{PropKind, PropMotion, PropPhase, Sweep};
@@ -25,8 +26,10 @@ const OPTIONAL_STATES: [&str; 8] = [
     "stretch",
     "hesitate",
 ];
+/// Seconds a fidget clip may last.
+const FIDGET_SECONDS: std::ops::RangeInclusive<f64> = 0.8..=3.0;
 /// One-shot states, as opposed to loops, when the demo plays every mapping in turn.
-const ONE_SHOTS: [&str; 10] = [
+const ONE_SHOTS: [&str; 11] = [
     "land",
     "sit",
     "climb-top",
@@ -37,6 +40,7 @@ const ONE_SHOTS: [&str; 10] = [
     "ride",
     "stretch",
     "hesitate",
+    "fidget",
 ];
 /// Points below the support that still count as resting on it, for skin crossing the plane.
 const DIP_TOLERANCE: f32 = 1.0;
@@ -81,6 +85,9 @@ struct PetConfig {
     cola: Option<PropConfig>,
     #[serde(default)]
     props: BTreeMap<String, PropConfig>,
+    /// Short clips to play now and then over a settled idle; none when left out.
+    #[serde(default)]
+    fidgets: Vec<String>,
 }
 
 #[derive(Deserialize)]
@@ -116,6 +123,7 @@ pub struct Pet {
     pub matcap_fill: f32,
     pub shadow_half_width: f32,
     actions: Option<Vec<(&'static str, usize)>>,
+    fidget_clips: Vec<usize>,
     capsules: Vec<Capsule>,
     body_index_count: u32,
     props: [Option<Prop>; PropKind::COUNT],
@@ -299,6 +307,13 @@ impl Asset {
         };
         let mut prop_configs = [const { None }; PropKind::COUNT];
         let mut scene_actions = Vec::new();
+        let fidget_names = config
+            .as_mut()
+            .map(|config| std::mem::take(&mut config.fidgets))
+            .unwrap_or_default();
+        if fidget_names.len() > MAX_FIDGETS {
+            return Err(format!("pet.toml lists more than {MAX_FIDGETS} fidgets").into());
+        }
         if let Some(config) = &mut config {
             for state in SCENE_STATES {
                 if let Some(name) = config.animations.remove(state)
@@ -522,6 +537,24 @@ impl Asset {
                 dip,
             });
         }
+        let mut fidgets = [None; MAX_FIDGETS];
+        let mut fidget_clips = Vec::with_capacity(fidget_names.len());
+        for (slot, name) in fidget_names.iter().enumerate() {
+            let clip = rig
+                .clips
+                .iter()
+                .position(|clip| clip.name == *name)
+                .ok_or_else(|| format!("pet.toml has no GLB clip for fidget {name}"))?;
+            let seconds = f64::from(rig.clips[clip].duration);
+            if !FIDGET_SECONDS.contains(&seconds) {
+                return Err(format!("pet.toml fidget {name} must last 0.8 to 3 seconds").into());
+            }
+            fidgets[slot] = Some(seconds);
+            fidget_clips.push(clip);
+            if let Some(actions) = &mut actions {
+                actions.push(("fidget", clip));
+            }
+        }
         if let Some(actions) = &mut actions {
             actions.extend(scene_actions);
         }
@@ -563,11 +596,13 @@ impl Asset {
                     hesitate_seconds,
                     rain,
                     door,
+                    fidgets,
                 },
                 walk_yaw,
                 matcap_fill,
                 shadow_half_width,
                 actions,
+                fidget_clips,
                 capsules,
                 body_index_count,
                 props,
@@ -610,6 +645,21 @@ impl Pet {
             Some(prop) => (body, Some(prop.indices.clone())),
             None => (body, None),
         }
+    }
+
+    /// The clip for what the pet is doing: a fidget over its idle, or its state's.
+    pub fn critter_action(&self, critter: Critter) -> Action {
+        if let Some(fidget) = critter.fidget()
+            && let Some(&clip) = self.fidget_clips.get(fidget.index)
+        {
+            return Action {
+                clip,
+                repeat: false,
+                quick_entry: false,
+            };
+        }
+        let (name, repeat) = critter.state.animation();
+        self.action(name, repeat)
     }
 
     pub fn action(&self, name: &str, repeat: bool) -> Action {
@@ -1578,7 +1628,7 @@ mod tests {
     #[test]
     fn bundled_naiwa_meets_asset_budget_and_plays_all_state_mappings() {
         let bytes = include_bytes!("../assets/pets/naiwa/model.glb");
-        assert!(bytes.len() <= 1_500_000);
+        assert!(bytes.len() <= 2_000_000);
         let Asset { pet, indices, .. } = Asset::load(None).unwrap();
         assert!(indices.len() / 3 <= 12_000);
         assert!((4..=MAX_JOINTS).contains(&pet.rig.joints.len()));
@@ -1588,6 +1638,7 @@ mod tests {
                 + OPTIONAL_STATES.len()
                 + SCENE_STATES.len()
                 + pet.props.iter().flatten().count()
+                + pet.fidget_clips.len()
         );
         assert!(pet.body.rain && pet.body.door);
         for (state, seconds) in SCENE_STATES.into_iter().zip([
@@ -1670,6 +1721,94 @@ mod tests {
         assert!((3.0..=3.2).contains(&(ride.seconds - ride.hold)));
         assert!((5.5..=5.7).contains(&pet.body.stretch.unwrap().seconds));
         assert!((1.6..1.8).contains(&pet.body.hesitate_seconds.unwrap()));
+    }
+
+    // M20: idle fidgets.
+
+    /// The widest sideways travel of a sole point while it stays on the floor, and the
+    /// lowest point of the body, in points. A sole may travel once it has lifted off.
+    fn planted_slip(pet: &Pet, vertices: &[Vertex], action: Action) -> (f32, f32) {
+        let mut animator = Animator::new(&pet.rig, action);
+        let soles: Vec<_> = vertices
+            .iter()
+            .filter(|vertex| vertex.position[1] < 0.006)
+            .collect();
+        let contact = 0.5 / pet.points_per_unit;
+        let mut anchors = vec![None; soles.len()];
+        let (mut slip, mut lowest) = (0.0_f32, f32::INFINITY);
+        for time in sample_times(&pet.rig.clips[action.clip], 8) {
+            let pose = animator.sample(&pet.rig, f64::from(time));
+            for (anchor, vertex) in anchors.iter_mut().zip(&soles) {
+                let point = skinned(pose, vertex);
+                if point.y <= contact {
+                    let moved = point - *anchor.get_or_insert(point);
+                    slip = slip.max(Vec2::new(moved.x, moved.z).length());
+                } else {
+                    *anchor = None;
+                }
+            }
+            lowest = lowest.min(
+                vertices
+                    .iter()
+                    .map(|vertex| skinned(pose, vertex).y)
+                    .fold(f32::INFINITY, f32::min),
+            );
+        }
+        (slip * pet.points_per_unit, lowest * pet.points_per_unit)
+    }
+
+    #[test]
+    fn naiwa_fidgets_start_and_end_on_idle_with_planted_soles() {
+        let Asset { pet, vertices, .. } = Asset::load_bundled_body().unwrap();
+        let idle = *Animator::new(&pet.rig, pet.action("idle", true)).sample(&pet.rig, 0.0);
+        assert_eq!(pet.fidget_clips.len(), 7);
+        for (index, &clip) in pet.fidget_clips.iter().enumerate() {
+            let name = &pet.rig.clips[clip].name;
+            let seconds = pet.body.fidgets[index].unwrap();
+            assert!((1.0..=2.5).contains(&seconds), "{name} {seconds}");
+            let action = Action {
+                clip,
+                repeat: false,
+                quick_entry: false,
+            };
+            let mut animator = Animator::new(&pet.rig, action);
+            assert!(same_body(animator.sample(&pet.rig, 0.0), &idle), "{name}");
+            assert!(
+                same_body(animator.sample(&pet.rig, seconds), &idle),
+                "{name}"
+            );
+            assert!(
+                !same_body(animator.sample(&pet.rig, seconds * 0.5), &idle),
+                "{name}"
+            );
+            let (slip, lowest) = planted_slip(&pet, &vertices, action);
+            println!(
+                "{name}: {seconds:.2}s, planted soles slip {slip:.3}pt, lowest {lowest:+.3}pt"
+            );
+            assert!(slip < 0.5 && lowest > -0.5, "{name}");
+        }
+    }
+
+    #[test]
+    fn fidgets_need_their_clips_and_a_short_length() {
+        let bytes = include_bytes!("../assets/pets/naiwa/model.glb");
+        let config = || -> PetConfig {
+            toml::from_str(include_str!("../assets/pets/naiwa/pet.toml")).unwrap()
+        };
+        let mut none = config();
+        none.fidgets.clear();
+        let asset = Asset::from_glb(bytes, Some(none)).unwrap();
+        assert!(asset.pet.body.fidgets.iter().all(Option::is_none));
+        assert!(asset.pet.fidget_clips.is_empty());
+        let mut missing = config();
+        missing.fidgets.push("juggle".to_owned());
+        assert!(Asset::from_glb(bytes, Some(missing)).is_err());
+        let mut long = config();
+        long.fidgets = vec!["stretch".to_owned()];
+        assert!(Asset::from_glb(bytes, Some(long)).is_err());
+        let mut many = config();
+        many.fidgets = vec!["yawn".to_owned(); MAX_FIDGETS + 1];
+        assert!(Asset::from_glb(bytes, Some(many)).is_err());
     }
 
     // M16: the window theater's clips.

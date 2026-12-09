@@ -2,6 +2,7 @@
 
 mod animation;
 mod behavior;
+mod deck;
 mod model;
 mod motion;
 mod platform;

@@ -317,7 +317,7 @@ class Writer:
     def finish(self):
         self.doc['buffers'][0]['byteLength'] = len(self.blob)
         output = GLB['dump_glb'](self.doc, self.blob)
-        require(len(output) <= 1_500_000, 'GLB exceeds 1.5 MB')
+        require(len(output) <= 2_000_000, 'GLB exceeds 2 MB')
         return output
 
 

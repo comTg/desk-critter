@@ -11,6 +11,8 @@ foot-origin = [0.0, 0.0, 0.0]
 climb-top-root = "root_motion"
 # The ride clip holds its arms-out pose here while the window under the pet keeps moving.
 ride-hold-seconds = 0.50
+# Short clips played now and then over a settled idle, from tools/add-naiwa-fidgets.py.
+fidgets = ["sneeze", "scratch-belly", "yawn", "wiggle-toes", "stomp", "hiccup", "scratch-head"]
 
 [animations]
 idle = "idle"

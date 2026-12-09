@@ -338,7 +338,7 @@ def append_handkerchief(source):
     materials.append({'name': MATERIAL, 'pbrMetallicRoughness': {'metallicFactor': 0, 'roughnessFactor': .92}})
     doc['buffers'][0]['byteLength'] = len(blob)
     output = GLB['dump_glb'](doc, blob)
-    require(len(output) <= 1_500_000, 'GLB exceeds 1.5 MB')
+    require(len(output) <= 2_000_000, 'GLB exceeds 2 MB')
     return output
 
 

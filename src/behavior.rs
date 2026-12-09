@@ -1,3 +1,4 @@
+use crate::deck::{Deck, Show};
 use crate::motion::Point;
 use crate::prop::{PropKind, PropMotion, PropPhase};
 use crate::scene::{self, Cue, Portal};
@@ -20,9 +21,19 @@ pub const SHADOW_FADE: f64 = 0.15;
 /// How long a pet stands before a short show may start, in seconds.
 const SETTLED: f64 = 0.35;
 /// The lowest roll, out of one, that lies down for a rest on the ground: the rarest rest.
-const LIE_ROLL: f64 = 0.94;
+const LIE_ROLL: f64 = 0.97;
 /// Seconds spent lying, lying down included: the shortest rest and its random extra.
 const LIE_SECONDS: (f64, f64) = (10.0, 6.0);
+/// The least time from getting up to lying down again; a rest chosen sooner sits instead.
+const LIE_GAP: f64 = 600.0;
+/// Seconds of free activity between rounds of the show rotation: the least and its extra.
+const SHOW_INTERVAL: (f64, f64) = (240.0, 240.0);
+/// How long a due round waits for a show to fit before it is given up, in seconds.
+pub const SHOW_WAIT: f64 = 30.0;
+/// The most idle fidgets a pet can list.
+pub const MAX_FIDGETS: usize = 8;
+/// Seconds of free activity from one fidget to the next being due: the least and its extra.
+const FIDGET_INTERVAL: (f64, f64) = (50.0, 40.0);
 /// A support that stays put this long ends a ride; one that then moves starts a new one.
 pub const RIDE_SETTLE: f64 = 0.3;
 
@@ -87,6 +98,8 @@ pub struct Body {
     pub hesitate_seconds: Option<f64>,
     pub rain: bool,
     pub door: bool,
+    /// Clip lengths of the short fidgets that may play over a settled idle.
+    pub fidgets: [Option<f64>; MAX_FIDGETS],
 }
 
 impl Default for Body {
@@ -110,6 +123,7 @@ impl Default for Body {
             hesitate_seconds: None,
             rain: false,
             door: false,
+            fidgets: [None; MAX_FIDGETS],
         }
     }
 }
@@ -179,6 +193,13 @@ pub enum State {
     Fall(Point),
     Land(f64),
     Held,
+}
+
+/// A fidget playing over a settled idle: its place in the body's list and the clip time.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Fidget {
+    pub index: usize,
+    pub elapsed: f64,
 }
 
 /// A jump's target, kept to check again just before take-off.
@@ -344,8 +365,21 @@ pub struct Critter {
     look_at: Option<f64>,
     random: u64,
     special_cooldown: f64,
+    /// Draws the time between rounds of shows; never the route's own random sequence.
     prop_random: u64,
+    /// Seconds of free activity until the next round of shows is due.
     prop_wait: f64,
+    /// While positive, a due round waits this much longer for a show to fit.
+    show_window: f64,
+    deck: Deck,
+    /// Seconds since the pet last lay down or got up.
+    since_lie: f64,
+    fidget: Option<Fidget>,
+    /// Seconds of free activity until the next fidget may play.
+    fidget_wait: f64,
+    /// Draws fidgets and the time between them, apart from the route's random sequence.
+    fidget_random: u64,
+    last_fidget: Option<usize>,
     idle_after_ground_walk: bool,
     idle_after_climb: bool,
     rest_age: f64,
@@ -373,6 +407,13 @@ impl Critter {
             special_cooldown: 0.0,
             prop_random: seed ^ 0x9cb4bfc759d15a87,
             prop_wait: 0.0,
+            show_window: 0.0,
+            deck: Deck::new(seed ^ 0x2545f4914f6cdd1d),
+            since_lie: LIE_GAP,
+            fidget: None,
+            fidget_wait: 0.0,
+            fidget_random: seed ^ 0x6a09e667f3bcc909,
+            last_fidget: None,
             idle_after_ground_walk: false,
             idle_after_climb: false,
             rest_age: 0.0,
@@ -380,6 +421,7 @@ impl Critter {
             natural_rest: false,
         };
         critter.prop_wait = prop_interval(&mut critter.prop_random);
+        critter.fidget_wait = fidget_interval(&mut critter.fidget_random);
         critter.attach(world.at(GROUND, critter.feet).expect("screen ground"));
         critter.idle();
         critter
@@ -421,6 +463,7 @@ impl Critter {
     /// it later, and forgets a rest that may still end in a stretch.
     pub fn cancel_prop(&mut self) {
         self.natural_rest = false;
+        self.fidget = None;
         match self.state {
             State::Prop { rest, .. } | State::Ride { rest, .. } => self.state = rest.resume(),
             State::Rain { remaining, .. } => self.state = State::Idle(remaining),
@@ -435,6 +478,74 @@ impl Critter {
         matches!(self.state, State::Ride { phase, .. }
             if self.support_still < RIDE_SETTLE
                 && self.body.ride.is_some_and(|ride| phase == ride.hold))
+    }
+
+    pub fn fidget(self) -> Option<Fidget> {
+        self.fidget
+    }
+
+    /// Plays, continues or ends a fidget after a step from `previous`. One plays only over
+    /// a settled idle on a horizontal support during free activity, fits in what is left
+    /// of that idle, and stops for good at any gesture, move of the support or change of
+    /// state; its own timer and random draws leave the route untouched.
+    fn update_fidget(
+        &mut self,
+        previous: &Critter,
+        seconds: f64,
+        input: Input,
+        activity: Activity,
+    ) {
+        let seconds = seconds.max(0.0);
+        let still = activity == Activity::Free
+            && matches!(input, Input::Free)
+            && matches!(previous.state, State::Idle(_))
+            && self.support() == previous.support()
+            && self.support().is_some_and(|id| id.edge == Edge::Top)
+            && self.support_still >= SETTLED;
+        let idle = match self.state {
+            State::Idle(remaining) => Some(remaining),
+            _ => None,
+        };
+        if let Some(mut fidget) = self.fidget {
+            fidget.elapsed += seconds;
+            let length = self.body.fidgets.get(fidget.index).copied().flatten();
+            self.fidget = length
+                .filter(|&length| idle.is_some() && still && fidget.elapsed < length)
+                .map(|_| fidget);
+            return;
+        }
+        let available = self.body.fidgets.iter().flatten().count();
+        if activity != Activity::Free || available == 0 {
+            return;
+        }
+        self.fidget_wait -= seconds;
+        let Some(remaining) = idle else {
+            return;
+        };
+        if self.fidget_wait > 0.0 || !still || self.rest_age < SETTLED {
+            return;
+        }
+        let mut candidates = [0; MAX_FIDGETS];
+        let mut len = 0;
+        for (index, length) in self.body.fidgets.iter().enumerate() {
+            if length.is_some_and(|length| length <= remaining)
+                && (available == 1 || self.last_fidget != Some(index))
+            {
+                candidates[len] = index;
+                len += 1;
+            }
+        }
+        if len == 0 {
+            return;
+        }
+        let pick = (unit_random(&mut self.fidget_random) * len as f64) as usize;
+        let index = candidates[pick.min(len - 1)];
+        self.fidget = Some(Fidget {
+            index,
+            elapsed: 0.0,
+        });
+        self.last_fidget = Some(index);
+        self.fidget_wait = fidget_interval(&mut self.fidget_random);
     }
 
     pub fn scene_cue(&self) -> Option<Cue> {
@@ -461,20 +572,52 @@ impl Critter {
             .filter(|motion| motion.seconds.is_finite() && motion.seconds > 0.0)
     }
 
-    fn prop_due(&mut self, seconds: f64) -> bool {
-        if !self.body.door
-            && !PropKind::ALL
-                .into_iter()
-                .any(|kind| self.prop_motion(kind).is_some())
-        {
+    /// The shows with the assets they need, as `Show::bit` flags.
+    fn shows(&self) -> u16 {
+        Show::ALL
+            .into_iter()
+            .filter(|&show| match show {
+                Show::Prop(kind) => self.prop_motion(kind).is_some(),
+                Show::Rain => self.body.rain,
+                Show::Door => self.body.door,
+            })
+            .fold(0, |shows, show| shows | show.bit())
+    }
+
+    /// Counts free activity down to the next round of shows, then keeps the round open
+    /// while it waits for a show to fit. Returns whether a show may start now.
+    fn show_due(&mut self, seconds: f64) -> bool {
+        let shows = self.shows();
+        if shows == 0 {
+            return false;
+        }
+        self.deck.deal(shows);
+        if self.show_window > 0.0 {
+            self.show_window -= seconds;
+            if self.show_window > 0.0 {
+                return true;
+            }
+            // Nothing fit in time: drop this round; every show keeps its place.
+            self.end_round();
             return false;
         }
         self.prop_wait -= seconds;
         if self.prop_wait > 0.0 {
             return false;
         }
-        self.prop_wait = prop_interval(&mut self.prop_random);
+        self.show_window = SHOW_WAIT;
         true
+    }
+
+    fn end_round(&mut self) {
+        self.show_window = 0.0;
+        self.prop_wait = prop_interval(&mut self.prop_random);
+    }
+
+    /// The order the shows are offered in.
+    #[cfg(test)]
+    pub fn deck(&self) -> &[Show] {
+        self.deck.cards()
     }
 
     fn prop_fits(&self, world: &World, surface: Surface, kind: PropKind) -> bool {
@@ -516,85 +659,91 @@ impl Critter {
             )
     }
 
-    /// A prop that fits now, and the way to face for it.
-    fn choose_prop(&mut self, world: &World, surface: Surface) -> Option<(PropKind, f32)> {
-        let mut candidates = [(PropKind::Cola, self.facing); PropKind::COUNT];
-        let mut len = 0;
-        for kind in PropKind::ALL {
-            let eligible = match (kind, self.state) {
-                (PropKind::Cola, State::Idle(time)) => time > 0.0 && self.idle_after_ground_walk,
-                (
-                    PropKind::Magnifier | PropKind::Umbrella | PropKind::Fishing,
-                    State::Idle(time),
-                ) => time > 0.0 && self.rest_age >= SETTLED,
-                (PropKind::Fan | PropKind::Cups, State::Sit(time)) => {
-                    time > 0.0 && self.rest_age >= self.body.sit_seconds.max(crate::animation::FADE)
-                }
-                (PropKind::Fan | PropKind::Cups, State::Seated(time)) => time > 0.0,
-                (PropKind::Handkerchief, State::Idle(time)) => {
-                    time > 0.0 && self.rest_age >= SETTLED && self.idle_after_climb
-                }
-                _ => false,
-            };
-            if !eligible {
-                continue;
+    /// The way to face for a prop, if the prop fits the pet's state and room now.
+    fn prop_facing(&self, world: &World, surface: Surface, kind: PropKind) -> Option<f32> {
+        let eligible = match (kind, self.state) {
+            (PropKind::Cola, State::Idle(time)) => {
+                time > 0.0 && self.rest_age >= SETTLED && self.idle_after_ground_walk
             }
-            let facing = if kind == PropKind::Fishing {
-                // Face whichever real corner the line can hang past, the current way first.
-                self.prop_motion(kind).and_then(|motion| {
-                    [self.facing, -self.facing]
-                        .into_iter()
-                        .find(|&facing| self.fishing_fits(world, surface, motion, facing))
-                })
-            } else {
-                self.prop_fits(world, surface, kind).then_some(self.facing)
-            };
-            if let Some(facing) = facing {
-                candidates[len] = (kind, facing);
-                len += 1;
+            (PropKind::Magnifier | PropKind::Umbrella | PropKind::Fishing, State::Idle(time)) => {
+                time > 0.0 && self.rest_age >= SETTLED
             }
-        }
-        match len {
-            0 => None,
-            1 => Some(candidates[0]),
-            _ => Some(candidates[(unit_random(&mut self.prop_random) * len as f64) as usize]),
+            (PropKind::Fan | PropKind::Cups, State::Sit(time)) => {
+                time > 0.0 && self.rest_age >= self.body.sit_seconds.max(crate::animation::FADE)
+            }
+            (PropKind::Fan | PropKind::Cups, State::Seated(time)) => time > 0.0,
+            (PropKind::Handkerchief, State::Idle(time)) => {
+                time > 0.0 && self.rest_age >= SETTLED && self.idle_after_climb
+            }
+            _ => false,
+        };
+        if !eligible {
+            None
+        } else if kind == PropKind::Fishing {
+            // Face whichever real corner the line can hang past, the current way first.
+            self.prop_motion(kind).and_then(|motion| {
+                [self.facing, -self.facing]
+                    .into_iter()
+                    .find(|&facing| self.fishing_fits(world, surface, motion, facing))
+            })
+        } else {
+            self.prop_fits(world, surface, kind).then_some(self.facing)
         }
     }
 
-    fn try_scene(&mut self, world: &World, surface: Surface) -> bool {
+    /// How a show would start now, and the way to face for it, if it fits.
+    fn show_start(
+        &self,
+        world: &World,
+        surface: Surface,
+        show: Show,
+        rest: PropRest,
+    ) -> Option<(State, f32)> {
+        if let Show::Prop(kind) = show {
+            let phase = PropPhase { kind, elapsed: 0.0 };
+            return self
+                .prop_facing(world, surface, kind)
+                .map(|facing| (State::Prop { phase, rest }, facing));
+        }
         let State::Idle(remaining) = self.state else {
-            return false;
+            return None;
         };
         if remaining <= 0.0 || self.rest_age < SETTLED || !surface.horizontal() {
-            return false;
+            return None;
         }
-        // Use a sample of the existing opportunity without perturbing its PRNG or the
-        // ordinary route. Most opportunities still use the existing short props.
-        let roll = unit_random(&mut (self.prop_random ^ 0xf1eb51876edcd00d));
-        if roll < 0.28 && surface.id == GROUND && self.body.rain {
-            let height = world.body_height();
-            if let Some(facing) = [self.facing, -self.facing].into_iter().find(|&facing| {
-                let end = self.feet.x + f64::from(facing) * scene::RAIN_TRAVEL * height;
-                scene::rain_room(world, surface, self.feet, end)
-            }) {
-                self.facing = facing;
-                self.state = State::Rain {
-                    elapsed: 0.0,
-                    remaining,
-                    height,
-                };
-                return true;
+        if show == Show::Rain {
+            if surface.id != GROUND || !self.body.rain {
+                return None;
             }
-        } else if roll < 0.14
-            && self.body.door
-            && self.support_still >= SETTLED
-            && let Some(portal) = scene::plan_portal(world, surface, self.feet)
-        {
-            self.facing = 1.0;
-            self.state = State::Door(portal);
-            return true;
+            let height = world.body_height();
+            [self.facing, -self.facing]
+                .into_iter()
+                .find(|&facing| {
+                    let end = self.feet.x + f64::from(facing) * scene::RAIN_TRAVEL * height;
+                    scene::rain_room(world, surface, self.feet, end)
+                })
+                .map(|facing| {
+                    let rain = State::Rain {
+                        elapsed: 0.0,
+                        remaining,
+                        height,
+                    };
+                    (rain, facing)
+                })
+        } else if self.body.door && self.support_still >= SETTLED {
+            scene::plan_portal(world, surface, self.feet).map(|portal| (State::Door(portal), 1.0))
+        } else {
+            None
         }
-        false
+    }
+
+    /// The first show in the deck that fits now, how it starts and the way to face.
+    fn choose_show(&self, world: &World, surface: Surface) -> Option<(Show, State, f32)> {
+        let rest = PropRest::from_state(self.state)?;
+        self.deck.cards().iter().find_map(|&show| {
+            self.show_start(world, surface, show, rest)
+                .map(|(state, facing)| (show, state, facing))
+        })
     }
 
     fn step_door(&mut self, world: &World, mut portal: Portal, dt: f64) {
@@ -769,7 +918,7 @@ impl Critter {
     }
 }
 
-fn unit_random(random: &mut u64) -> f64 {
+pub(crate) fn unit_random(random: &mut u64) -> f64 {
     *random = random.wrapping_add(0x9e3779b97f4a7c15);
     let mut value = *random;
     value = (value ^ (value >> 30)).wrapping_mul(0xbf58476d1ce4e5b9);
@@ -778,7 +927,11 @@ fn unit_random(random: &mut u64) -> f64 {
 }
 
 fn prop_interval(random: &mut u64) -> f64 {
-    120.0 + 180.0 * unit_random(random)
+    SHOW_INTERVAL.0 + SHOW_INTERVAL.1 * unit_random(random)
+}
+
+fn fidget_interval(random: &mut u64) -> f64 {
+    FIDGET_INTERVAL.0 + FIDGET_INTERVAL.1 * unit_random(random)
 }
 
 /// The direction a pet climbing a window side faces: toward the window.
@@ -795,6 +948,19 @@ pub fn step(world: &World, pet: Critter, seconds: f64, input: Input) -> Critter 
 
 pub fn step_with_activity(
     world: &World,
+    pet: Critter,
+    seconds: f64,
+    input: Input,
+    activity: Activity,
+    cursor: Point,
+) -> Critter {
+    let mut next = advance(world, pet, seconds, input, activity, cursor);
+    next.update_fidget(&pet, seconds, input, activity);
+    next
+}
+
+fn advance(
+    world: &World,
     mut pet: Critter,
     seconds: f64,
     input: Input,
@@ -802,7 +968,12 @@ pub fn step_with_activity(
     cursor: Point,
 ) -> Critter {
     let dt = seconds.clamp(0.0, 0.1);
-    let prop_due = activity == Activity::Free && pet.prop_due(seconds.max(0.0));
+    if matches!(pet.state, State::Lie(_) | State::Rise(_)) {
+        pet.since_lie = 0.0;
+    } else {
+        pet.since_lie += dt;
+    }
+    let show_due = activity == Activity::Free && pet.show_due(seconds.max(0.0));
     if activity != Activity::Free || !matches!(input, Input::Free) {
         pet.cancel_prop();
         pet.idle_after_climb = false;
@@ -870,29 +1041,21 @@ pub fn step_with_activity(
         && !surface.is_some_and(|surface| pet.prop_fits(world, surface, phase.kind))
     {
         pet.cancel_prop();
-    } else if prop_due
+    } else if show_due
         && matches!(input, Input::Free)
+        && pet.fidget.is_none()
         && let Some(surface) = surface
-        && let Some(rest) = PropRest::from_state(pet.state)
+        && let Some((show, state, facing)) = pet.choose_show(world, surface)
     {
-        if pet.try_scene(world, surface) {
-            pet.idle_after_ground_walk = false;
-            pet.idle_after_climb = false;
-            pet.special_cooldown = special_cooldown;
-            return pet;
-        }
-        if let Some((kind, facing)) = pet.choose_prop(world, surface) {
-            pet.facing = facing;
-            pet.state = State::Prop {
-                phase: PropPhase { kind, elapsed: 0.0 },
-                rest,
-            };
-            pet.idle_after_ground_walk = false;
-            pet.idle_after_climb = false;
-            // Adding the one-shot shouldn't advance the ordinary route's cooldown or idle.
-            pet.special_cooldown = special_cooldown;
-            return pet;
-        }
+        pet.facing = facing;
+        pet.state = state;
+        pet.deck.played(show);
+        pet.end_round();
+        pet.idle_after_ground_walk = false;
+        pet.idle_after_climb = false;
+        // Adding the one-shot shouldn't advance the ordinary route's cooldown or idle.
+        pet.special_cooldown = special_cooldown;
+        return pet;
     }
     // A window carried sideways under a settled pet: brace once per movement.
     if activity == Activity::Free
@@ -1274,7 +1437,11 @@ fn choose_activity(world: &World, pet: &mut Critter, surface: Surface) {
             && pet.feet.x - surface.start >= clearance
             && surface.end - pet.feet.x >= clearance;
         let duration = pet.unit_random();
-        pet.state = if roll >= LIE_ROLL && pet.body.lie_seconds.is_some() && room_to_lie {
+        pet.state = if roll >= LIE_ROLL
+            && pet.body.lie_seconds.is_some()
+            && room_to_lie
+            && pet.since_lie >= LIE_GAP
+        {
             State::Lie(LIE_SECONDS.0 + LIE_SECONDS.1 * duration)
         } else if roll < 0.78 && pet.body.can_think {
             State::Think(5.0 + 5.0 * duration)
@@ -1695,6 +1862,7 @@ mod tests {
         hesitate_seconds: None,
         rain: false,
         door: false,
+        fidgets: [None; MAX_FIDGETS],
     };
 
     fn scene_opportunity(world: &World, pet: Critter) -> Critter {
@@ -1964,7 +2132,7 @@ mod tests {
         let pet = cola_pet(&world);
         assert_eq!(pet.prop_wait, cola_pet(&world).prop_wait);
         assert_ne!(pet.prop_wait, Critter::new(&world, 43).prop_wait);
-        assert!((120.0..=300.0).contains(&pet.prop_wait));
+        assert!((240.0..=480.0).contains(&pet.prop_wait));
         let before_due = step(&world, pet, 119.0, Input::Free);
         assert!(before_due.prop_phase().map(|phase| phase.elapsed).is_none());
         assert_eq!(before_due.prop_wait, pet.prop_wait - 119.0);
@@ -1990,7 +2158,7 @@ mod tests {
     }
 
     #[test]
-    fn cola_opportunities_are_not_deferred_and_require_idle_after_a_ground_walk() {
+    fn a_due_round_waits_for_a_fitting_moment_then_gives_up_without_consuming() {
         let platform = Window {
             id: 3,
             rect: Rect::from_origin_size(Point::new(400.0, 450.0), Point::new(500.0, 300.0)),
@@ -1998,51 +2166,69 @@ mod tests {
         let world = World::new(SCREEN, &[platform]);
         let mut initial = cola_pet(&world);
         initial.prop_wait = 0.1;
-        let skipped = step(&world, initial, 0.1, Input::Free);
-        assert!(skipped.prop_phase().map(|phase| phase.elapsed).is_none());
-        assert!((120.0..=300.0).contains(&skipped.prop_wait));
-        assert_ne!(skipped.prop_random, initial.prop_random);
+        // Due while nothing fits: the round stays open and draws nothing.
+        let waiting = step(&world, initial, 0.1, Input::Free);
+        assert!(waiting.prop_phase().is_none());
+        assert_eq!(waiting.show_window, SHOW_WAIT);
+        assert_eq!(waiting.prop_random, initial.prop_random);
+        assert_eq!(
+            waiting.random,
+            step(&world, waiting, 0.0, Input::Free).random
+        );
+        let deck = waiting.deck().to_vec();
+        assert_eq!(deck, [Show::Prop(PropKind::Cola)]);
 
-        let mut walking = initial;
+        // The idle after a ground walk comes inside the wait, and the cola starts then.
+        let mut walking = waiting;
         walking.state = State::Walk {
             target: walking.feet.x + 1.0,
             wall: None,
         };
         let idle = step(&world, walking, 0.1, Input::Free);
         assert!(idle.idle_after_ground_walk);
-        assert!(
-            step(&world, idle, 0.1, Input::Free)
-                .prop_phase()
-                .map(|phase| phase.elapsed)
-                .is_none()
-        );
-
-        let mut on_top = idle;
-        on_top.feet.y = platform.rect.top;
-        on_top.attach(world.at(top_of(platform), on_top.feet).unwrap());
-        on_top.prop_wait = 0.1;
-        assert!(
-            step(&world, on_top, 0.1, Input::Free)
-                .prop_phase()
-                .map(|phase| phase.elapsed)
-                .is_none()
-        );
-
-        let mut eligible = idle;
-        eligible.prop_wait = 0.1;
-        let active = step(&world, eligible, 0.1, Input::Free);
+        assert!(idle.prop_phase().is_none());
+        // It waits to stand still for a moment first.
+        let mut active = idle;
+        let mut steps = 0;
+        while active.prop_phase().is_none() {
+            active = step(&world, active, 0.1, Input::Free);
+            steps += 1;
+        }
+        assert_eq!(steps, 4);
         assert_eq!(active.prop_phase().map(|phase| phase.elapsed), Some(0.0));
-        assert_eq!(active.feet, eligible.feet);
+        assert_eq!(active.feet, idle.feet);
         assert_eq!(active.state.animation(), ("cola", false));
         assert_eq!(active.state.shadow(), 1.0);
         assert!(active.state.animated_at_refresh_rate());
         assert!(!active.state.holds_final_pose());
+        assert_eq!(active.show_window, 0.0);
+        assert!((240.0..=480.0).contains(&active.prop_wait));
 
+        // Seated on a window top the cola never fits: after the wait the round is dropped
+        // and the next one is timed, with the deck as it was.
+        let mut on_top = idle;
+        on_top.feet.y = platform.rect.top;
+        on_top.attach(world.at(top_of(platform), on_top.feet).unwrap());
+        on_top.state = State::Sit(60.0);
+        let mut pet = on_top;
+        let mut waited = 0.0;
+        while pet.show_window > 0.0 {
+            pet = step(&world, pet, 0.1, Input::Free);
+            assert!(pet.prop_phase().is_none());
+            waited += 0.1;
+        }
+        assert!((waited - SHOW_WAIT).abs() < 0.15, "{waited}");
+        assert!((240.0..=480.0).contains(&pet.prop_wait));
+        assert_ne!(pet.prop_random, on_top.prop_random);
+        assert_eq!(pet.deck(), deck);
+        assert_eq!(pet.support(), on_top.support());
+
+        // A round that comes due during a show waits for it to finish.
         let mut overlap = active;
         overlap.prop_wait = 0.125;
         overlap = step(&world, overlap, 0.125, Input::Free);
         assert_eq!(overlap.prop_phase().map(|phase| phase.elapsed), Some(0.125));
-        assert!((120.0..=300.0).contains(&overlap.prop_wait));
+        assert_eq!(overlap.show_window, SHOW_WAIT);
         assert!(matches!(
             step(&world, overlap, 3.0, Input::Free).state,
             State::Idle(_)
@@ -2057,6 +2243,7 @@ mod tests {
         };
         let world = World::new(SCREEN, &[window]);
         let mut idle = finish_ground_walk(&world, cola_pet(&world));
+        idle.rest_age = SETTLED;
         idle.special_cooldown = 5.0;
         idle.prop_wait = 0.1;
         let mut baseline = idle;
@@ -2085,16 +2272,19 @@ mod tests {
     fn cola_interruptions_preserve_existing_inputs_and_cannot_resume_the_clip() {
         let world = World::new(SCREEN, &[]);
         let mut idle = finish_ground_walk(&world, cola_pet(&world));
+        idle.rest_age = SETTLED;
         idle.prop_wait = 0.1;
+        // A press holds a due show back without dropping the round; it starts once the
+        // pet has stood still again.
         let blocked = step(&world, idle, 0.1, Input::Pressed);
         assert!(matches!(blocked.state, State::Idle(_)));
-        assert!((120.0..=300.0).contains(&blocked.prop_wait));
-        assert!(
-            step(&world, blocked, 0.1, Input::Free)
-                .prop_phase()
-                .map(|phase| phase.elapsed)
-                .is_none()
-        );
+        assert!(blocked.prop_phase().is_none());
+        assert_eq!(blocked.show_window, SHOW_WAIT);
+        let mut resumed = blocked;
+        for _ in 0..4 {
+            resumed = step(&world, resumed, 0.1, Input::Free);
+        }
+        assert_eq!(resumed.prop_phase().map(|phase| phase.elapsed), Some(0.0));
 
         let active = step(&world, idle, 0.1, Input::Free);
         assert_eq!(active.prop_phase().map(|phase| phase.elapsed), Some(0.0));
@@ -2492,20 +2682,31 @@ mod tests {
     }
 
     #[test]
-    fn a_shared_opportunity_plays_at_most_one_compatible_prop() {
+    fn a_due_round_plays_the_first_fitting_show_in_the_deck_once() {
         let world = World::new(SCREEN, &[]);
         let mut pet = finish_ground_walk(&world, cola_pet(&world));
         pet.body.props[PropKind::Umbrella as usize] = test_motion(3.6);
+        // Fishing needs a window corner, so it never fits here.
+        pet.body.props[PropKind::Fishing as usize] = test_motion(3.6);
         pet.rest_age = 0.7;
         pet.prop_wait = FRAME;
         let mut selected = [false; PropKind::COUNT];
         for seed in 0..16 {
-            pet.prop_random = seed;
+            pet.deck = Deck::new(seed);
+            let mut dealt = pet.deck;
+            dealt.deal(pet.shows());
+            let first = *dealt
+                .cards()
+                .iter()
+                .find(|show| **show != Show::Prop(PropKind::Fishing))
+                .unwrap();
             let active = step(&world, pet, FRAME, Input::Free);
             let phase = active.prop_phase().unwrap();
-            assert!(matches!(phase.kind, PropKind::Cola | PropKind::Umbrella));
+            assert_eq!(first, Show::Prop(phase.kind));
+            assert_eq!(active.deck().last(), Some(&first));
             selected[phase.kind as usize] = true;
             assert_eq!(active.random, pet.random);
+            assert_eq!(active.show_window, 0.0);
             assert!(
                 step(&world, active, 4.0, Input::Free)
                     .prop_phase()
@@ -2513,6 +2714,52 @@ mod tests {
             );
         }
         assert!(selected[PropKind::Cola as usize] && selected[PropKind::Umbrella as usize]);
+        assert!(!selected[PropKind::Fishing as usize]);
+    }
+
+    #[test]
+    fn a_show_that_never_fits_keeps_its_place_and_goes_first_once_it_does() {
+        let window = sill(5, 500.0, 420.0, 400.0);
+        let world = World::new(SCREEN, &[window]);
+        let mut pet = finish_ground_walk(&world, cola_pet(&world));
+        pet.body.props[PropKind::Umbrella as usize] = test_motion(3.6);
+        pet.body.props[PropKind::Magnifier as usize] = test_motion(3.6);
+        pet.rest_age = 0.7;
+        // A seed that deals the magnifier, which needs a window top, before the others.
+        let seed = (0..64)
+            .find(|&seed| {
+                let mut deck = Deck::new(seed);
+                deck.deal(pet.shows());
+                deck.cards()[0] == Show::Prop(PropKind::Magnifier)
+            })
+            .unwrap();
+        pet.deck = Deck::new(seed);
+        let mut played = Vec::new();
+        for _ in 0..4 {
+            pet.prop_wait = FRAME;
+            let active = step(&world, pet, FRAME, Input::Free);
+            let kind = active.prop_phase().unwrap().kind;
+            played.push(kind);
+            assert_eq!(active.deck()[0], Show::Prop(PropKind::Magnifier));
+            pet.deck = active.deck;
+            pet.prop_random = active.prop_random;
+        }
+        // On the ground the other two alternate, never twice in a row.
+        assert!(!played.contains(&PropKind::Magnifier));
+        assert!(
+            played.windows(2).all(|pair| pair[0] != pair[1]),
+            "{played:?}"
+        );
+        // Up on a roomy sill it is first in line.
+        let mut perched = settled_on(&world, window, 700.0);
+        perched.body = pet.body;
+        perched.deck = pet.deck;
+        perched.prop_wait = FRAME;
+        let active = step(&world, perched, FRAME, Input::Free);
+        assert_eq!(
+            active.prop_phase().map(|phase| phase.kind),
+            Some(PropKind::Magnifier)
+        );
     }
 
     #[test]
@@ -3115,7 +3362,9 @@ mod tests {
     #[test]
     fn seeded_ten_minute_simulation_stays_inside_and_keeps_changing_behavior() {
         let world = World::new(SCREEN, &[]);
-        let mut pet = naiwa(&world);
+        // Lying down is rare and spaced ten minutes apart; this seed lies once.
+        let mut pet = Critter::new(&world, 43);
+        pet.body = NAIWA;
         let mut visits = BTreeMap::new();
         let mut uninterrupted = 0;
         let mut moving = 0;
@@ -4246,11 +4495,11 @@ mod tests {
         for seed in 0..16 {
             let mut due = pet;
             due.prop_wait = FRAME;
-            due.prop_random = seed;
+            due.deck = Deck::new(seed);
             let active = step(&world, due, FRAME, Input::Free);
             let kind = active.prop_phase().unwrap().kind;
             seen[kind as usize] = true;
-            assert!((120.0..=300.0).contains(&active.prop_wait));
+            assert!((240.0..=480.0).contains(&active.prop_wait));
             assert!(
                 step(&world, active, 1.0, Input::Free)
                     .prop_phase()
@@ -4258,5 +4507,523 @@ mod tests {
             );
         }
         assert!(seen[PropKind::Fan as usize] && seen[PropKind::Cups as usize]);
+    }
+
+    // M19: pacing and the show rotation.
+
+    #[test]
+    fn lying_is_rare_and_waits_ten_minutes_after_the_last_rest_on_the_back() {
+        let world = World::new(SCREEN, &[]);
+        let ground = world.at(GROUND, naiwa(&world).feet).unwrap();
+        let mut lies = 0;
+        let choices = 20_000;
+        for seed in 0..choices {
+            let mut pet = naiwa(&world);
+            pet.random = seed;
+            choose_activity(&world, &mut pet, ground);
+            lies += usize::from(matches!(pet.state, State::Lie(_)));
+        }
+        let share = lies as f64 / choices as f64;
+        assert!((0.025..0.035).contains(&share), "{share}");
+
+        let seed = (0..100)
+            .find(|&seed| {
+                let mut candidate = naiwa(&world);
+                candidate.random = seed;
+                candidate.unit_random() >= LIE_ROLL
+            })
+            .unwrap();
+        let mut lying = naiwa(&world);
+        lying.random = seed;
+        choose_activity(&world, &mut lying, ground);
+        assert_eq!(lying.state.name(), "lie");
+        let mut up = lying;
+        while matches!(up.state, State::Lie(_) | State::Rise(_)) {
+            up = step(&world, up, FRAME, Input::Free);
+            assert!(up.since_lie <= FRAME * 1.01);
+        }
+        // The same roll sits until ten minutes have passed since getting up.
+        for (since, expected) in [
+            (up.since_lie, "sit"),
+            (LIE_GAP - 0.1, "sit"),
+            (LIE_GAP, "lie"),
+        ] {
+            let mut pet = up;
+            pet.since_lie = since;
+            pet.random = seed;
+            choose_activity(&world, &mut pet, ground);
+            assert_eq!(pet.state.name(), expected, "{since}");
+        }
+        // Those ten minutes count while it goes about its day, without lying again.
+        let mut later = up;
+        let mut steps = 0;
+        while later.since_lie < LIE_GAP {
+            later = step(&world, later, 0.1, Input::Free);
+            assert!(!matches!(later.state, State::Lie(_)));
+            steps += 1;
+            assert!(steps <= 6_010);
+        }
+    }
+
+    #[test]
+    fn an_interrupted_show_counts_as_played_and_is_not_replayed() {
+        let world = World::new(SCREEN, &[]);
+        let mut pet = finish_ground_walk(&world, cola_pet(&world));
+        pet.body.props[PropKind::Umbrella as usize] = test_motion(3.6);
+        pet.rest_age = 0.7;
+        pet.prop_wait = FRAME;
+        let active = step(&world, pet, FRAME, Input::Free);
+        let first = active.prop_phase().unwrap().kind;
+        let pressed = step(&world, active, FRAME, Input::Pressed);
+        assert!(pressed.prop_phase().is_none());
+        assert_eq!(pressed.deck().last(), Some(&Show::Prop(first)));
+        assert!(pressed.prop_wait > 200.0);
+        let mut next = pet;
+        next.deck = pressed.deck;
+        let again = step(&world, next, FRAME, Input::Free);
+        assert_ne!(again.prop_phase().unwrap().kind, first);
+    }
+
+    fn show_of(state: State) -> Option<Show> {
+        match state {
+            State::Prop { phase, .. } => Some(Show::Prop(phase.kind)),
+            State::Rain { .. } => Some(Show::Rain),
+            State::Door(_) => Some(Show::Door),
+            _ => None,
+        }
+    }
+
+    /// The other shows that would have started instead of `show` from `pet`, a step on.
+    fn alternatives(world: &World, pet: Critter, dt: f64, show: Show) -> Vec<&'static str> {
+        let mut probe = pet;
+        if matches!(probe.state, State::Idle(_) | State::Sit(_)) {
+            probe.rest_age += dt;
+        }
+        probe.support_still += dt;
+        let (Some(id), Some(rest)) = (probe.support(), PropRest::from_state(probe.state)) else {
+            return Vec::new();
+        };
+        let Some(surface) = world.at(id, probe.feet) else {
+            return Vec::new();
+        };
+        probe
+            .deck()
+            .iter()
+            .filter(|&&other| other != show)
+            .filter(|&&other| probe.show_start(world, surface, other, rest).is_some())
+            .map(|other| other.name())
+            .collect()
+    }
+
+    /// Census limits among three windows, for each show: the fewest per hour (M18 had the
+    /// door and the handkerchief at about 0.2) and the longest stretch without it.
+    const SHOW_RATE_FLOOR: f64 = 0.4;
+    const SHOW_LONGEST_WAIT: f64 = 6.0 * 3_600.0;
+
+    fn census_seeds() -> Vec<u64> {
+        let count = std::env::var("CENSUS_SEEDS")
+            .ok()
+            .and_then(|count| count.parse().ok())
+            .unwrap_or(2);
+        (1..=count).collect()
+    }
+
+    /// M19's frequency census with the bundled pet at the small size and no one at the
+    /// mouse, on an empty desktop and among three still windows. Run it by hand:
+    ///
+    ///     cargo test --release show_census -- --ignored --nocapture
+    ///
+    /// CENSUS_HOURS sets the hours per seed (default 6); seeds 1 and 2 run on each desktop.
+    #[test]
+    #[ignore = "simulates a day of activity; run by hand"]
+    fn show_census() {
+        let screen = Rect {
+            left: 0.0,
+            top: 0.0,
+            right: 1_920.0,
+            bottom: 1_040.0,
+        };
+        let windows = [
+            (1, 1_180.0, 140.0, 560.0, 420.0),
+            (2, 160.0, 260.0, 900.0, 640.0),
+            (3, 980.0, 520.0, 760.0, 460.0),
+        ]
+        .map(|(id, left, top, width, height)| Window {
+            id,
+            rect: Rect::from_origin_size(Point::new(left, top), Point::new(width, height)),
+        });
+        let pet = crate::model::Asset::load(None).unwrap().pet;
+        let hours: f64 = std::env::var("CENSUS_HOURS")
+            .ok()
+            .and_then(|hours| hours.parse().ok())
+            .unwrap_or(6.0);
+        let dt = 1.0 / 30.0;
+        for (desktop, windows) in [
+            ("ground only", &windows[..0]),
+            ("three windows", &windows[..]),
+        ] {
+            let world = World::with_size(screen, windows, 0.75, pet.height_points);
+            let mut time_in = BTreeMap::<&str, f64>::new();
+            let mut entries = BTreeMap::<&str, u32>::new();
+            let mut shows = BTreeMap::<&str, u32>::new();
+            let mut fits = BTreeMap::<&str, f64>::new();
+            let (mut lies, mut lie_gap, mut dropped, mut repeats) = (0, f64::INFINITY, 0, 0);
+            let mut longest = [0.0_f64; Show::COUNT];
+            let mut fidgets = [0_u32; MAX_FIDGETS];
+            let mut total = 0.0;
+            for seed in census_seeds() {
+                let mut critter = Critter::new(&world, seed);
+                critter.body = pet.body;
+                critter.relocate(&world, critter.feet, true);
+                let mut elapsed = 0.0;
+                let mut last_show = None;
+                let mut lie_end = None::<f64>;
+                let mut since = [0.0_f64; Show::COUNT];
+                while elapsed < hours * 3_600.0 {
+                    let previous = critter;
+                    critter = step(&world, critter, dt, Input::Free);
+                    elapsed += dt;
+                    for (since, longest) in since.iter_mut().zip(&mut longest) {
+                        *since += dt;
+                        *longest = longest.max(*since);
+                    }
+                    let name = critter.state.name();
+                    *time_in.entry(name).or_default() += dt;
+                    if name != previous.state.name() {
+                        *entries.entry(name).or_default() += 1;
+                    }
+                    let lying = |state: State| matches!(state, State::Lie(_) | State::Rise(_));
+                    if lying(critter.state) && !lying(previous.state) {
+                        lies += 1;
+                        if let Some(end) = lie_end {
+                            lie_gap = f64::min(lie_gap, elapsed - end);
+                        }
+                    } else if lying(previous.state) && !lying(critter.state) {
+                        lie_end = Some(elapsed);
+                    }
+                    if let Some(fidget) = critter.fidget()
+                        && previous.fidget().is_none()
+                    {
+                        fidgets[fidget.index] += 1;
+                    }
+                    if previous.show_window > 0.0
+                        && critter.show_window == 0.0
+                        && show_of(critter.state).is_none()
+                    {
+                        dropped += 1;
+                    }
+                    if std::env::var("CENSUS_FITS").is_ok()
+                        && (elapsed / 0.5).floor() != ((elapsed - dt) / 0.5).floor()
+                        && let (Some(id), Some(rest)) =
+                            (critter.support(), PropRest::from_state(critter.state))
+                        && let Some(surface) = world.at(id, critter.feet)
+                    {
+                        for show in Show::ALL {
+                            if critter.show_start(&world, surface, show, rest).is_some() {
+                                *fits.entry(show.name()).or_default() += 0.5;
+                            }
+                        }
+                    }
+                    if let Some(show) = show_of(critter.state)
+                        && show_of(previous.state).is_none()
+                    {
+                        *shows.entry(show.name()).or_default() += 1;
+                        since[show.index()] = 0.0;
+                        if last_show == Some(show) {
+                            let others = alternatives(&world, previous, dt, show);
+                            println!(
+                                "{desktop} seed {seed}: {} again at {elapsed:.0}s, others {others:?}",
+                                show.name()
+                            );
+                            assert!(others.is_empty());
+                            repeats += 1;
+                        }
+                        last_show = Some(show);
+                    }
+                }
+                total += elapsed;
+            }
+            let per_hour = |count: u32| f64::from(count) * 3_600.0 / total;
+            let played: u32 = shows.values().sum();
+            println!("== {desktop}: {:.1} h", total / 3_600.0);
+            let mut states: Vec<_> = time_in.iter().collect();
+            states.sort_by(|a, b| b.1.total_cmp(a.1));
+            for (name, seconds) in states {
+                let count = entries.get(name).copied().unwrap_or(0);
+                println!(
+                    "{name:14} {:6.1}/h {:5.1}% mean {:5.1}s",
+                    per_hour(count),
+                    100.0 * seconds / total,
+                    seconds / f64::from(count.max(1))
+                );
+            }
+            for show in Show::ALL {
+                println!(
+                    "show {:12} {:5.2}/h, longest wait {:4.1} h",
+                    show.name(),
+                    per_hour(shows.get(show.name()).copied().unwrap_or(0)),
+                    longest[show.index()] / 3_600.0
+                );
+            }
+            let fidget_count: u32 = fidgets.iter().sum();
+            println!(
+                "fidgets {:.1}/h (one every {:.1}s), by clip {:?}",
+                per_hour(fidget_count),
+                total / f64::from(fidget_count.max(1)),
+                fidgets
+                    .iter()
+                    .map(|&count| (per_hour(count) * 10.0).round() / 10.0)
+                    .collect::<Vec<_>>()
+            );
+            println!(
+                "shows {:.2}/h, dropped rounds {:.2}/h, repeats {repeats}; lies {:.2}/h, shortest gap {:.1} min",
+                per_hour(played),
+                per_hour(dropped),
+                per_hour(lies),
+                lie_gap / 60.0
+            );
+            for (name, seconds) in &fits {
+                println!(
+                    "fits {name:12} {:5.2}% of the time",
+                    100.0 * seconds / total
+                );
+            }
+            assert!(per_hour(lies) <= 10.0 && lie_gap >= LIE_GAP);
+            assert!(
+                (8.0..=12.0).contains(&per_hour(played)),
+                "{}",
+                per_hour(played)
+            );
+            if !windows.is_empty() {
+                for show in Show::ALL {
+                    let rate = per_hour(shows.get(show.name()).copied().unwrap_or(0));
+                    assert!(rate >= SHOW_RATE_FLOOR, "{} {rate}", show.name());
+                    assert!(
+                        longest[show.index()] <= SHOW_LONGEST_WAIT,
+                        "{} {}",
+                        show.name(),
+                        longest[show.index()]
+                    );
+                }
+            }
+        }
+    }
+
+    // M20: idle fidgets.
+
+    const FIDGETS: [Option<f64>; MAX_FIDGETS] = [
+        Some(1.6),
+        Some(2.0),
+        Some(1.2),
+        None,
+        None,
+        None,
+        None,
+        None,
+    ];
+
+    fn fidgety(world: &World) -> Critter {
+        let mut pet = naiwa(world);
+        pet.body.fidgets = FIDGETS;
+        pet.settle(5.0);
+        pet.fidget_wait = FRAME;
+        pet
+    }
+
+    #[test]
+    fn a_fidget_plays_only_over_a_settled_idle_that_outlasts_it() {
+        let window = sill(6, 500.0, 420.0, 400.0);
+        let world = World::new(SCREEN, &[window]);
+        let pet = fidgety(&world);
+        let playing = step(&world, pet, FRAME, Input::Free);
+        let fidget = playing.fidget().unwrap();
+        assert_eq!(fidget.elapsed, 0.0);
+        assert!(matches!(playing.state, State::Idle(left) if (left - (5.0 - FRAME)).abs() < 1e-9));
+        assert!((50.0..=90.0).contains(&playing.fidget_wait));
+        assert_eq!((playing.random, playing.feet), (pet.random, pet.feet));
+        assert_eq!(playing.state.animation(), ("idle", true));
+        assert!(!playing.state.animated_at_refresh_rate());
+
+        // It plays to its end over the same idle, which keeps counting down.
+        let mut pet_on = playing;
+        let mut frames = 0;
+        while pet_on.fidget().is_some() {
+            pet_on = step(&world, pet_on, FRAME, Input::Free);
+            frames += 1;
+        }
+        let length = FIDGETS[fidget.index].unwrap();
+        assert!(
+            (f64::from(frames) * FRAME - length).abs() <= 1.5 * FRAME,
+            "{frames}"
+        );
+        assert!(matches!(pet_on.state, State::Idle(left) if left > 5.0 - length - 0.1));
+
+        let mut unsettled = pet;
+        unsettled.rest_age = 0.1;
+        let mut short = pet;
+        short.state = State::Idle(1.0);
+        let mut seated = pet;
+        seated.state = State::Sit(5.0);
+        let mut thinking = pet;
+        thinking.state = State::Think(5.0);
+        let mut perched_on_moving = settled_on(&world, window, 700.0);
+        perched_on_moving.body.fidgets = FIDGETS;
+        perched_on_moving.fidget_wait = FRAME;
+        for blocked in [unsettled, short, seated, thinking] {
+            assert!(step(&world, blocked, FRAME, Input::Free).fidget().is_none());
+        }
+        // Only the shortest fits a little over a second of idle.
+        let mut brief = pet;
+        brief.state = State::Idle(1.3);
+        assert_eq!(
+            step(&world, brief, FRAME, Input::Free)
+                .fidget()
+                .map(|f| f.index),
+            Some(2)
+        );
+        // A settled window top is fine, unless the window is moving under it.
+        assert!(
+            step(&world, perched_on_moving, FRAME, Input::Free)
+                .fidget()
+                .is_some()
+        );
+        let moved = World::new(SCREEN, &[sill(6, 505.0, 420.0, 400.0)]);
+        assert!(
+            step(&moved, perched_on_moving, FRAME, Input::Free)
+                .fidget()
+                .is_none()
+        );
+        // Other modes neither play one nor count toward the next.
+        let stay = step_with_activity(&world, pet, 5.0, Input::Free, Activity::Stay, pet.feet);
+        assert!(stay.fidget().is_none());
+        assert_eq!(stay.fidget_wait, pet.fidget_wait);
+        let mut plain = pet;
+        plain.body.fidgets = [None; MAX_FIDGETS];
+        let plain = step(&world, plain, FRAME, Input::Free);
+        assert!(plain.fidget().is_none());
+        assert_eq!(plain.fidget_wait, pet.fidget_wait);
+    }
+
+    #[test]
+    fn a_fidget_stops_for_good_at_gestures_moves_and_mode_changes() {
+        let window = sill(6, 500.0, 420.0, 400.0);
+        let world = World::new(SCREEN, &[window]);
+        let mut pet = settled_on(&world, window, 700.0);
+        pet.body.fidgets = FIDGETS;
+        pet.body.poke_seconds = Some(0.5);
+        pet.fidget_wait = FRAME;
+        let playing = step(
+            &world,
+            step(&world, pet, FRAME, Input::Free),
+            FRAME,
+            Input::Free,
+        );
+        assert!(playing.fidget().is_some_and(|fidget| fidget.elapsed > 0.0));
+        let moved = World::new(SCREEN, &[sill(6, 505.0, 420.0, 400.0)]);
+        let mut paused = playing;
+        paused.cancel_prop();
+        let stopped = [
+            step(&world, playing, FRAME, Input::Pressed),
+            step(&world, playing, FRAME, Input::Poke(playing.feet.x)),
+            step(&world, playing, FRAME, Input::Hold(playing.feet)),
+            step(&moved, playing, FRAME, Input::Free),
+            step_with_activity(
+                &world,
+                playing,
+                FRAME,
+                Input::Free,
+                Activity::Stay,
+                playing.feet,
+            ),
+            paused,
+        ];
+        for mut pet in stopped {
+            assert!(pet.fidget().is_none());
+            // Nothing resumes it: the next one is a whole interval away.
+            for _ in 0..90 {
+                pet = step(&world, pet, FRAME, Input::Free);
+                assert!(pet.fidget().is_none());
+            }
+        }
+    }
+
+    #[test]
+    fn a_due_show_waits_for_a_fidget_to_finish() {
+        let world = World::new(SCREEN, &[]);
+        let mut pet = fidgety(&world);
+        pet.body.props[PropKind::Umbrella as usize] = test_motion(3.6);
+        let mut pet = step(&world, pet, FRAME, Input::Free);
+        assert!(pet.fidget().is_some());
+        pet.prop_wait = FRAME;
+        let mut frames = 0;
+        while pet.prop_phase().is_none() {
+            pet = step(&world, pet, FRAME, Input::Free);
+            frames += 1;
+            assert!(frames < 200);
+        }
+        assert!(pet.fidget().is_none());
+        assert!(f64::from(frames) * FRAME >= 1.1, "{frames}");
+    }
+
+    #[test]
+    fn fidgets_come_about_every_minute_or_so_and_never_twice_running() {
+        let world = World::new(SCREEN, &[sill(6, 500.0, 420.0, 400.0)]);
+        let mut pet = Critter::new(&world, 7);
+        pet.body = Body {
+            fidgets: FIDGETS,
+            ..NAIWA
+        };
+        let mut starts = Vec::new();
+        let mut elapsed = 0.0;
+        while elapsed < 3.0 * 3_600.0 {
+            let previous = pet;
+            pet = step(&world, pet, 1.0 / 30.0, Input::Free);
+            elapsed += 1.0 / 30.0;
+            if let Some(fidget) = pet.fidget()
+                && previous.fidget().is_none()
+            {
+                assert!(matches!(pet.state, State::Idle(_)));
+                assert!(pet.support().is_some_and(|id| id.edge == Edge::Top));
+                starts.push((elapsed, fidget.index));
+            }
+        }
+        let mean = (starts.last().unwrap().0 - starts[0].0) / (starts.len() - 1) as f64;
+        println!(
+            "{} fidgets in three hours, one every {mean:.1}s",
+            starts.len()
+        );
+        assert!((60.0..=90.0).contains(&mean), "{mean}");
+        assert!(starts.windows(2).all(|pair| pair[0].1 != pair[1].1));
+        for index in 0..3 {
+            assert!(starts.iter().any(|&(_, played)| played == index));
+        }
+    }
+
+    #[test]
+    fn fidgets_leave_the_route_and_its_random_sequence_unchanged() {
+        let world = World::new(SCREEN, &[sill(6, 500.0, 420.0, 400.0)]);
+        let mut plain = Critter::new(&world, 11);
+        plain.body = NAIWA;
+        let mut fidgety = plain;
+        fidgety.body.fidgets = FIDGETS;
+        let mut played = 0;
+        let mut targets = 0;
+        for _ in 0..30 * 60 * 60 {
+            let before = fidgety.fidget();
+            plain = step(&world, plain, FRAME, Input::Free);
+            fidgety = step(&world, fidgety, FRAME, Input::Free);
+            played += usize::from(fidgety.fidget().is_some() && before.is_none());
+            assert_eq!(fidgety.state.name(), plain.state.name());
+            assert_eq!(fidgety.feet, plain.feet);
+            assert_eq!(fidgety.support(), plain.support());
+            assert_eq!(fidgety.random, plain.random);
+            if let (State::Walk { target: a, .. }, State::Walk { target: b, .. }) =
+                (fidgety.state, plain.state)
+            {
+                assert_eq!(a, b);
+                targets += 1;
+            }
+        }
+        assert!(played >= 15 && targets > 0, "{played} {targets}");
     }
 }

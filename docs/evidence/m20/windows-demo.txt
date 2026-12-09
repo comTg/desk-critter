@@ -1,0 +1,45 @@
+backend=Dx12 adapter=NVIDIA GeForce RTX 5070 type=DiscreteGpu
+animation=idle elapsed=0.021
+animation=walk elapsed=2.005
+animation=climb elapsed=4.004
+animation=fall elapsed=6.004
+animation=land elapsed=8.005
+animation=dangle elapsed=10.005
+animation=sit elapsed=12.004
+animation=climb-top elapsed=14.005
+animation=lie elapsed=16.004
+animation=think elapsed=19.638
+animation=poke elapsed=21.638
+animation=peek elapsed=23.638
+animation=ride elapsed=25.638
+animation=stretch elapsed=29.238
+animation=hesitate elapsed=34.838
+animation=cola elapsed=36.838
+animation=magnifier elapsed=43.938
+animation=umbrella elapsed=50.221
+animation=fan elapsed=57.621
+animation=handkerchief elapsed=64.054
+animation=fishing elapsed=70.505
+animation=cups elapsed=78.405
+animation=sneeze elapsed=85.788
+animation=scratch-belly elapsed=88.188
+animation=yawn elapsed=90.388
+animation=wiggle-toes elapsed=92.854
+animation=stomp elapsed=95.255
+animation=hiccup elapsed=97.288
+animation=scratch-head elapsed=99.288
+animation=idle elapsed=101.521
+animation=rain elapsed=102.021
+scene=rain-downpour elapsed=106.371
+animation=idle elapsed=109.305
+animation=door-enter elapsed=110.005
+animation=door-exit elapsed=114.571
+animation=idle elapsed=117.171
+animation=walk elapsed=119.871
+animation=climb elapsed=121.871
+animation=fall elapsed=123.871
+animation=land elapsed=125.871
+animation=dangle elapsed=127.871
+animation=sit elapsed=129.871
+finished frames=7799 pointer_polls=3900 hidden=false window_polls=0
+finished frames=7799 pointer_polls=3900 hidden=false window_polls=0

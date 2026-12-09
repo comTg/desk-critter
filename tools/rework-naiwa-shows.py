@@ -244,7 +244,7 @@ def rework(source):
     packed = compact(doc, writer.blob)
     check_kept(before, (doc, packed))
     output = GLB['dump_glb'](doc, packed)
-    require(len(output) <= 1_500_000, f'GLB exceeds 1.5 MB ({len(output)} bytes)')
+    require(len(output) <= 2_000_000, f'GLB exceeds 2 MB ({len(output)} bytes)')
     counted = set()
     for clip in doc['animations']:
         size = clip_bytes(doc, clip, counted)

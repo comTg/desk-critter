@@ -268,6 +268,9 @@ impl Simulation {
 
     pub fn animation_phase(&self) -> Option<(f64, f64)> {
         let pet = self.critter;
+        if let Some(fidget) = pet.fidget() {
+            return Some((fidget.elapsed, 1.0));
+        }
         if let State::Rise(remaining) = pet.state {
             return Some((remaining, -1.0));
         }
@@ -376,6 +379,8 @@ impl Simulation {
         }
         if self.trace
             && (changed
+                || self.critter.fidget().map(|fidget| fidget.index)
+                    != previous.fidget().map(|fidget| fidget.index)
                 || self.critter.support() != previous.support()
                 || elapsed >= self.next_trace)
         {
@@ -394,8 +399,11 @@ fn trace_state(elapsed: f64, critter: Critter) {
         Some(SurfaceId { window: None, edge }) => format!("screen:{edge:?}"),
         None => "-".to_owned(),
     };
+    let fidget = critter
+        .fidget()
+        .map_or(String::new(), |fidget| format!(" fidget={}", fidget.index));
     println!(
-        "t={elapsed:.3} state={} feet={:.2},{:.2} support={support}",
+        "t={elapsed:.3} state={}{fidget} feet={:.2},{:.2} support={support}",
         critter.state.name(),
         critter.feet.x,
         critter.feet.y,
@@ -550,7 +558,10 @@ mod tests {
     fn demo_keeps_each_one_shot_slot_open_through_its_last_key() {
         let pet = Asset::load(None).unwrap().pet;
         let mut elapsed = 0.0;
-        for index in 0..pet.demo_len() - pet.body.props.iter().flatten().count() {
+        let props = pet.body.props.iter().flatten().count();
+        let fidgets = pet.body.fidgets.iter().flatten().count();
+        assert_eq!(fidgets, 7);
+        for index in 0..pet.demo_len() - props - fidgets {
             let action = pet.demo_action(index);
             let duration = f64::from(pet.rig.clips[action.clip].duration);
             let (shown, _) = demo_action(&pet, elapsed + 0.001);
@@ -583,6 +594,15 @@ mod tests {
             assert_eq!(end.kind, kind);
             assert!((end.elapsed - motion.seconds + 0.001).abs() < 1e-9);
             elapsed += DEMO_CLIP_SECONDS.max(motion.seconds);
+        }
+        // The fidgets come last, each played once to its last key.
+        for seconds in pet.body.fidgets.iter().flatten() {
+            let (action, phase) = demo_action(&pet, elapsed + 0.001);
+            assert!(!action.repeat && phase.is_none());
+            let (last, _) = demo_action(&pet, elapsed + seconds - 0.001);
+            assert_eq!(last.clip, action.clip);
+            assert!((f64::from(pet.rig.clips[action.clip].duration) - seconds).abs() < 1e-6);
+            elapsed += DEMO_CLIP_SECONDS.max(*seconds);
         }
         assert!(demo_action(&pet, elapsed + 0.001).1.is_none());
     }
