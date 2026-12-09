@@ -3,9 +3,10 @@
 
 Run with Blender (or a Python interpreter with bpy):
     blender -b --factory-startup --python-exit-code 1 --python tools/add-naiwa-fishing.py -- source.glb output.glb
-The app draws prop:fishing only during fishing, in [0.30, 3.05) seconds, and turns the
+The app draws prop:fishing only during fishing, in [0.30, 7.55) seconds, and turns the
 pet to its walking yaw so the rod points past the window's side. The line and boot hang
 below the window top only past that side; the app measures that part as the clip's dip.
+To change the clip in the shipped GLB, edit BEATS and run tools/rework-naiwa-shows.py.
 
 Joints: the rod's grip rides hand.R; three new children of hand.R carry the telescoping
 outer rod, the line (scaled along its length) and the boot. Feet and hips never move.
@@ -27,38 +28,56 @@ reach, Rig, Writer, Mesh = RIG['reach'], RIG['Rig'], RIG['Writer'], RIG['Mesh']
 
 CLIP = 'fishing'
 MATERIAL = 'prop:fishing'
-VISIBLE = (.30, 3.05)
+VISIBLE = (.30, 7.55)
 GRIP = .42        # Length of the rod's grip section, from the butt.
 OUTER = .86       # Length of the telescoping outer section at full extension.
 HAND_R, HAND_L = .035, .175  # Where each fist closes on the rod, from the butt.
 BOOT = 1.35       # Boot scale over its modeled size.
+RATE = 30         # glTF keys per second; LINEAR interpolation between them.
 
 # Seconds; right wrist XYZ; rod pitch above level and yaw toward the pet's left (degrees);
 # extension (0..1); line length; boot scale and swing; chest lean, head pitch and yaw
 # (degrees; positive pitch looks down); left-hand and right-hand strength.
 # glTF axes: +Y up, +Z forward, toward the window's side once the app turns the pet.
 # The rod is held at the belly's right front; the left hand joins for the yank.
+# Waiting glances, a false nibble that draws an eager lean, the real bite and the quick
+# yank, a long look at the boot with a puzzled tilt and a jiggle, then a droop and stow.
+# The line never runs longer than at the bite, so the dip below the sill is unchanged.
 BEATS = (
     (0.00, -.37, 1.08, .53, 80., 0., .06, 0.,   0., 0.,   0., 0.,   0.,  0., 0.),
     (0.16, -.47, 1.00, .47, 80., 0., .06, 0.,   0., 0.,   0., 2.,  -4.,  0., .6),
     (0.30, -.53, .97,  .40, 80., 0., .06, 0.,   0., 0.,   0., 4.,  -6.,  0., 1.),   # Rod shows.
-    (0.52, -.38, 1.02, .55, 45., 6., .45, 0.,   0., 0.,   1., 2.,  -2.,  0., 1.),
-    (0.76, -.33, 1.04, .60, 22., 8., 1.,  0.,   0., 0.,   2., 4.,   0.,  0., 1.),
-    (0.98, -.33, 1.04, .60, 20., 8., 1.,  1.30, 0., 0.,   2., 12.,  0.,  0., 1.),   # Line drops.
-    (1.18, -.33, 1.04, .60, 19., 8., 1.,  1.95, 0., 0.,   2., 16.,  0.,  0., 1.),
-    (1.40, -.33, 1.04, .60, 20., 8., 1.,  1.95, 0., 0.,   2., 16.,  0.,  0., 1.),
-    (1.52, -.33, 1.02, .61, 13., 8., 1.,  2.02, 0., 0.,   3., 19.,  0.,  0., 1.),   # Bite.
-    (1.60, -.32, 1.03, .60, 16., 8., 1.,  2.00, 0., 0.,   2., 14.,  0.,  .5, 1.),
-    (1.70, -.27, 1.10, .62, 32., 8., 1.,  .95,  1., 0.,   0., 0.,   0.,  .7, 1.),   # Yank.
-    (1.84, -.22, 1.20, .61, 58., 8., 1.,  .48,  1., -14., -3., -14., 0.,  1., 1.),
-    (2.00, -.22, 1.21, .61, 62., 8., 1.,  .46,  1., 11.,  -3., -18., -4., 1., 1.),  # Looks.
-    (2.20, -.22, 1.20, .61, 60., 8., 1.,  .46,  1., -6.,  -2., -17., -6., 1., 1.),
-    (2.46, -.22, 1.20, .61, 60., 8., 1.,  .46,  1., 2.,   -2., -15., -6., 1., 1.),
-    (2.62, -.36, 1.09, .58, 70., 4., .60, .30,  .85, 0.,  0., -6.,  -2.,  .3, 1.),
-    (2.86, -.51, .99,  .47, 78., 0., .15, .15,  .65, 0.,  0., -2.,   0.,  0., 1.),
-    (3.05, -.53, .97,  .40, 80., 0., .06, .12,  .6, 0.,   0., -1.,   0.,  0., 1.),   # Stowed.
-    (3.22, -.46, 1.02, .47, 80., 0., .06, .12,  .6, 0.,   0., 0.,    0.,  0., .5),
-    (3.40, -.37, 1.08, .53, 80., 0., .06, 0.,   0., 0.,   0., 0.,    0.,  0., 0.),
+    (0.60, -.38, 1.02, .55, 45., 6., .45, 0.,   0., 0.,   1., 2.,  -2.,  0., 1.),
+    (0.90, -.33, 1.04, .60, 22., 8., 1.,  0.,   0., 0.,   2., 4.,   0.,  0., 1.),
+    (1.16, -.33, 1.04, .60, 20., 8., 1.,  1.30, 0., 0.,   2., 12.,  0.,  0., 1.),   # Line drops.
+    (1.40, -.33, 1.04, .60, 19., 8., 1.,  1.95, 0., 0.,   2., 16.,  0.,  0., 1.),
+    (1.90, -.33, 1.04, .60, 20., 8., 1.,  1.95, 0., 0.,   2., 16.,  0.,  0., 1.),   # Waiting.
+    (2.30, -.33, 1.04, .60, 20., 8., 1.,  1.95, 0., 0.,   1., 13.,  8.,  0., 1.),
+    (2.70, -.33, 1.04, .60, 20., 8., 1.,  1.95, 0., 0.,   1., 13., -6.,  0., 1.),
+    (3.00, -.33, 1.04, .60, 20., 8., 1.,  1.95, 0., 0.,   2., 16.,  0.,  0., 1.),
+    (3.10, -.33, 1.03, .60, 16., 8., 1.,  1.99, 0., 0.,   3., 18.,  0.,  0., 1.),   # Nibble?
+    (3.20, -.33, 1.04, .60, 20., 8., 1.,  1.95, 0., 0.,   2., 16.,  0.,  0., 1.),
+    (3.40, -.32, 1.04, .61, 22., 8., 1.,  1.93, 0., 0.,   5., 21.,  0.,  .4, 1.),   # Eager.
+    (3.95, -.32, 1.04, .61, 21., 8., 1.,  1.93, 0., 0.,   5., 21.,  0.,  .4, 1.),
+    (4.30, -.33, 1.04, .60, 20., 8., 1.,  1.95, 0., 0.,   1., 12.,  0.,  0., 1.),   # Nothing.
+    (4.70, -.33, 1.04, .60, 20., 8., 1.,  1.95, 0., 0.,   2., 16.,  0.,  0., 1.),
+    (4.82, -.33, 1.02, .61, 13., 8., 1.,  2.02, 0., 0.,   3., 19.,  0.,  0., 1.),   # Bite.
+    (4.90, -.32, 1.03, .60, 16., 8., 1.,  2.00, 0., 0.,   2., 14.,  0.,  .5, 1.),
+    (5.00, -.27, 1.10, .62, 32., 8., 1.,  .95,  1., 0.,   0., 0.,   0.,  .7, 1.),   # Yank.
+    (5.14, -.22, 1.20, .61, 58., 8., 1.,  .48,  1., -14., -3., -14., 0.,  1., 1.),
+    (5.36, -.22, 1.21, .61, 62., 8., 1.,  .46,  1., 11.,  -3., -18., -4., 1., 1.),  # Looks.
+    (5.62, -.22, 1.20, .61, 60., 8., 1.,  .46,  1., -6.,  -2., -17., -6., 1., 1.),
+    (5.92, -.22, 1.20, .61, 60., 8., 1.,  .46,  1., 3.,   -2., -16., 6.,  1., 1.),  # Tilt.
+    (6.20, -.21, 1.22, .61, 63., 8., 1.,  .46,  1., -16., -3., -15., 4.,  1., 1.),  # Jiggle.
+    (6.32, -.23, 1.19, .61, 58., 8., 1.,  .46,  1., 15.,  -3., -15., 4.,  1., 1.),
+    (6.44, -.21, 1.22, .61, 63., 8., 1.,  .46,  1., -12., -3., -15., 4.,  1., 1.),
+    (6.62, -.22, 1.20, .61, 60., 8., 1.,  .46,  1., 4.,   -2., -12., 0.,  1., 1.),
+    (6.95, -.22, 1.20, .61, 60., 8., 1.,  .46,  1., 0.,   3.,  8.,   0.,  1., 1.),  # Droops.
+    (7.12, -.36, 1.09, .58, 70., 4., .60, .30,  .85, 0.,  0., -6.,  -2.,  .3, 1.),
+    (7.36, -.51, .99,  .47, 78., 0., .15, .15,  .65, 0.,  0., -2.,   0.,  0., 1.),
+    (7.55, -.53, .97,  .40, 80., 0., .06, .12,  .6, 0.,   0., -1.,   0.,  0., 1.),   # Stowed.
+    (7.72, -.46, 1.02, .47, 80., 0., .06, .12,  .6, 0.,   0., 0.,    0.,  0., .5),
+    (7.90, -.37, 1.08, .53, 80., 0., .06, 0.,   0., 0.,   0., 0.,    0.,  0., 0.),
 )
 
 
@@ -161,26 +180,11 @@ def line_mesh():
     return mesh
 
 
-def append_fishing(source):
-    doc, original = RIG['GLB']['load_glb'](source)
-    names = {a['name'] for a in doc['animations']}
-    require({'idle', 'handkerchief'} <= names and CLIP not in names,
-            'expected a Naiwa GLB with the M15 props and no fishing')
-    rig = Rig(doc, original, 'idle')
-    beats = list(hermite(BEATS, 60))
+def animate(rig, beats, nodes):
+    """Body keyframes, plus channels for the rod, line and boot joints (`nodes`, in that
+    order) in hand.R's frame, for Writer.clip."""
+    outer, line, boot = nodes
     rows = poses(rig, beats)
-    right, _ = grips()
-    writer = Writer(doc, original)
-
-    hand_bind = writer.bind('hand.R')
-    rest_rod = right.inverted()                       # Rod frame in hand space.
-    outer_rest = rest_rod @ Matrix.Translation((0., GRIP, 0.))
-    outer, outer_joint, outer_bind = writer.add_joint('fishing.rod', 'hand.R', outer_rest)
-    line_rest = rest_rod @ Matrix.Translation((0., GRIP + OUTER, 0.))
-    line, line_joint, line_bind = writer.add_joint('fishing.line', 'hand.R', line_rest)
-    boot, boot_joint, boot_bind = writer.add_joint('fishing.boot', 'hand.R',
-                                                   line_rest @ Matrix.Translation((0., -.5, 0.)))
-
     moved = {key for keys, *_ in rows for key in keys}
     tracks = {key: [] for key in moved}
     outer_rows, line_rows, boot_rows = [], [], []
@@ -222,6 +226,28 @@ def append_fishing(source):
     for node, matrices in ((outer, outer_rows), (line, line_rows), (boot, boot_rows)):
         for path, values in trs(matrices).items():
             extra.append((node, path, values))
+    return tracks, extra
+
+
+def append_fishing(source):
+    doc, original = RIG['GLB']['load_glb'](source)
+    names = {a['name'] for a in doc['animations']}
+    require({'idle', 'handkerchief'} <= names and CLIP not in names,
+            'expected a Naiwa GLB with the M15 props and no fishing')
+    rig = Rig(doc, original, 'idle')
+    beats = list(hermite(BEATS, RATE))
+    right, _ = grips()
+    writer = Writer(doc, original)
+
+    hand_bind = writer.bind('hand.R')
+    rest_rod = right.inverted()                       # Rod frame in hand space.
+    outer_rest = rest_rod @ Matrix.Translation((0., GRIP, 0.))
+    outer, outer_joint, outer_bind = writer.add_joint('fishing.rod', 'hand.R', outer_rest)
+    line_rest = rest_rod @ Matrix.Translation((0., GRIP + OUTER, 0.))
+    line, line_joint, line_bind = writer.add_joint('fishing.line', 'hand.R', line_rest)
+    boot, boot_joint, boot_bind = writer.add_joint('fishing.boot', 'hand.R',
+                                                   line_rest @ Matrix.Translation((0., -.5, 0.)))
+    tracks, extra = animate(rig, beats, (outer, line, boot))
     writer.clip(CLIP, rig, beats, tracks, extra)
 
     meshes = []

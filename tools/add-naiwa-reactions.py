@@ -10,6 +10,7 @@ Run with Blender (or a Python interpreter with bpy), for example:
     blender -b --factory-startup --python-exit-code 1 --python tools/add-naiwa-reactions.py -- --clip ride source.glb output.glb
 Each clip starts and ends at idle's first key, except hesitate, which ends crouched to
 lead into the jump. The feet stay on their idle contact; stretch rocks onto the toe tips.
+To change a clip in the shipped GLB, edit its table and run tools/rework-naiwa-shows.py.
 """
 
 import argparse
@@ -26,44 +27,77 @@ RIG = runpy.run_path(str(Path(__file__).with_name('naiwa-rig.py')))
 require, angles, hermite = RIG['require'], RIG['angles'], RIG['hermite']
 reach, plant, Rig, Writer = RIG['reach'], RIG['plant'], RIG['Rig'], RIG['Writer']
 
+RATE = 30  # glTF keys per second; LINEAR interpolation between them.
+
 # Seconds, crouch (model units), arm spread, body roll and head pitch (degrees; positive
 # pitch looks down). The pose at 0.50 s is the one held while the window keeps moving.
+# Once it stops: a wobble to find the balance, a look down at the window, arms down, and
+# two pats on the belly (spread 0 is idle's hands on the belly).
 RIDE = (
     (0.00, 0.,   0.,   0.,   0.),
     (0.12, .015, .30,  2.5,  -3.),
     (0.28, .045, .86, -3.,   -1.),
     (0.40, .052, 1.,   1.5,   2.),
     (0.50, .050, 1.,   0.,    3.),
-    (0.72, .046, .92,  0.,    2.),
-    (1.02, .022, .40,  0.,    1.),
-    (1.40, 0.,   0.,   0.,    0.),
+    (0.74, .056, .98,  4.,    1.),   # Wobble.
+    (0.98, .050, 1.,  -3.,    3.),
+    (1.20, .048, .96,  1.5,   2.),
+    (1.42, .046, .92,  0.,    4.),
+    (1.90, .030, .50,  0.,    9.),   # Looks down at the window.
+    (2.30, .012, .10,  0.,   10.),
+    (2.50, .008, 0.,   0.,    8.),
+    (2.68, .006, .30,  0.,    4.),   # Pat...
+    (2.84, .004, 0.,   0.,    6.),
+    (3.00, .002, .30,  0.,    3.),   # ...pat.
+    (3.16, 0.,   0.,   0.,    4.),
+    (3.60, 0.,   0.,   0.,    0.),
 )
 RIDE_HOLD = 0.50
 
 # Seconds, arm raise (0 belly, .5 out to the side, 1 overhead), back arch, heel lift
-# (degrees about the toe tips), head pitch and a small tremble roll at the top.
+# (degrees about the toe tips), head pitch and body roll: a tremble on the toes, a lean
+# to each side with the arms up, a big yawn with the head back, then a shake-out.
 STRETCH = (
-    (0.00, 0.,  0.,  0.,   0.,  0.),
-    (0.25, .20, -1., 0.,  -3.,  0.),
-    (0.55, .62, -4., 5.,  -9.,  0.),
-    (0.85, 1.,  -9., 14., -17., 0.),
-    (1.02, 1.,  -10., 15., -18., 1.8),
-    (1.16, 1.,  -9., 15., -17., -1.8),
-    (1.30, 1.,  -10., 14., -18., 1.),
-    (1.52, .80, -6., 7.,  -10., 0.),
-    (1.82, .32, -1., 1.,  -2.,  0.),
-    (2.08, .06, 0.,  0.,   0.,  0.),
-    (2.30, 0.,  0.,  0.,   0.,  0.),
+    (0.00, 0.,  0.,   0.,   0.,  0.),
+    (0.30, .20, -1.,  0.,  -3.,  0.),
+    (0.70, .62, -4.,  5.,  -9.,  0.),
+    (1.10, 1.,  -9.,  14., -17., 0.),
+    (1.30, 1.,  -10., 15., -18., 1.8),   # Tremble on the toes.
+    (1.46, 1.,  -9.,  15., -17., -1.8),
+    (1.62, 1.,  -10., 14., -18., 1.4),
+    (1.78, 1.,  -9.,  15., -17., -1.4),
+    (1.98, 1.,  -8.,  8.,  -14., 0.),
+    (2.40, 1.,  -6.,  2.,  -10., 9.),    # Lean to one side...
+    (2.62, 1.,  -6.,  2.,  -10., 9.),
+    (3.04, 1.,  -6.,  2.,  -10., -9.),   # ...and the other.
+    (3.26, 1.,  -6.,  2.,  -10., -9.),
+    (3.62, 1.,  -9.,  4.,  -22., 0.),    # Yawn.
+    (3.86, 1.,  -9.,  4.,  -23., 1.5),
+    (4.04, 1.,  -9.,  4.,  -22., -1.5),
+    (4.36, .70, -5.,  1.,  -9.,  0.),
+    (4.70, .30, -1.,  0.,  -2.,  0.),
+    (4.86, .22, 0.,   0.,   1.,  2.5),   # Shake it out.
+    (5.00, .14, 0.,   0.,   0., -2.5),
+    (5.14, .08, 0.,   0.,   1.,  1.5),
+    (5.36, .02, 0.,   0.,   0.,  0.),
+    (5.60, 0.,  0.,   0.,   0.,  0.),
 )
 
-# Seconds, crouch, forward lean and head pitch. It ends low, ready to spring.
+# Seconds, crouch, forward lean, head pitch and yaw. Size up the gap, rock forward and
+# think better of it, shake the head, then crouch again; it ends low, ready to spring.
 HESITATE = (
-    (0.00, 0.,   0.,  0.),
-    (0.16, .080, 7., -12.),
-    (0.30, .125, 12., -24.),
-    (0.46, .132, 13., -27.),
-    (0.62, .136, 13., -26.),
-    (0.80, .155, 16., -22.),
+    (0.00, 0.,   0.,  0.,   0.),
+    (0.18, .080, 7., -12.,  0.),
+    (0.34, .125, 12., -24., 0.),
+    (0.52, .132, 13., -27., 0.),
+    (0.70, .150, 19., -20., 0.),   # Rocks forward...
+    (0.86, .070, 3.,  -16., 0.),   # ...and back.
+    (1.00, .060, 2.,  -14., 9.),   # Head shake.
+    (1.10, .060, 2.,  -14., -9.),
+    (1.20, .065, 3.,  -16., 4.),
+    (1.36, .125, 12., -25., 0.),
+    (1.54, .140, 14., -26., 0.),
+    (1.72, .155, 16., -22., 0.),
 )
 
 
@@ -140,7 +174,7 @@ def arm(rig, keys, side, goal, strength, pole, follow):
 
 def ride(body):
     rig = body.rig
-    beats = list(hermite(RIDE, 60))
+    beats = list(hermite(RIDE, RATE))
     poses = []
     for _, crouch, spread, roll, look in beats:
         keys = {}
@@ -159,7 +193,7 @@ def ride(body):
 
 def stretch(body):
     rig = body.rig
-    beats = list(hermite(STRETCH, 60))
+    beats = list(hermite(STRETCH, RATE))
     poses = []
     for _, raised, arch, heel, look, roll in beats:
         keys = {}
@@ -183,14 +217,14 @@ def stretch(body):
 
 def hesitate(body):
     rig = body.rig
-    beats = list(hermite(HESITATE, 60))
+    beats = list(hermite(HESITATE, RATE))
     poses = []
-    for _, crouch, lean, look in beats:
+    for _, crouch, lean, look, shake in beats:
         keys = {}
         body.move_hips(keys, Vector((0., -crouch, -crouch*.35)))
         body.keep_feet(keys)
         rig.turn(keys, 'spine', angles(lean, 0., 0.))
-        rig.turn(keys, 'head', angles(look, 0., 0.))
+        rig.turn(keys, 'head', angles(look, shake, 0.))
         poses.append(keys)
     return beats, tracks(rig, poses)
 

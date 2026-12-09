@@ -854,7 +854,7 @@ macOS 端只做了类型检查，实机回放、性能对照和双平台人工�
 
 2026-12-07，AMD Ryzen 5 5600、RTX 5070、Windows 11 专业版 26H2（10.0.26300），3840×2160、60 Hz；Rust 1.96.0（`x86_64-pc-windows-msvc`），`cargo build --release`，不加 `RUSTFLAGS`。用 `wc -c assets/pets/naiwa/model.glb target/release/desk-critter.exe` 测得：GLB 从 1,343,864 降至 1,343,820 字节（−44），EXE 为 5,930,496 字节，与上节 Windows Release 同大小。本轮未重测安装包、内存或 CPU。
 
-在 Blender 5.1.2 后台用[节奏脚本](../tools/retime-naiwa-shows.py)处理原 GLB。逐字节对照确认二进制缓冲区只变更了十段动作的时间轨，姿态关键帧、网格与其余动作不变。Khronos glTF Validator 2.0.0-dev.3.10：0 错误、0 警告，仍为 7 条未使用访问器的 info。`cargo fmt --check`、Windows 与 Apple Silicon 目标的 Clippy、Windows 116 项单测及 Release 构建通过。
+在 Blender 5.1.2 后台用节奏脚本 `tools/retime-naiwa-shows.py`（见提交 58eb70b，已由[原地重建脚本](../tools/rework-naiwa-shows.py)取代）处理原 GLB。逐字节对照确认二进制缓冲区只变更了十段动作的时间轨，姿态关键帧、网格与其余动作不变。Khronos glTF Validator 2.0.0-dev.3.10：0 错误、0 警告，仍为 7 条未使用访问器的 info。`cargo fmt --check`、Windows 与 Apple Silicon 目标的 Clippy、Windows 116 项单测及 Release 构建通过。
 
 Windows 本地控制台用 DX12 运行 `--mode demo --trace --config <隔离空 TOML> --duration 69`。十段从第 24.001 秒的搭窗便车播到第 61.634 秒的叠杯，第 66.734 秒回到待机；期间伸懒腰完整占用约 3.5 秒，且七段道具均播完才切段。69 秒共提交 4,139 帧，全程未隐藏。演示只验证播出和片段时长；Apple Silicon 只做交叉检查，观感与交互仍需双平台人工确认。
 
@@ -869,3 +869,34 @@ Windows 用 `--mode scenes --click-through --trace --config <隔离空 TOML> --d
 另以 `--mode scenes --trace --config <隔离空 TOML> --duration 40` 短测连续演出。WMI 预热后等 3 秒，取 16 个 `Win32_PerfRawData_PerfProc_Process.WorkingSetPrivate` 和进程 `TotalProcessorTime` 快照；用首末 `Stopwatch` 墙钟差（18.621 秒）计算，平均单核 CPU **4.531%**，专用工作集峰值 **53.764 MB**。这是含过场间隔的诊断短测，不是冻结／走动，也不代表单独场景峰值或相对 M16 的性能增减。[原始样本](evidence/m17-m18/windows-scenes-perf.csv)
 
 Windows 格式检查、Clippy、125 项单测和 Release 构建通过。新增用例覆盖骤雨切换与遮雨、特效占用范围、门扇遮挡命中、空白换位、窗台失效后的回退和手势中断。仍需双端基线性能对照、macOS 实机回放和两端人工验收；Windows 的诊断门口是预设位置，不等于真实窗台的跟随、失效回退和交互验收。
+
+## M15～M18 演出加长
+
+2026-12-08，AMD Ryzen 5 5600、RTX 5070、Windows 11 专业版 26H2（10.0.26300），本地控制台（`query user` 为 console）、DX12、3840×2160／60 Hz，默认小号。Rust 1.96.0（`x86_64-pc-windows-msvc`），`cargo build --release`，不加 `RUSTFLAGS`。按用户「动作都有点快、一会就没了」的反馈，给 M15～M18 的 13 段动作加新拍子并放慢主要动作，快速的重音保持原速。
+
+**体积。** 改动前的 `HEAD`（7858c79）在独立 worktree 中重新构建，与新版同机对照。`wc -c` 得 EXE 从 6,091,776 降至 **6,021,632 字节**（−70,144），GLB 从 1,459,712 降至 **1,389,860 字节**（−69,852）。Python `zipfile` 以 `ZIP_DEFLATED`、级别 9 分别压两版单 EXE，本地测试 ZIP 从 2,651,687 降至 **2,588,519 字节**（−63,168），未发行。片段平均长了约一半，GLB 反而变小，因为演出片段统一按 30 Hz 采样（此前道具为 90～120 Hz、小剧场为 60 Hz，雨云和门本就是 30 Hz），重复的单关键帧共用访问器，并丢弃了不再引用的缓冲数据。
+
+**资产。** 用 Blender 5.1.2 后台运行[原地重建脚本](../tools/rework-naiwa-shows.py)，从各 `add-naiwa-*.py` 的新关键帧表重新生成 13 段，并在原位置替换。脚本自检：其余 12 段动作、网格、蒙皮、节点和材质解码后逐字节不变，片段顺序不变；仍为 11,830 三角面、25 关节。Khronos glTF Validator 2.0.0-dev.3.10：0 错误、0 警告、0 info（原有 7 条未使用访问器的 info 随压缩消失）。用 Workbench 渲染 143 个关键拍子逐一检查接触与穿模；据此把三处拍打（搭窗便车拍肚子、雨云里拍胸口、出门拍肚子）的幅度加大到小号可见。
+
+| 片段 | 原时长（秒） | 新时长（秒） | 新增内容 |
+| --- | --- | --- | --- |
+| 可乐 | 4.90 | 7.10 | 两下咕嘟、两侧研究罐子、再抿一口、满足仰头 |
+| 放大镜 | 4.50 | 6.28 | 慢扫、发现后凑近细看、再扫一遍、连点两下头 |
+| 小雨伞 | 5.42 | 7.40 | 抬头看天更久、撑伞左右轻晃、再试一次雨 |
+| 小折扇 | 4.50 | 6.44 | 两下慢扇、三下快扇、歇口气、一大下、拍两下肚皮 |
+| 迷你手帕 | 5.30 | 6.44 | 来回擦两遍、端详手帕、对折后拍两下 |
+| 搭窗便车（窗停后收手） | 2.00 | 3.40 | 晃两下找平衡、低头看窗、拍两下肚子 |
+| 睡醒伸懒腰 | 3.50 | 5.60 | 踮脚抖、左右侧弯、仰头哈欠、甩一甩 |
+| 隔窗犹豫 | 0.94 | 1.72 | 往前一冲又缩回、摇头、再蹲低 |
+| 窗台钓靴子 | 5.30 | 7.90 | 东张西望、假咬钩、歪头看靴子、抖竿、泄气 |
+| 叠杯翻车 | 5.11 | 7.38 | 扶正后再叠一次、稳住、得意点头 |
+| 雨云 | 5.30 | 7.28 | 停下后拍胸口点头、骤雨 1.05 → 1.60 秒、雨停探头看天 |
+| 任意门（全段） | 4.48 | 7.17 | 进门前搓手抬头看门、开门后探身往里瞧、出门左右张望、关门后拍肚子 |
+
+**实机回放。** `--mode demo --trace --config <隔离空 TOML> --duration 100`：搭窗便车 24.000 秒起占 3.60 秒，伸懒腰 5.60 秒，可乐至叠杯七段道具依次为 7.10、6.28、7.40、6.45、6.43、7.90、7.38 秒，雨云 84.650 秒起、89.000 秒切骤雨，进门（含黑场换位）4.57 秒、出门 2.60 秒；100 秒共提交 6,000 帧，全程未隐藏。[demo 轨迹](evidence/show-pacing/windows-demo.txt)。`--mode scenes --trace` 播 17 秒：0.500 秒下雨、4.850 秒骤雨、7.784 秒雨停、8.483 秒进门、13.050 秒出门、15.651 秒结束，16.850 秒开始下一轮，共 1,020 帧。[scenes 轨迹](evidence/show-pacing/windows-scenes.txt)
+
+另在 `--mode scenes` 下用 GDI 连拍检查门和雨的合成。原计划的「敲两下门」不可读：门框与门扇画在奶蛙之前，侧身时靠门的左手被肚子挡住，右手又够不到门框，因此改为开门前搓搓手、抬头看门；探身往里瞧的侧倾方向也据此改正。连拍含桌面其他内容，未入库。
+
+**性能（诊断）。** 新旧两版交替运行 `--mode scenes --config <隔离空 TOML> --duration 41`，从启动后第 3 秒起每 0.2 秒取进程 `TotalProcessorTime` 和 `Win32_PerfRawData_PerfProc_Process.WorkingSetPrivate`；为让两版覆盖相同的阶段比例，旧版取 3 个预览循环（35.04 秒）、新版取 2 个（32.70 秒），以首末样本的墙钟差计单核 CPU。旧版两轮 2.771%、6.291%，新版两轮 4.461%、2.466%；专用工作集峰值旧版 51.113、51.195 MB，新版 51.164、50.938 MB。之前另跑的四对固定 20 秒窗口（各覆盖不同阶段）读数在 2.1%～6.3% 之间，同一版本的轮间差大于两版之差。结论：本机这组数据看不出 CPU 或内存的稳定变化，与每帧绘制内容不变、GLB 变小一致；这不是冻结／走动口径的正式对照。[原始样本](evidence/show-pacing/windows-scenes-loops.csv)
+
+`cargo fmt --check`、Windows 与 Apple Silicon 目标的 Clippy、Windows 125 项单测和 Release 构建通过。Apple Silicon 只做了交叉检查；macOS 实机回放、双端人工验收仍待补。

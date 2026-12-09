@@ -3,7 +3,8 @@
 
 Use the existing Python environment with bpy:
     python3 -I tools/add-naiwa-handkerchief.py source.glb output.glb
-Show prop:handkerchief only in handkerchief, in [0.34, 3.24) seconds.
+Show prop:handkerchief only in handkerchief, in [0.34, 6.06) seconds.
+To change the clip in the shipped GLB, edit BEATS and run tools/rework-naiwa-shows.py.
 """
 
 import argparse
@@ -26,39 +27,51 @@ angles, xyz_w, transform, solve_elbow = (
 CLIP = 'handkerchief'
 MATERIAL = 'prop:handkerchief'
 HINGE = 'handkerchief.fold'
-VISIBLE = (.34, 3.24)
+VISIBLE = (.34, 6.06)
 MAX_JOINTS = 40
 HALF = .174
 
 # Seconds, cloth XYZ, cloth pitch/yaw/roll, fold, R/L engagement, head pitch/yaw/roll.
 # glTF axes: +Y up, +Z forward. There is no root, spine, or lower-body motion.
+# Wipe across the brow, back, and across again; hold the cloth in both hands and look at
+# it with a tilt; fold it, pat it flat twice with the left hand, then tuck it away.
 BEATS = (
     (0.,  -.36, 1.22, .63,   4, -18, 24,  52, 0., 0.,    0,  0,  0),
     (.16, -.37, 1.20, .66,   4, -18, 24,  52, .45, 0.,   5, -4, -3),
     (.34, -.37, 1.23, .70,   4, -18, 24,  52, 1., 0.,   11, -7, -4),
-    (.58, -.37, 1.44, .72, -14, -14, 17,  19, 1., 0.,    9, -6, -4),
-    (.82, -.37, 1.73, .67, -34, -17, 15,   9, 1., 0.,   14, -5, -4),
-    (1.04,-.31, 1.99, .56, -53, -23, 14,   7, 1., 0.,   19, -5, -4),
-    (1.24,-.23, 2.025,.55, -55, -12,  8,   7, 1., 0.,   22, -3, -2),
-    (1.43,-.09, 2.04, .56, -55,  -4,  3,  11, 1., 0.,   23,  1,  1),
-    (1.53,-.06, 2.015,.62, -49,  -1, -5,  17, 1., 0.,   21,  2,  1),
-    (1.72,-.12, 1.78, .74, -21,  -4, -8,  13, 1., .22,  19,  1,  0),
-    (1.95,-.13, 1.51, .76,   3,  -5,  1,   8, 1., .82,  22, -4, -2),
-    (2.13,-.10, 1.47, .76,  11,  -3,  5,   8, 1., 1.,   24, -6, -3),
-    (2.26,-.09, 1.51, .67,  10,   2,  9,  36, 1., 1.,   24, -6, -3),
-    (2.47,-.08, 1.51, .60,   4,  -1, 16, 141, 1., 1.,   22, -7, -3),
-    (2.62,-.10, 1.48, .64,   9,  -6, 21, 171, 1., 1.,   20, -8, -4),
-    (2.75,-.16, 1.43, .71,   9, -11, 24, 171, 1., .63,  16, -8, -4),
-    (2.96,-.29, 1.31, .73,   6, -16, 25, 171, 1., .10,  12, -7, -3),
-    (3.24,-.37, 1.23, .70,   4, -18, 24, 171, 1., 0.,    8, -5, -2),
-    (3.41,-.37, 1.20, .66,   4, -18, 24, 171, .46, 0.,   3, -2, -1),
-    (3.60,-.36, 1.22, .63,   4, -18, 24, 171, 0., 0.,    0,  0,  0),
+    (.62, -.37, 1.44, .72, -14, -14, 17,  19, 1., 0.,    9, -6, -4),
+    (.90, -.37, 1.73, .67, -34, -17, 15,   9, 1., 0.,   14, -5, -4),
+    (1.16,-.31, 1.99, .56, -53, -23, 14,   7, 1., 0.,   19, -5, -4),
+    (1.46,-.23, 2.025,.55, -55, -12,  8,   7, 1., 0.,   22, -3, -2),  # Wipe across...
+    (1.72,-.09, 2.04, .56, -55,  -4,  3,  11, 1., 0.,   23,  1,  1),
+    (2.00,-.23, 2.025,.55, -55, -12,  8,   7, 1., 0.,   22, -2, -1),  # ...back...
+    (2.26,-.31, 1.99, .56, -53, -23, 14,   7, 1., 0.,   20, -5, -3),
+    (2.54,-.16, 2.03, .55, -55,  -8,  6,   8, 1., 0.,   23,  0,  0),  # ...and across again.
+    (2.76,-.09, 2.04, .56, -55,  -4,  3,  11, 1., 0.,   23,  1,  1),
+    (2.88,-.06, 2.015,.62, -49,  -1, -5,  17, 1., 0.,   21,  2,  1),
+    (3.14,-.12, 1.78, .74, -21,  -4, -8,  13, 1., .22,  19,  1,  0),
+    (3.42,-.13, 1.51, .76,   3,  -5,  1,   8, 1., .82,  22, -4, -2),
+    (3.62,-.10, 1.47, .76,  11,  -3,  5,   8, 1., 1.,   24, -6, -3),  # Look at it.
+    (4.10,-.10, 1.47, .76,  11,  -3,  5,   8, 1., 1.,   27, -2,  6),
+    (4.30,-.09, 1.51, .67,  10,   2,  9,  36, 1., 1.,   24, -6, -3),
+    (4.56,-.08, 1.51, .60,   4,  -1, 16, 141, 1., 1.,   22, -7, -3),  # Fold.
+    (4.74,-.10, 1.48, .64,   9,  -6, 21, 171, 1., 1.,   20, -8, -4),
+    (4.90,-.10, 1.48, .64,   9,  -6, 21, 171, 1., .55,  20, -8, -4),  # Pat it flat...
+    (5.04,-.10, 1.48, .64,   9,  -6, 21, 171, 1., 1.,   21, -8, -4),
+    (5.18,-.10, 1.48, .64,   9,  -6, 21, 171, 1., .55,  20, -8, -4),  # ...twice.
+    (5.32,-.10, 1.48, .64,   9,  -6, 21, 171, 1., 1.,   21, -8, -4),
+    (5.50,-.16, 1.43, .71,   9, -11, 24, 171, 1., .63,  16, -8, -4),
+    (5.76,-.29, 1.31, .73,   6, -16, 25, 171, 1., .10,  12, -7, -3),
+    (6.06,-.37, 1.23, .70,   4, -18, 24, 171, 1., 0.,    8, -5, -2),
+    (6.24,-.37, 1.20, .66,   4, -18, 24, 171, .46, 0.,   3, -2, -1),
+    (6.44,-.36, 1.22, .63,   4, -18, 24, 171, 0., 0.,    0,  0,  0),
 )
+RATE = 30  # glTF keys per second; LINEAR interpolation between them.
 
 
-def sample_beats():
-    """Monotone Hermite controls, sampled at least every 1/120 s."""
-    times, *controls = zip(*BEATS)
+def sample_beats(beats=BEATS, rate=RATE):
+    """Monotone Hermite controls, sampled at `rate` keys per second plus every beat."""
+    times, *controls = zip(*beats)
     spans = [b - a for a, b in zip(times, times[1:])]
     tangents = []
     for values in controls:
@@ -69,7 +82,7 @@ def sample_beats():
             derivatives.append((w1 + w2) / (w1/a + w2/b) if a*b > 0 else 0.)
         tangents.append(derivatives + [0.])
     for i, h in enumerate(spans):
-        steps = math.ceil(h * 120)
+        steps = math.ceil(h * rate - 1e-9)
         for j in range(steps):
             u = j / steps
             yield times[i] + u*h, *(
@@ -77,7 +90,7 @@ def sample_beats():
                 + u*u * ((3-2*u)*v[i+1] + (u-1)*h*m[i+1])
                 for v, m in zip(controls, tangents)
             )
-    yield BEATS[-1]
+    yield beats[-1]
 
 
 def fold_turn(degrees):

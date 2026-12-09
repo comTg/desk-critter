@@ -1714,6 +1714,11 @@ mod tests {
         pet
     }
 
+    /// Whole frames to reach `seconds` into a scene from one that started a frame ago.
+    fn scene_frames(seconds: f64) -> u32 {
+        (seconds / FRAME).round() as u32 - 1
+    }
+
     #[test]
     fn rain_stays_on_the_ground_stops_before_the_downpour_and_cancels_on_input() {
         let world = World::new(SCREEN, &[]);
@@ -1729,15 +1734,19 @@ mod tests {
         assert_eq!(advance_scene(&world, started, 30).feet, started.feet);
         let running = advance_scene(&world, started, 120);
         assert!(running.feet.x > started.feet.x);
-        let drenched = advance_scene(&world, started, 219);
+        // Stopped and relieved, before the cloud catches up.
+        let relieved = advance_scene(&world, started, scene_frames(scene::RAIN_CATCH));
+        assert_eq!(relieved.state.name(), "rain");
+        let drenched = advance_scene(&world, started, scene_frames(scene::RAIN_DRENCH + 0.3));
         assert_eq!(drenched.state.name(), "rain-downpour");
+        assert_eq!(relieved.feet, drenched.feet);
         assert_eq!(drenched.support(), Some(GROUND));
         assert!(
             (drenched.feet.x - started.feet.x - scene::RAIN_TRAVEL * world.body_height()).abs()
                 < 1e-6
         );
         assert_eq!(advance_scene(&world, drenched, 18).feet, drenched.feet);
-        let done = advance_scene(&world, started, 320);
+        let done = advance_scene(&world, started, scene_frames(scene::RAIN_END + 0.05));
         assert!(matches!(done.state, State::Idle(remaining) if remaining > 4.9));
         assert!(done.scene_cue().is_none());
         assert!(
@@ -1810,14 +1819,15 @@ mod tests {
         let world = World::new(SCREEN, &[moved, EXIT]);
         let following = step(&world, started, FRAME, Input::Free);
         assert_eq!(following.feet.x, started.feet.x + 25.0);
-        let closed = advance_scene(&world, following, 156);
+        let closed = advance_scene(&world, following, scene_frames(scene::DOOR_DARK - 0.1) - 1);
         assert_eq!(closed.support(), Some(top_of(moved)));
         assert!(!closed.scene_cue().unwrap().visible);
-        let transferred = advance_scene(&world, following, 178);
+        let blank = (scene::DOOR_TRANSFER + scene::DOOR_EXIT) * 0.5;
+        let transferred = advance_scene(&world, following, scene_frames(blank) - 1);
         assert_eq!(transferred.support(), Some(top_of(EXIT)));
         let cue = transferred.scene_cue().unwrap();
         assert!(!cue.visible && cue.art.is_none());
-        let finished = advance_scene(&world, following, 270);
+        let finished = advance_scene(&world, following, scene_frames(scene::DOOR_END + 0.05) - 1);
         assert_eq!(finished.support(), Some(top_of(EXIT)));
         assert!(finished.scene_cue().is_none());
         assert!(world.at(top_of(EXIT), finished.feet).is_some());
@@ -1828,7 +1838,8 @@ mod tests {
         let world = World::new(SCREEN, &[ENTRY, EXIT]);
         let started = portal_opportunity(&world);
         let entry_only = World::new(SCREEN, &[ENTRY]);
-        let transferred = advance_scene(&world, started, 178);
+        let blank = (scene::DOOR_TRANSFER + scene::DOOR_EXIT) * 0.5;
+        let transferred = advance_scene(&world, started, scene_frames(blank));
         let fallback = step(&entry_only, transferred, FRAME, Input::Free);
         assert!(matches!(
             fallback.state,
@@ -1838,10 +1849,11 @@ mod tests {
             })
         ));
         assert!(!fallback.scene_cue().unwrap().visible);
-        let finished = advance_scene(&entry_only, fallback, 108);
+        let back = scene::DOOR_END - scene::DOOR_DARK + 0.05;
+        let finished = advance_scene(&entry_only, fallback, scene_frames(back));
         assert!(finished.scene_cue().is_none());
         assert_eq!(finished.support(), Some(top_of(ENTRY)));
-        let visible = advance_scene(&world, started, 215);
+        let visible = advance_scene(&world, started, scene_frames(scene::DOOR_EXIT + 0.5));
         assert!(visible.scene_cue().unwrap().visible);
         assert!(matches!(
             step(&entry_only, visible, FRAME, Input::Free).state,

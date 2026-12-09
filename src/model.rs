@@ -483,9 +483,9 @@ impl Asset {
                 continue;
             };
             let seconds = f64::from(rig.clips[clip].duration);
-            if !(2.0..=6.0).contains(&seconds) {
+            if !(2.0..=10.0).contains(&seconds) {
                 return Err(
-                    format!("pet.toml {} clip must last 2 to 6 seconds", kind.name()).into(),
+                    format!("pet.toml {} clip must last 2 to 10 seconds", kind.name()).into(),
                 );
             }
             let visible = config.visible_from..config.visible_until;
@@ -1660,15 +1660,16 @@ mod tests {
         for kind in PropKind::ALL {
             let seconds = pet.body.props[kind as usize].unwrap().seconds;
             let prop = pet.props[kind as usize].as_ref().unwrap();
-            assert!((4.5..=5.5).contains(&seconds), "{}", kind.name());
+            assert!((6.0..=8.0).contains(&seconds), "{}", kind.name());
             assert!((0.25..=0.4).contains(&prop.visible.start));
             assert!((0.25..=0.4).contains(&(seconds - prop.visible.end)));
         }
         let ride = pet.body.ride.unwrap();
         assert_eq!(ride.hold, 0.5);
-        assert!((2.1..=2.3).contains(&ride.seconds));
-        assert!((3.4..=3.6).contains(&pet.body.stretch.unwrap().seconds));
-        assert!((0.9..1.0).contains(&pet.body.hesitate_seconds.unwrap()));
+        // The window has to stop first; the wobble, look down and belly pats come after.
+        assert!((3.0..=3.2).contains(&(ride.seconds - ride.hold)));
+        assert!((5.5..=5.7).contains(&pet.body.stretch.unwrap().seconds));
+        assert!((1.6..1.8).contains(&pet.body.hesitate_seconds.unwrap()));
     }
 
     // M16: the window theater's clips.
@@ -1771,7 +1772,7 @@ mod tests {
         assert!(stretch.sweep.max[1] < f64::from(pet.height_points) + 20.0);
 
         let seconds = pet.body.hesitate_seconds.unwrap();
-        assert!(seconds < 1.0);
+        assert!(seconds < 2.0);
         let mut animator = Animator::new(&pet.rig, pet.action("hesitate", false));
         let last = *animator.sample(&pet.rig, seconds);
         let crouch = (joint_point(&pet, &idle, hips).y - joint_point(&pet, &last, hips).y) * points;
@@ -1849,10 +1850,12 @@ mod tests {
         let mut animator = Animator::new(&pet.rig, pet.action("fishing", false));
         let size = |pose: &[Mat4; MAX_JOINTS]| pose[boot].transform_vector3(Vec3::Y).length();
         let waiting = size(animator.sample(&pet.rig, 1.3));
-        let raised = size(animator.sample(&pet.rig, 1.84));
-        assert!(raised > 1.0 && waiting < raised * 0.01);
-        // The yank is still quick, but the boot stays full-sized for the reveal.
-        assert!(size(animator.sample(&pet.rig, 4.2)) > raised * 0.99);
+        // The false nibble leaves nothing on the line.
+        let nibble = size(animator.sample(&pet.rig, 3.6));
+        let raised = size(animator.sample(&pet.rig, 5.14));
+        assert!(raised > 1.0 && waiting < raised * 0.01 && nibble < raised * 0.01);
+        // The yank is still quick, but the boot stays full-sized for the long look.
+        assert!(size(animator.sample(&pet.rig, 6.9)) > raised * 0.99);
     }
 
     #[test]

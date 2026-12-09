@@ -127,7 +127,7 @@ pub(crate) fn covers(vertices: &[ArtVertex], point: Vec2) -> bool {
 }
 
 const RUN: f32 = crate::scene::RAIN_RUN as f32;
-const STOP: f32 = crate::scene::RAIN_STOP as f32;
+const CATCH: f32 = crate::scene::RAIN_CATCH as f32;
 const POUR: f32 = crate::scene::RAIN_DRENCH as f32;
 const CLEAR: f32 = crate::scene::RAIN_CLEAR as f32;
 const END: f32 = crate::scene::RAIN_END as f32;
@@ -216,7 +216,8 @@ fn rain(p: &mut Painter<'_>, t: f32, facing: f32, roof: Option<RainRoof>) -> usi
                 right: Vec2::new(0.37 + 0.09 * direction, 1.04),
             })
     });
-    let catch = smooth(STOP, POUR, t);
+    // It lingers behind while the frog pats its chest, then slides over just in time.
+    let catch = smooth(CATCH, POUR, t);
     let arrived = smooth(0.0, 0.66, t);
     let running = smooth(RUN, 1.24, t);
     let drift = smooth(CLEAR, END, t);
@@ -624,7 +625,9 @@ mod tests {
     #[test]
     fn sampled_scenes_are_local_and_fit_the_reusable_buffer() {
         let mut vertices = Vec::with_capacity(MAX_VERTICES);
-        for i in 0..=530 {
+        let centiseconds = |seconds: f64| (seconds * 100.0).round() as usize;
+        let heavy = centiseconds(crate::scene::RAIN_DRENCH)..centiseconds(crate::scene::RAIN_CLEAR);
+        for i in 0..=centiseconds(crate::scene::RAIN_END) {
             for facing in [-1.0, 1.0] {
                 let ranges = build(
                     SceneArt::Rain {
@@ -640,7 +643,7 @@ mod tests {
                         .all(|v| v.position[0].abs() <= 1.04
                             && (0.0..=1.59).contains(&v.position[1]))
                 );
-                assert_eq!(ranges[1].is_empty(), !(335..440).contains(&i));
+                assert_eq!(ranges[1].is_empty(), !heavy.contains(&i));
             }
         }
         for i in 0..=100 {

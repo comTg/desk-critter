@@ -39,41 +39,41 @@ rain = "rain"
 door-enter = "door-enter"
 door-exit = "door-exit"
 
-# Visibility follows the shipped timeline from tools/retime-naiwa-shows.py.
+# Visibility matches VISIBLE in each tools/add-naiwa-*.py script.
 [cola]
 material = "prop:cola"
 visible-from = 0.28
-visible-until = 4.58
+visible-until = 6.76
 
 [props.magnifier]
 material = "prop:magnifier"
 visible-from = 0.36
-visible-until = 4.14
+visible-until = 5.92
 
 [props.umbrella]
 material = "prop:umbrella"
 visible-from = 0.32
-visible-until = 5.06
+visible-until = 7.04
 
 [props.fan]
 material = "prop:fan"
 visible-from = 0.28
-visible-until = 4.24
+visible-until = 6.18
 
 [props.handkerchief]
 material = "prop:handkerchief"
 visible-from = 0.34
-visible-until = 4.94
+visible-until = 6.06
 
 [props.fishing]
 material = "prop:fishing"
 visible-from = 0.30
-visible-until = 4.95
+visible-until = 7.55
 
 [props.cups]
 material = "prop:cups"
 visible-from = 0.28
-visible-until = 4.75
+visible-until = 7.02
 
 [[hit-capsules]]
 joint = "hips"

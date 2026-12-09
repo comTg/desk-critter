@@ -3,7 +3,8 @@
 
 Use the existing Blender Python environment (bpy + mathutils):
     python3 -I tools/add-naiwa-fan.py source.glb output.glb
-Draw the prop:fan primitive only during fan, in [0.28, 2.54) seconds.
+Draw the prop:fan primitive only during fan, in [0.28, 6.18) seconds.
+To change the clip in the shipped GLB, edit BEATS and run tools/rework-naiwa-shows.py.
 """
 
 import argparse
@@ -27,41 +28,55 @@ MATERIAL = 'prop:fan'
 CLIP = 'fan'
 HINGE = 'fan.spread'
 MAX_JOINTS = 40
-VISIBLE = (.28, 2.54)
+VISIBLE = (.28, 6.18)
 FOLDED = .11
 
 # Seconds; world pivot XYZ; pitch/yaw/roll; grasp; opening; head pitch/yaw/roll.
 # glTF axes: +Y up, +Z forward. Positive pitch brings the fan's top outwards.
+# Two slow strokes with the face tipped up into the breeze, a hot flurry of three quick
+# ones, a breather, one last big stroke, then two taps on the belly.
 BEATS = (
     (0.,   -.51, .93, .52,  0, -12, 27, 0., 0.,  0,  0,  0),
     (.15,  -.51, .92, .52,  0, -12, 27, .60, 0., 5, -5, -3),
     (.28,  -.51, .93, .55,  0, -12, 27, 1., 0., 8, -8, -3),
-    (.48,  -.56, 1.08,.64, -7, -10, 17, 1., 0., 4, -9, -2),
-    (.70,  -.53, 1.14,.70,  4, -17,  9, 1., 1., 2, -9, -2),
-    (.88,  -.52, 1.13,.73, 32, -19, 13, 1., 1., 1, -6, -1),
-    (1.10, -.46, 1.15,.63,-12,  -7, -6, 1., 1., 2, -3,  1),  # First stroke.
-    (1.35, -.52, 1.13,.73, 33, -19, 13, 1., 1., 1, -5, -1),
-    (1.57, -.46, 1.15,.63,-13,  -7, -6, 1., 1., 3, -2,  1),  # Second stroke.
-    (1.77, -.53, 1.10,.67,  4, -11, 15, 1., 1., 4, -6, -2),
-    (1.97, -.53, 1.04,.60,  4,  -8, -8, 1., 0., 7, -7, -3),
-    (2.14, -.43, .91, .622, 0, 16,-112,1., 0., 9, -3, -3),  # Belly tap.
-    (2.26, -.47, .94, .56,  4,   3,-41, 1., 0., 8, -5, -2),
-    (2.54, -.51, .93, .55,  0, -12, 27, 1., 0., 4, -6, -2),
-    (2.80, -.51, .93, .52,  0, -12, 27, 0., 0.,  0,  0,  0),
+    (.54,  -.56, 1.08,.64, -7, -10, 17, 1., 0., 4, -9, -2),
+    (.84,  -.53, 1.14,.70,  4, -17,  9, 1., 1., 2, -9, -2),
+    (1.08, -.52, 1.13,.73, 32, -19, 13, 1., 1., 1, -6, -1),
+    (1.48, -.46, 1.15,.63,-12,  -7, -6, 1., 1., -4, -3,  4),  # Slow stroke.
+    (1.88, -.52, 1.13,.73, 33, -19, 13, 1., 1., -2, -5, -1),
+    (2.28, -.46, 1.15,.63,-13,  -7, -6, 1., 1., -6, -2,  5),  # Second slow stroke.
+    (2.60, -.52, 1.13,.73, 30, -18, 12, 1., 1., -2, -4,  0),
+    (2.76, -.47, 1.15,.65, -6,  -8, -4, 1., 1.,  0, -3,  2),  # Too hot: quick strokes.
+    (2.92, -.52, 1.13,.73, 30, -18, 12, 1., 1.,  0, -4,  0),
+    (3.08, -.47, 1.15,.65, -6,  -8, -4, 1., 1.,  1, -3,  2),
+    (3.24, -.52, 1.13,.73, 30, -18, 12, 1., 1.,  1, -4,  0),
+    (3.40, -.47, 1.15,.65, -6,  -8, -4, 1., 1.,  2, -3,  2),
+    (3.76, -.50, 1.14,.69, 12, -13,  4, 1., 1.,  4, -5,  0),  # A breather.
+    (4.26, -.50, 1.14,.69, 12, -13,  4, 1., 1., -3, -5,  3),
+    (4.70, -.46, 1.15,.63,-13,  -7, -6, 1., 1., -6, -2,  5),  # One last big stroke.
+    (5.02, -.53, 1.10,.67,  4, -11, 15, 1., 1.,  4, -6, -2),
+    (5.26, -.53, 1.04,.60,  4,  -8, -8, 1., 0.,  7, -7, -3),
+    (5.44, -.43, .91, .622, 0, 16,-112,1., 0.,  9, -3, -3),  # Belly tap...
+    (5.58, -.47, .94, .56,  4,   3,-41, 1., 0.,  8, -5, -2),
+    (5.74, -.43, .91, .622, 0, 16,-112,1., 0.,  9, -3, -3),  # ...and another.
+    (5.88, -.47, .94, .56,  4,   3,-41, 1., 0.,  8, -5, -2),
+    (6.18, -.51, .93, .55,  0, -12, 27, 1., 0.,  4, -6, -2),
+    (6.44, -.51, .93, .52,  0, -12, 27, 0., 0.,  0,  0,  0),
 )
+RATE = 30  # glTF keys per second; LINEAR interpolation between them.
 
 
-def sample_beats():
+def sample_beats(beats=BEATS, rate=RATE):
     # Zero velocity at the reversals, with enough samples to keep the IK arc
     # smooth under glTF's LINEAR quaternion interpolation.
-    for a, b in zip(BEATS, BEATS[1:]):
+    for a, b in zip(beats, beats[1:]):
         span = b[0] - a[0]
-        steps = math.ceil(60 * span)
+        steps = math.ceil(rate * span - 1e-9)
         for i in range(steps):
             u = i / steps
             ease = u*u*(3 - 2*u)
             yield (a[0] + u*span, *(x + ease*(y - x) for x, y in zip(a[1:], b[1:])))
-    yield BEATS[-1]
+    yield beats[-1]
 
 
 def grip_in_fan():

@@ -3,7 +3,10 @@
 
 Use the existing Python environment with bpy:
     python3 -I tools/add-naiwa-umbrella.py source.glb output.glb
-Show prop:umbrella only during umbrella, in [0.32, 3.36) seconds of the 3.72 s clip.
+Show prop:umbrella only during umbrella, in [0.32, 7.04) seconds of the 7.40 s clip.
+The rain scene (tools/add-naiwa-scenes.py) borrows the right arm and canopy from this
+clip: keep the opening up to 1.52 s, and the closing from 6.20 s on, in step with it.
+To change the clip in the shipped GLB, edit BEATS and run tools/rework-naiwa-shows.py.
 """
 
 import argparse
@@ -25,12 +28,14 @@ angles, transform, solve_elbow, quat_xyzw = (
 CLIP = 'umbrella'
 MATERIAL = 'prop:umbrella'
 CANOPY = 'umbrella.canopy'
-VISIBLE = (.32, 3.36)
+VISIBLE = (.32, 7.04)
 MAX_JOINTS = 40  # src/animation.rs
 CROWN = Vector((0, 1.37, 0))  # In handle space, +Y follows the shaft.
 
 # Time, grip XYZ, shaft pitch/yaw/roll, grip strength, openness,
 # left-wrist XYZ, reach strength, and head pitch/yaw/roll. +Z faces forward.
+# Open, look up at the sky, hold a hand out for rain, sway under the canopy, try the
+# rain once more with a puzzled tilt, then fold it away.
 BEATS = (
     (0.,  -.49, 1.12, .63,  2, -4, 36, 0., 0.,   .72, 1.41, .35, 0.,    0,   0,  0),
     (.16, -.50, 1.12, .65,  2, -4, 36, .55, 0.,  .72, 1.41, .35, 0.,    5,  -5, -2),
@@ -39,23 +44,32 @@ BEATS = (
     (.79, -.61, 1.40, .59, -3, -2, -9, 1., .06,  .72, 1.41, .35, 0.,   -8, -10, -3),
     (1.04,-.58, 1.40, .54, -4,  5,-17, 1., 1.,   .72, 1.41, .35, 0.,  -17,  -6, -4),
     (1.19,-.57, 1.36, .54, -5,  6,-16, 1., 1.,   .72, 1.41, .35, 0.,  -23,  -4, -4),
-    (1.43,-.56, 1.37, .55, -3,  5,-15, 1., 1.,   .75, 1.41, .40, .32, -19,   4, -2),
-    (1.75,-.56, 1.38, .55, -2,  6,-16, 1., 1.,   .79, 1.49, .43, 1.,   -1,  19,  6),
-    (2.04,-.57, 1.39, .56, -1,  8,-17, 1., 1.,   .80, 1.53, .42, 1.,    5,  23,  8),
-    (2.28,-.58, 1.39, .56, -2,  6,-17, 1., 1.,   .79, 1.48, .43, 1.,    8,  20,  7),
-    (2.52,-.59, 1.40, .57, -3,  3,-15, 1., 1.,   .76, 1.42, .43, .52,  -6,   3,  2),
-    (2.68,-.61, 1.39, .59, -3,  1, -8, 1., .81,  .72, 1.41, .35, .12,-10,  -8, -3),
-    (2.90,-.64, 1.32, .63,  0, -2, 14, 1., 0.,   .72, 1.41, .35, 0.,    1, -10, -4),
-    (3.15,-.56, 1.18, .66,  2, -4, 29, 1., 0.,   .72, 1.41, .35, 0.,    6,  -9, -3),
-    (3.36,-.51, 1.13, .67,  2, -4, 36, 1., 0.,   .72, 1.41, .35, 0.,    7,  -6, -2),
-    (3.53,-.50, 1.12, .65,  2, -4, 36, .45, 0.,  .72, 1.41, .35, 0.,    3,  -3, -1),
-    (3.72,-.49, 1.12, .63,  2, -4, 36, 0., 0.,   .72, 1.41, .35, 0.,    0,   0,  0),
+    (1.52,-.57, 1.36, .54, -5,  6,-16, 1., 1.,   .72, 1.41, .35, 0.,  -24,  -2, -3),  # Sky.
+    (1.90,-.56, 1.37, .55, -3,  5,-15, 1., 1.,   .75, 1.41, .40, .32, -19,   4, -2),
+    (2.40,-.56, 1.38, .55, -2,  6,-16, 1., 1.,   .79, 1.49, .43, 1.,   -1,  19,  6),  # Rain?
+    (2.90,-.57, 1.39, .56, -1,  8,-17, 1., 1.,   .80, 1.53, .42, 1.,    5,  23,  8),
+    (3.30,-.58, 1.39, .56, -2,  6,-17, 1., 1.,   .79, 1.48, .43, 1.,    8,  20,  7),
+    (3.60,-.59, 1.40, .57, -3,  3,-15, 1., 1.,   .76, 1.42, .43, .52,  -6,   3,  2),
+    (3.85,-.58, 1.40, .55, -4,  5,-17, 1., 1.,   .72, 1.41, .35, 0.,   -8,   0,  0),
+    (4.25,-.58, 1.40, .55, -4,  5,-11, 1., 1.,   .72, 1.41, .35, 0.,   -6,   2,  7),  # Sway.
+    (4.70,-.58, 1.40, .55, -4,  5,-22, 1., 1.,   .72, 1.41, .35, 0.,   -6,  -2, -7),
+    (5.15,-.58, 1.40, .55, -4,  5,-11, 1., 1.,   .72, 1.41, .35, 0.,   -6,   2,  7),
+    (5.55,-.58, 1.40, .55, -4,  5,-17, 1., 1.,   .76, 1.43, .43, .55,  -2,  12,  3),
+    (5.85,-.58, 1.40, .55, -4,  6,-17, 1., 1.,   .79, 1.50, .43, 1.,    4,  20,  9),  # Still dry.
+    (6.20,-.59, 1.40, .57, -3,  3,-15, 1., 1.,   .76, 1.42, .43, .52,  -6,   3,  2),
+    (6.36,-.61, 1.39, .59, -3,  1, -8, 1., .81,  .72, 1.41, .35, .12,-10,  -8, -3),
+    (6.58,-.64, 1.32, .63,  0, -2, 14, 1., 0.,   .72, 1.41, .35, 0.,    1, -10, -4),
+    (6.83,-.56, 1.18, .66,  2, -4, 29, 1., 0.,   .72, 1.41, .35, 0.,    6,  -9, -3),
+    (7.04,-.51, 1.13, .67,  2, -4, 36, 1., 0.,   .72, 1.41, .35, 0.,    7,  -6, -2),
+    (7.21,-.50, 1.12, .65,  2, -4, 36, .45, 0.,  .72, 1.41, .35, 0.,    3,  -3, -1),
+    (7.40,-.49, 1.12, .63,  2, -4, 36, 0., 0.,   .72, 1.41, .35, 0.,    0,   0,  0),
 )
+RATE = 30  # glTF keys per second; LINEAR interpolation between them.
 
 
-def sample_beats():
+def sample_beats(beats=BEATS, rate=RATE):
     """Bake slope-limited cubic controls; include each exact authored beat."""
-    times, *controls = zip(*BEATS)
+    times, *controls = zip(*beats)
     spans = [b - a for a, b in zip(times, times[1:])]
     tangents = []
     for values in controls:
@@ -63,7 +77,7 @@ def sample_beats():
         tangents.append([0., *(2*a*b/(a+b) if a*b > 0 else 0.
                                for a, b in zip(slopes, slopes[1:])), 0.])
     for i, h in enumerate(spans):
-        steps = math.ceil(h * 90)
+        steps = math.ceil(h * rate - 1e-9)
         for j in range(steps):
             u = j / steps
             yield (times[i] + u*h, *(
@@ -71,7 +85,7 @@ def sample_beats():
                 + u*u * ((3-2*u)*v[i+1] + (u-1)*h*m[i+1])
                 for v, m in zip(controls, tangents)
             ))
-    yield BEATS[-1]
+    yield beats[-1]
 
 
 def grip_in_umbrella():

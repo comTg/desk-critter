@@ -6,7 +6,8 @@ Run with Blender or the existing Python environment with bpy:
     blender -b --factory-startup --python-exit-code 1 --python tools/add-naiwa-cola.py -- source.glb output.glb
 The source must already contain poke and peek, but not cola. Its original
 buffer and all existing animations/mesh primitives are preserved in place.
-The viewer must only show material prop:cola in [0.28, 2.78) seconds of cola.
+The viewer must only show material prop:cola in [0.28, 6.76) seconds of cola.
+To change the clip in the shipped GLB, edit BEATS and run tools/rework-naiwa-shows.py.
 """
 
 import argparse
@@ -25,33 +26,48 @@ HEIGHT = .422  # Roughly a fifth of Naiwa's height.
 RADIUS = .165
 # Time, can XYZ, pitch/yaw/roll, primary/support grasp, head pitch/yaw/roll.
 # glTF coordinates: +Y up, +Z forward. Positive head pitch looks down.
+# A long first drink with two gulps, the quick fizz recoil, a puzzled look at the can
+# from both sides, a careful second sip, then a contented "ahh" before stowing.
 BEATS = (
     (0.00, -.35, 1.16, .61,   5,  10, 16, 0, 0,    0,  0,  0),
     (0.12, -.35, 1.16, .64,   5,  10, 16, .45, 0,  3, -3, -2),
     (0.28, -.36, 1.18, .685,   4,   8, 13, 1, 0,    9, -8, -4),  # Reveal at the flank.
-    (0.45, -.24, 1.24, .72,   1,   5,  8, 1, .18, 12, -8, -4),
-    (0.63, -.07, 1.38, .69,  -7,   2,  3, 1, .84, 11, -4, -2),
-    (0.77, -.02, 1.51, .61, -21,   0,  1, 1, 1,    7, -1,  0),
-    (0.99, -.01, 1.685,.582,-40,   0,  0, 1, 1,    5,  0,  0),
-    (1.15, -.01, 1.705,.577,-44,   0,  0, 1, 1,    3,  0,  0),
-    (1.29, -.01, 1.705,.574,-42,   0,  0, 1, 1,    3,  0,  0),
-    (1.39, -.01, 1.67, .61, -32,   0,  0, 1, 1,   -5,  1,  0),
-    (1.49, -.02, 1.55, .66, -18,  -3, -3, 1, 1,  -17,  7,  9),  # Quick fizz recoil.
-    (1.64, -.04, 1.47, .66,  -5,  -4, -5, 1, 1,   -8,  3,  6),
-    (1.80, -.07, 1.43, .68,   1,  -3, -5, 1, 1,   19, -6, -4),
-    (2.01, -.11, 1.42, .70,   5,   5, -2, 1, 1,   23,-11, -5),  # Inspect the can.
-    (2.21, -.13, 1.39, .716,   7,  10,  5, 1, .85, 21,-12, -5),
-    (2.44, -.24, 1.28, .73,   5,  12,  9, 1, .35, 13, -9, -3),
-    (2.64, -.34, 1.20, .69,   4,   9, 13, 1, 0,    7, -6, -2),
-    (2.78, -.36, 1.18, .685,   4,   8, 13, 1, 0,    4, -3, -1),  # Stow at the flank.
-    (2.92, -.35, 1.16, .62,   5,  10, 16, .3, 0,   1, -1,  0),
-    (3.10, -.35, 1.16, .61,   5,  10, 16, 0, 0,    0,  0,  0),
+    (0.52, -.24, 1.24, .72,   1,   5,  8, 1, .18, 12, -8, -4),
+    (0.78, -.07, 1.38, .69,  -7,   2,  3, 1, .84, 11, -4, -2),
+    (0.98, -.02, 1.51, .61, -21,   0,  1, 1, 1,    7, -1,  0),
+    (1.26, -.01, 1.685,.582,-40,   0,  0, 1, 1,    5,  0,  0),  # First drink.
+    (1.56, -.01, 1.705,.577,-44,   0,  0, 1, 1,    3,  0,  0),
+    (1.74, -.01, 1.695,.580,-43,   0,  0, 1, 1,    5,  0,  0),  # Gulp.
+    (1.92, -.01, 1.705,.577,-45,   0,  0, 1, 1,    2,  0,  0),
+    (2.10, -.01, 1.695,.580,-43,   0,  0, 1, 1,    5,  0,  0),  # Gulp.
+    (2.30, -.01, 1.705,.574,-42,   0,  0, 1, 1,    3,  0,  0),
+    (2.42, -.01, 1.67, .61, -32,   0,  0, 1, 1,   -5,  1,  0),
+    (2.52, -.02, 1.55, .66, -18,  -3, -3, 1, 1,  -17,  7,  9),  # Quick fizz recoil.
+    (2.70, -.04, 1.47, .66,  -5,  -4, -5, 1, 1,   -8,  3,  6),
+    (2.92, -.07, 1.43, .68,   1,  -3, -5, 1, 1,   19, -6, -4),
+    (3.20, -.11, 1.42, .70,   5,   5, -2, 1, 1,   23,-11, -5),  # Inspect the can...
+    (3.55, -.11, 1.42, .70,   5,  -3, -2, 1, 1,   22,  2,  7),  # ...from the other side.
+    (3.85, -.11, 1.43, .70,   4,   5, -2, 1, 1,   24,-10, -6),
+    (4.05, -.08, 1.47, .67,   0,   2, -1, 1, 1,   12, -4, -2),
+    (4.35, -.02, 1.55, .62, -22,   0,  1, 1, 1,    6, -1,  0),
+    (4.60, -.01, 1.66, .59, -36,   0,  0, 1, 1,    4,  0,  0),  # A careful sip.
+    (4.95, -.01, 1.67, .59, -37,   0,  0, 1, 1,    3,  0,  0),
+    (5.15, -.04, 1.50, .64, -14,   0,  0, 1, 1,   -6,  0,  0),
+    (5.45, -.10, 1.40, .70,   2,   4, -2, 1, 1,  -14, -3,  3),  # "Ahh", the can at the chest.
+    (5.85, -.11, 1.40, .70,   3,   6, -2, 1, 1,  -12, -4,  3),
+    (6.10, -.13, 1.39, .716,   7,  10,  5, 1, .85, 12,-10, -4),
+    (6.36, -.24, 1.28, .73,   5,  12,  9, 1, .35, 13, -9, -3),
+    (6.60, -.34, 1.20, .69,   4,   9, 13, 1, 0,    7, -6, -2),
+    (6.76, -.36, 1.18, .685,   4,   8, 13, 1, 0,    4, -3, -1),  # Stow at the flank.
+    (6.92, -.35, 1.16, .62,   5,  10, 16, .3, 0,   1, -1,  0),
+    (7.10, -.35, 1.16, .61,   5,  10, 16, 0, 0,    0,  0,  0),
 )
+RATE = 30  # glTF keys per second; LINEAR interpolation between them.
 
 
-def sample_beats():
-    """Monotone cubic interpolation per control, baked to 120 Hz glTF keys."""
-    times, *controls = zip(*BEATS)
+def sample_beats(beats=BEATS, rate=RATE):
+    """Monotone cubic interpolation per control, baked to `rate` glTF keys per second."""
+    times, *controls = zip(*beats)
     dt = [b - a for a, b in zip(times, times[1:])]
     tangents = []
     for values in controls:
@@ -62,7 +78,7 @@ def sample_beats():
             derivatives.append((w1 + w2) / (w1/a + w2/b) if a*b > 0 else 0.0)
         tangents.append(derivatives + [0.0])
     for i, h in enumerate(dt):
-        steps = math.ceil(h * 120)
+        steps = math.ceil(h * rate - 1e-9)
         for j in range(steps):
             u = j / steps
             yield (times[i] + u*h, *(
@@ -70,7 +86,7 @@ def sample_beats():
                 + u*u * ((3-2*u)*v[i+1] + (u-1)*h*m[i+1])
                 for v, m in zip(controls, tangents)
             ))
-    yield BEATS[-1]
+    yield beats[-1]
 
 
 def angles(pitch, yaw, roll):

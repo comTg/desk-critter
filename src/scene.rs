@@ -3,17 +3,28 @@ use crate::motion::Point;
 use crate::scene_art::SceneArt;
 use crate::world::{Edge, GROUND, Rect, Surface, SurfaceId, World};
 
+// These follow the RAIN, DOOR_ENTER and DOOR_EXIT tables in tools/add-naiwa-scenes.py.
 pub const RAIN_RUN: f64 = 0.9;
 pub const RAIN_STOP: f64 = 2.7;
-pub const RAIN_DRENCH: f64 = 3.35;
-pub const RAIN_CLEAR: f64 = 4.4;
-pub const RAIN_END: f64 = 5.3;
+/// The cloud only drifts back over the umbrella just before the downpour.
+pub const RAIN_CATCH: f64 = 3.7;
+pub const RAIN_DRENCH: f64 = 4.35;
+pub const RAIN_CLEAR: f64 = 5.95;
+pub const RAIN_END: f64 = 7.28;
 pub const RAIN_TRAVEL: f64 = 1.12;
-pub const DOOR_ENTER_END: f64 = 1.65;
-pub const DOOR_DARK: f64 = 2.72;
-pub const DOOR_TRANSFER: f64 = 2.92;
-pub const DOOR_EXIT: f64 = 3.08;
-pub const DOOR_EXIT_LENGTH: f64 = 1.4;
+/// Rubbing the hands and looking up at the door come first; then it opens.
+const DOOR_RUB: f64 = 0.85;
+/// Peeking inside before stepping in.
+const DOOR_PEEK: f64 = 0.64;
+/// Looking both ways from the exit doorway before stepping out.
+const DOOR_LOOK: f64 = 0.6;
+/// Opening the door, stepping in and pulling it shut.
+const DOOR_WALK_IN: f64 = 1.65;
+pub const DOOR_ENTER_END: f64 = DOOR_RUB + DOOR_PEEK + DOOR_WALK_IN;
+pub const DOOR_DARK: f64 = DOOR_ENTER_END + 1.07;
+pub const DOOR_TRANSFER: f64 = DOOR_DARK + 0.2;
+pub const DOOR_EXIT: f64 = DOOR_TRANSFER + 0.16;
+pub const DOOR_EXIT_LENGTH: f64 = 2.6;
 pub const DOOR_END: f64 = DOOR_EXIT + DOOR_EXIT_LENGTH;
 
 #[derive(Clone, Copy, Debug)]
@@ -90,13 +101,18 @@ pub fn door_cue(elapsed: f64) -> Cue {
         elapsed - DOOR_EXIT
     };
     let (open, offset, visible) = if entering {
-        let open = ease(progress(t, 0.24, 0.65)) * (1.0 - ease(progress(t, 1.22, DOOR_ENTER_END)));
-        let offset = -0.52 + 0.53 * ease(progress(t, 0.65, 1.39));
+        let opened = DOOR_RUB;
+        let walked = DOOR_RUB + DOOR_PEEK;
+        let open = ease(progress(t, opened + 0.24, opened + 0.65))
+            * (1.0 - ease(progress(t, walked + 1.22, DOOR_ENTER_END)));
+        let offset = -0.52 + 0.53 * ease(progress(t, walked + 0.65, walked + 1.39));
         // Keep the pet behind the door until the closing leaf covers the opening.
-        (open, offset, t < 1.58)
+        (open, offset, t < walked + 1.58)
     } else {
-        let open = ease(progress(t, 0.04, 0.49)) * (1.0 - ease(progress(t, 1.02, 1.4)));
-        let offset = 0.52 * ease(progress(t, 0.55, 1.22));
+        let looked = DOOR_LOOK;
+        let open =
+            ease(progress(t, 0.04, 0.49)) * (1.0 - ease(progress(t, looked + 1.02, looked + 1.4)));
+        let offset = 0.52 * ease(progress(t, looked + 0.55, looked + 1.22));
         (open, offset, t >= 0.27)
     };
     let art = (!(DOOR_DARK..DOOR_EXIT).contains(&elapsed)).then_some(SceneArt::Door {
@@ -211,9 +227,21 @@ mod tests {
     #[test]
     fn door_has_a_clear_frame_on_both_sides_of_the_transfer() {
         assert!(door_cue(0.0).visible);
-        assert!(door_cue(1.4).visible);
-        assert!(!door_cue(1.60).visible);
-        assert!(door_cue(2.0).art.is_some());
+        assert!(door_cue(2.9).visible);
+        assert!(!door_cue(3.10).visible);
+        assert!(door_cue(3.5).art.is_some());
+        // Rubbing the hands by a closed door, then peeking in while it stands open.
+        let open = |elapsed| match door_cue(elapsed).art {
+            Some(SceneArt::Door { open, .. }) => open,
+            _ => -1.0,
+        };
+        assert_eq!(open(0.5), 0.0);
+        assert_eq!(open(1.8), 1.0);
+        assert_eq!(door_cue(1.8).offset, door_cue(0.5).offset);
+        // Looking both ways from the exit doorway before stepping out.
+        assert_eq!(open(DOOR_EXIT + 1.0), 1.0);
+        assert_eq!(door_cue(DOOR_EXIT + 1.0).offset, 0.0);
+        assert_eq!(door_cue(DOOR_END).offset, 0.52);
         for elapsed in [DOOR_TRANSFER - 0.1, DOOR_TRANSFER, DOOR_TRANSFER + 0.1] {
             let cue = door_cue(elapsed);
             assert!(!cue.visible && cue.art.is_none());

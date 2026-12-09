@@ -4,10 +4,12 @@
 Run with Blender (or a Python interpreter with bpy):
     blender -b --factory-startup --python-exit-code 1 --python tools/add-naiwa-cups.py -- source.glb output.glb
 Seated, Naiwa stacks a mustard cup on a teal one; the top cup tips back, the belly traps
-it, Naiwa looks away as if nothing happened, then tidies both away. The clip starts and
+it, Naiwa looks away as if nothing happened, rights it and stacks it again, carefully;
+this time it stays, so Naiwa nods, pleased, and tidies both away. The clip starts and
 ends at sit's last key so the app resumes the seated rest. Draw prop:cups only during
-cups, in [0.28, 3.10) seconds. The bottom cup rides hand.L; the top cup has its own joint
+cups, in [0.28, 7.02) seconds. The bottom cup rides hand.L; the top cup has its own joint
 under hand.R so it can leave the hand while it tips.
+To change the clip in the shipped GLB, edit BEATS and run tools/rework-naiwa-shows.py.
 """
 
 import argparse
@@ -26,10 +28,11 @@ reach, Rig, Writer, Mesh = RIG['reach'], RIG['Rig'], RIG['Writer'], RIG['Mesh']
 
 CLIP = 'cups'
 MATERIAL = 'prop:cups'
-VISIBLE = (.28, 3.10)
+VISIBLE = (.28, 7.02)
 HALF = .125        # Half a cup's height: chunky enough to read on the small pet.
 RIM = .185
 BODY = .168
+RATE = 30          # glTF keys per second; LINEAR interpolation between them.
 
 # Seconds; bottom cup and carried top cup centers relative to the stacking spot (XYZ
 # each); top cup carried (1) or left on the stack (0); its tip toward the belly (degrees);
@@ -38,29 +41,41 @@ BODY = .168
 # a fraction of C.
 # With both hands on the bottom cup, only the belly is left to catch the top one.
 # C is the tip at which the cup's rim meets the sitting belly, measured from the mesh.
+# The second try carries the top cup down to the stacking height (2*HALF) itself, so it
+# changes hands with the stack without a jump, and it stays put.
 C = 1.
 BEATS = (
     (0.00, .40, -.10, -.25,  -.40, -.10, -.25,  1., 0.,  1., 0., 0.,  0.,  0., 0.),
     (0.15, .40, -.10, -.25,  -.40, -.10, -.25,  1., 0.,  1., 0., 3., -3.,  0., .55),
     (0.28, .38, -.08, -.22,  -.38, -.08, -.22,  1., 0.,  1., 0., 6., -4.,  0., 1.),   # Cups show.
-    (0.55, .12, -.02, -.05,  -.16, .06,  -.02,  1., 0.,  1., 1., 10., 0.,  0., 1.),
-    (0.80, 0.,  0.,   0.,    -.05, .23,  0.,    1., 0.,  1., 2., 12., 0.,  0., 1.),
-    (1.02, 0.,  0.,   0.,    0.,   .175, 0.,    1., 0.,  1., 2., 12., 0.,  0., 1.),   # Stacked.
-    (1.14, 0.,  0.,   0.,    0.,   .17,  0.,    0., 0.,  1., 2., 11., 0.,  0., 1.),
-    (1.30, 0.,  0.,   0.,    0.,   .17,  0.,    0., C*.08, 0., 2., 10., 3.,  0., 1.),   # Steadies the base.
-    (1.42, 0.,  0.,   0.,    0.,   .17,  0.,    0., C*.5, 0., 5., 4.,  0.,  0., 1.),   # Tips.
-    (1.54, 0.,  0.,   0.,    0.,   .17,  0.,    0., C,  0., 9., 8.,  0.,  0., 1.),   # Belly catch.
-    (1.64, 0.,  0.,   0.,    0.,   .17,  0.,    0., C*.97, 0., 8., 9.,  0.,  0., 1.),
-    (1.84, 0.,  0.,   0.,    0.,   .17,  0.,    0., C*.97, 0., 8., -6., 24., 7., 1.),  # Nothing to see.
-    (2.18, 0.,  0.,   0.,    0.,   .17,  0.,    0., C*.97, 0., 8., -7., 26., 8., 1.),
-    (2.34, 0.,  0.,   0.,    0.,   .17,  0.,    0., C*.97, 0., 8., 6.,  6.,  2., 1.),
-    (2.48, 0.,  0.,   0.,    0.,   .17,  0.,    0., C*.88, 1., 7., 9.,  0.,  0., 1.),   # Takes hold.
-    (2.62, 0.,  0.,   0.,    0.,   .17,  0.,    0., 0.,  1., 4., 8.,  0.,  0., 1.),   # Rights it.
-    (2.70, 0.,  0.,   0.,    0.,   .17,  0.,    1., 0.,  1., 4., 7., -1.,  0., 1.),
-    (2.88, .12, -.03, -.06,  -.16, .05,  -.05,  1., 0.,  1., 2., 5., -2.,  0., 1.),
-    (3.10, .38, -.08, -.22,  -.38, -.08, -.22,  1., 0.,  1., 0., 4., -4.,  0., 1.),   # Stowed.
-    (3.28, .40, -.10, -.25,  -.40, -.10, -.25,  1., 0.,  1., 0., 2., -2.,  0., .45),
-    (3.46, .40, -.10, -.25,  -.40, -.10, -.25,  1., 0.,  1., 0., 0.,  0.,  0., 0.),
+    (0.62, .12, -.02, -.05,  -.16, .06,  -.02,  1., 0.,  1., 1., 10., 0.,  0., 1.),
+    (0.95, 0.,  0.,   0.,    -.05, .23,  0.,    1., 0.,  1., 2., 12., 0.,  0., 1.),
+    (1.25, 0.,  0.,   0.,    0.,   .175, 0.,    1., 0.,  1., 2., 12., 0.,  0., 1.),   # Stacked.
+    (1.40, 0.,  0.,   0.,    0.,   .17,  0.,    0., 0.,  1., 2., 11., 0.,  0., 1.),
+    (1.62, 0.,  0.,   0.,    0.,   .17,  0.,    0., C*.08, 0., 2., 10., 3.,  0., 1.),   # Steadies the base.
+    (1.76, 0.,  0.,   0.,    0.,   .17,  0.,    0., C*.5, 0., 5., 4.,  0.,  0., 1.),   # Tips.
+    (1.88, 0.,  0.,   0.,    0.,   .17,  0.,    0., C,  0., 9., 8.,  0.,  0., 1.),   # Belly catch.
+    (1.98, 0.,  0.,   0.,    0.,   .17,  0.,    0., C*.97, 0., 8., 9.,  0.,  0., 1.),
+    (2.30, 0.,  0.,   0.,    0.,   .17,  0.,    0., C*.97, 0., 8., -6., 24., 7., 1.),  # Nothing to see.
+    (3.00, 0.,  0.,   0.,    0.,   .17,  0.,    0., C*.97, 0., 8., -7., 26., 8., 1.),
+    (3.20, 0.,  0.,   0.,    0.,   .17,  0.,    0., C*.97, 0., 8., 6.,  6.,  2., 1.),
+    (3.38, 0.,  0.,   0.,    0.,   .17,  0.,    0., C*.88, 1., 7., 9.,  0.,  0., 1.),   # Takes hold.
+    (3.56, 0.,  0.,   0.,    0.,   .17,  0.,    0., 0.,  1., 4., 8.,  0.,  0., 1.),   # Rights it.
+    (3.66, 0.,  0.,   0.,    0.,   .17,  0.,    1., 0.,  1., 4., 7., -1.,  0., 1.),
+    (3.96, 0.,  0.,   0.,    0.,   .29,  0.,    1., 0.,  1., 3., 11.,  0.,  4., 1.),   # Tries again.
+    (4.56, 0.,  0.,   0.,    0.,   .26,  0.,    1., 0.,  1., 5., 15.,  0.,  7., 1.),   # Slowly...
+    (4.86, 0.,  0.,   0.,    0.,   .25,  0.,    1., 0.,  1., 5., 16.,  0.,  7., 1.),
+    (5.00, 0.,  0.,   0.,    0.,   .25,  0.,    0., 0.,  1., 5., 15.,  0.,  6., 1.),   # Lets go.
+    (5.50, 0.,  0.,   0.,    0.,   .25,  0.,    0., 0.,  1., 4., 14.,  0.,  5., 1.),   # It stays.
+    (5.72, 0.,  0.,   0.,    0.,   .25,  0.,    0., 0.,  1., 2., 4.,  0., -2., 1.),   # Proud nod.
+    (5.90, 0.,  0.,   0.,    0.,   .25,  0.,    0., 0.,  1., 2., 14.,  0.,  0., 1.),
+    (6.08, 0.,  0.,   0.,    0.,   .25,  0.,    0., 0.,  1., 2., 4.,  0.,  2., 1.),
+    (6.30, 0.,  0.,   0.,    0.,   .25,  0.,    0., 0.,  1., 2., 6.,  0.,  0., 1.),
+    (6.46, 0.,  0.,   0.,    0.,   .25,  0.,    1., 0.,  1., 3., 7., -1.,  0., 1.),   # Picks it up.
+    (6.76, .12, -.03, -.06,  -.16, .05,  -.05,  1., 0.,  1., 2., 5., -2.,  0., 1.),
+    (7.02, .38, -.08, -.22,  -.38, -.08, -.22,  1., 0.,  1., 0., 4., -4.,  0., 1.),   # Stowed.
+    (7.20, .40, -.10, -.25,  -.40, -.10, -.25,  1., 0.,  1., 0., 2., -2.,  0., .45),
+    (7.38, .40, -.10, -.25,  -.40, -.10, -.25,  1., 0.,  1., 0., 0.,  0.,  0., 0.),
 )
 
 
@@ -154,18 +169,9 @@ def poses(doc, blob, rig, beats):
     return rows
 
 
-def append_cups(source):
-    doc, original = RIG['GLB']['load_glb'](source)
-    names = {a['name'] for a in doc['animations']}
-    require({'sit', 'fan'} <= names and CLIP not in names, 'expected sit and fan, but no cups')
-    rig = Rig(doc, original, 'sit', last=True)
-    beats = list(hermite(BEATS, 60))
-    rows = poses(doc, original, rig, beats)
-    writer = Writer(doc, original)
-    left, right = grip(1.), grip(-1.)
-    rest_top = right.inverted()
-    top_node, top_joint, top_bind = writer.add_joint('cups.top', 'hand.R', rest_top)
-
+def animate(doc, blob, rig, beats, top_node):
+    """Body keyframes, plus the cups.top joint's channels in hand.R's frame, for Writer.clip."""
+    rows = poses(doc, blob, rig, beats)
     moved = {key for keys, _, _ in rows for key in keys}
     tracks = {key: [] for key in moved}
     top_rows = []
@@ -187,8 +193,20 @@ def append_cups(source):
         previous = q
         translations.append(tuple(location))
         rotations.append(q)
-    writer.clip(CLIP, rig, beats, tracks,
-                [(top_node, 'translation', translations), (top_node, 'rotation', rotations)])
+    return tracks, [(top_node, 'translation', translations), (top_node, 'rotation', rotations)]
+
+
+def append_cups(source):
+    doc, original = RIG['GLB']['load_glb'](source)
+    names = {a['name'] for a in doc['animations']}
+    require({'sit', 'fan'} <= names and CLIP not in names, 'expected sit and fan, but no cups')
+    rig = Rig(doc, original, 'sit', last=True)
+    beats = list(hermite(BEATS, RATE))
+    writer = Writer(doc, original)
+    left, right = grip(1.), grip(-1.)
+    rest_top = right.inverted()
+    top_node, top_joint, top_bind = writer.add_joint('cups.top', 'hand.R', rest_top)
+    writer.clip(CLIP, rig, beats, *animate(doc, original, rig, beats, top_node))
 
     teal = cup_mesh((.10, .66, .64, 1.), (.05, .46, .46, 1.))
     mustard = cup_mesh((1., .74, .12, 1.), (.86, .55, .04, 1.))

@@ -4,7 +4,8 @@
 Run with Blender or the existing Python environment with bpy:
     python -I tools/add-naiwa-magnifier.py source.glb output.glb
     blender -b --factory-startup --python-exit-code 1 --python tools/add-naiwa-magnifier.py -- source.glb output.glb
-Show prop:magnifier only during magnifier, in [0.36, 2.44) seconds.
+Show prop:magnifier only during magnifier, in [0.36, 5.92) seconds.
+To change the clip in the shipped GLB, edit BEATS and run tools/rework-naiwa-shows.py.
 """
 
 import argparse
@@ -25,31 +26,43 @@ angles, transform, solve_elbow = (COLA[key] for key in ('angles', 'transform', '
 require = GLB['require']
 MATERIAL = 'prop:magnifier'
 CLIP = 'magnifier'
-VISIBLE = (.36, 2.44)
+VISIBLE = (.36, 5.92)
 
 # Time, lens XYZ, lens pitch/yaw/roll, grasp, head pitch/yaw/roll.
 # glTF axes: +Y up, +Z forward. The reveal and stow share a flank pose.
+# A slow sweep out and back, a stop as if something turned up, a close look with small
+# scrutinizing shifts, one more sweep, then two deliberate nods.
 BEATS = (
     (0.,  -.31, 1.50, .66,  0, -14, 27, 0.,   0,  0,  0),
     (.16, -.31, 1.48, .66,  0, -14, 27, .50, 5, -6, -3),
     (.36, -.31, 1.49, .69,  0, -14, 27, 1.,  9, -7, -3),
-    (.54, -.35, 1.71, .71,  1, -12, 10, 1.,  3, -9, -4),
-    (.76, -.41, 1.95, .70,  4, -12,  1, 1.,  9,-11, -4),
-    (.89, -.50, 1.94, .70, 10, -23,  9, 1., 13,-19, -6),
-    (1.13,-.29, 1.95, .72, 13,  10,-11, 1., 15,  6,  3),  # First sweep.
-    (1.36,-.49, 1.94, .70, 14, -21, 10, 1., 17,-18, -5),
-    (1.63,-.29, 1.93, .72, 15,  10,-10, 1., 18,  8,  3),  # Second sweep.
-    (1.77,-.39, 1.88, .71, 11,  -7,  2, 1.,  0, -4, -2),
-    (1.93,-.39, 1.81, .73,  6,  -9, 10, 1., 25, -5, -1),  # Deliberate nod.
-    (2.06,-.38, 1.77, .72,  4, -10, 14, 1.,  6, -6, -2),
-    (2.26,-.34, 1.60, .70,  2, -12, 23, 1., 10, -8, -3),
-    (2.44,-.31, 1.49, .69,  0, -14, 27, 1.,  5, -4, -2),
-    (2.63,-.31, 1.48, .66,  0, -14, 27, .35, 2, -2, -1),
-    (2.80,-.31, 1.50, .66,  0, -14, 27, 0.,   0,  0,  0),
+    (.62, -.35, 1.71, .71,  1, -12, 10, 1.,  3, -9, -4),
+    (.92, -.41, 1.95, .70,  4, -12,  1, 1.,  9,-11, -4),
+    (1.12,-.50, 1.94, .70, 10, -23,  9, 1., 13,-19, -6),
+    (1.62,-.29, 1.95, .72, 13,  10,-11, 1., 15,  6,  3),  # Slow sweep.
+    (2.12,-.49, 1.94, .70, 14, -21, 10, 1., 17,-18, -5),
+    (2.42,-.42, 1.94, .71, 13, -10,  4, 1., 16, -9, -2),  # Something there.
+    (2.62,-.40, 1.95, .71, 13, -10,  4, 1., 16, -9, -2),
+    (2.92,-.37, 1.86, .74, 19,  -8,  2, 1., 22, -7, -1),  # A closer look.
+    (3.20,-.33, 1.86, .74, 20,  -2, -2, 1., 22, -2,  1),
+    (3.46,-.40, 1.86, .74, 19, -12,  5, 1., 21,-10, -2),
+    (3.72,-.36, 1.86, .74, 20,  -5,  0, 1., 22, -5,  0),
+    (4.02,-.36, 1.86, .74, 20,  -5,  0, 1., 22, -5,  0),
+    (4.30,-.29, 1.93, .72, 15,  10,-10, 1., 18,  8,  3),  # One more sweep.
+    (4.62,-.39, 1.88, .71, 11,  -7,  2, 1.,  0, -4, -2),
+    (4.82,-.39, 1.81, .73,  6,  -9, 10, 1., 25, -5, -1),  # Deliberate nod...
+    (5.00,-.39, 1.86, .72,  9,  -8,  6, 1.,  2, -4, -2),
+    (5.20,-.39, 1.81, .73,  6,  -9, 10, 1., 25, -5, -1),  # ...and another.
+    (5.40,-.38, 1.77, .72,  4, -10, 14, 1.,  6, -6, -2),
+    (5.70,-.34, 1.60, .70,  2, -12, 23, 1., 10, -8, -3),
+    (5.92,-.31, 1.49, .69,  0, -14, 27, 1.,  5, -4, -2),
+    (6.10,-.31, 1.48, .66,  0, -14, 27, .35, 2, -2, -1),
+    (6.28,-.31, 1.50, .66,  0, -14, 27, 0.,   0,  0,  0),
 )
+RATE = 30  # glTF keys per second; LINEAR interpolation between them.
 
 
-def sample_beats(beats=BEATS):
+def sample_beats(beats=BEATS, rate=RATE):
     """Monotone cubic interpolation per scalar control; include all authored beats."""
     times, *controls = zip(*beats)
     spans = [b - a for a, b in zip(times, times[1:])]
@@ -62,7 +75,7 @@ def sample_beats(beats=BEATS):
             derivatives.append((w1 + w2) / (w1/a + w2/b) if a*b > 0 else 0.)
         tangents.append(derivatives + [0.])
     for i, h in enumerate(spans):
-        steps = math.ceil(h * 120)
+        steps = math.ceil(h * rate - 1e-9)
         for j in range(steps):
             u = j / steps
             yield (times[i] + u*h, *(

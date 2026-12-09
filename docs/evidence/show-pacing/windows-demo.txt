@@ -1,0 +1,32 @@
+backend=Dx12 adapter=NVIDIA GeForce RTX 5070 type=DiscreteGpu
+animation=idle elapsed=0.011
+animation=walk elapsed=2.000
+animation=climb elapsed=4.000
+animation=fall elapsed=6.000
+animation=land elapsed=8.000
+animation=dangle elapsed=10.000
+animation=sit elapsed=12.000
+animation=climb-top elapsed=14.000
+animation=lie elapsed=16.000
+animation=think elapsed=18.000
+animation=poke elapsed=20.000
+animation=peek elapsed=22.000
+animation=ride elapsed=24.000
+animation=stretch elapsed=27.601
+animation=hesitate elapsed=33.200
+animation=cola elapsed=35.200
+animation=magnifier elapsed=42.300
+animation=umbrella elapsed=48.584
+animation=fan elapsed=55.983
+animation=handkerchief elapsed=62.434
+animation=fishing elapsed=68.867
+animation=cups elapsed=76.767
+animation=idle elapsed=84.150
+animation=rain elapsed=84.650
+scene=rain-downpour elapsed=89.000
+animation=idle elapsed=91.933
+animation=door-enter elapsed=92.634
+animation=door-exit elapsed=97.200
+animation=idle elapsed=99.800
+finished frames=6000 pointer_polls=3000 hidden=false window_polls=0
+finished frames=6000 pointer_polls=3000 hidden=false window_polls=0
