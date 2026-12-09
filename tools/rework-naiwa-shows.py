@@ -171,8 +171,8 @@ def elements(doc, blob, index):
             b''.join(blob[start + i*stride:start + i*stride + size] for i in range(acc['count'])))
 
 
-def check_kept(before, after):
-    """Everything but the show clips must decode exactly as it did."""
+def check_kept(before, after, rebuilt=SHOWS):
+    """Everything but the rebuilt clips must decode exactly as it did."""
     (old, old_blob), (new, new_blob) = before, after
     require(old['nodes'] == new['nodes'] and old['materials'] == new['materials'],
             'nodes or materials changed')
@@ -192,7 +192,7 @@ def check_kept(before, after):
     require([c['name'] for c in old['animations']] == [c['name'] for c in new['animations']],
             'clip order changed')
     for a, b in zip(old['animations'], new['animations']):
-        if a['name'] in SHOWS:
+        if a['name'] in rebuilt:
             continue
         require([c['target'] for c in a['channels']] == [c['target'] for c in b['channels']],
                 f'{a["name"]} channels changed')

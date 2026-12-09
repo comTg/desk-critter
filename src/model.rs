@@ -1316,7 +1316,7 @@ mod tests {
     }
 
     #[test]
-    fn naiwa_lies_belly_down_without_sinking_through_the_floor() {
+    fn naiwa_lies_on_its_back_without_sinking_through_the_floor() {
         let Asset { pet, vertices, .. } = Asset::load_bundled_body().unwrap();
         let [spine] = naiwa_joints(["spine"]);
         let lie = pet.action("lie", false);
@@ -1333,7 +1333,7 @@ mod tests {
         }
         let palette = animator.sample(&pet.rig, f64::from(clip.duration));
         let belly = palette[spine].transform_vector3(Vec3::Z).normalize();
-        assert!(belly.y < -0.97, "the belly should face the floor: {belly}");
+        assert!(belly.y > 0.97, "the belly should face up: {belly}");
     }
 
     #[test]

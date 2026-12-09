@@ -900,3 +900,17 @@ Windows 格式检查、Clippy、125 项单测和 Release 构建通过。新增�
 **性能（诊断）。** 新旧两版交替运行 `--mode scenes --config <隔离空 TOML> --duration 41`，从启动后第 3 秒起每 0.2 秒取进程 `TotalProcessorTime` 和 `Win32_PerfRawData_PerfProc_Process.WorkingSetPrivate`；为让两版覆盖相同的阶段比例，旧版取 3 个预览循环（35.04 秒）、新版取 2 个（32.70 秒），以首末样本的墙钟差计单核 CPU。旧版两轮 2.771%、6.291%，新版两轮 4.461%、2.466%；专用工作集峰值旧版 51.113、51.195 MB，新版 51.164、50.938 MB。之前另跑的四对固定 20 秒窗口（各覆盖不同阶段）读数在 2.1%～6.3% 之间，同一版本的轮间差大于两版之差。结论：本机这组数据看不出 CPU 或内存的稳定变化，与每帧绘制内容不变、GLB 变小一致；这不是冻结／走动口径的正式对照。[原始样本](evidence/show-pacing/windows-scenes-loops.csv)
 
 `cargo fmt --check`、Windows 与 Apple Silicon 目标的 Clippy、Windows 125 项单测和 Release 构建通过。Apple Silicon 只做了交叉检查；macOS 实机回放、双端人工验收仍待补。
+
+## 奶蛙平躺动作
+
+2026-12-09，AMD Ryzen 5 5600、RTX 5070、Windows 11 专业版 26H2（10.0.26300.9974），本地控制台（`query user` 为 console）。Blender 5.1.2，Rust 1.96.0（`x86_64-pc-windows-msvc`），`cargo build --release`，不加 `RUSTFLAGS`。用户反馈趴卧的末帧（双臂直撑地面、两腿拖在身后）不好看且出现太频繁，先试做了双手托腮、小腿翘起的趴姿，用户随后决定改成平躺，趴姿未采用。
+
+**资产。** 用 Blender 后台运行[平躺重建脚本](../tools/rework-naiwa-lie.py)：`blender -b --factory-startup --python-exit-code 1 --python tools/rework-naiwa-lie.py -- <HEAD 的 model.glb> <输出.glb>`。新 `lie` 先原样播 `sit` 的 21 个关键帧（只整体下移，使每帧最低点贴地；原 `sit` 末帧脚跟离地 0.0195 模型单位），再以 30 Hz 接后仰：背部在 1.67 秒落地，双手保持搭在肚子上，上背再向后弯 10° 让头放低（末帧头部最低点离地 0.109 模型单位；只转头关节时最低也有 0.21），两腿朝前伸向地面、脚尖外八，随后拍两下肚子、左右晃两次脚丫，3.63 秒静止；共 113 个关键帧。末帧 `spine` 的腹部朝向为 (0, 0.985, −0.174)。用户看过首版（头前抬 22°）后要求头再躺低，此为第二版。脚本自检其余 24 段动作、网格、蒙皮、节点和材质解码后逐字节不变；对输出再跑一次，两次 SHA-256 相同。Khronos glTF Validator 2.0.0-dev.3.10：0 错误、0 警告，25 段动画。
+
+**体积。** `wc -c`：GLB 1,389,860 → **1,407,808 字节**（+17,948），其中 `lie` 独占的访问器数据 14,364 → 32,888 字节；EXE 6,021,632 → **6,039,552 字节**（+17,920），基线是 `HEAD`（f93b953）提交后同机构建、留在 `target/release` 的产物。Python `zipfile`（`ZIP_DEFLATED`，级别 9）压缩单个 EXE：2,588,371 → 2,593,779 字节。
+
+**行为。** 地面休息中平躺的权重由 9% 降为 6%，躺的时长由 12～24 秒改为 10～16 秒（均含躺下过程），之后 3.63 秒倒放起身；窗顶和其他休息不变。本轮没有测 CPU 或内存：每帧绘制内容不变，躺好后仍冻结末帧。
+
+**检查。** `cargo fmt --check`、`cargo clippy --all-targets -- -D warnings`、125 项单测和 Release 构建通过。`naiwa_lies_on_its_back_without_sinking_through_the_floor` 改为检查末帧肚皮朝上，逐采样点最低点仍须在地面 ±1 点内。随机序列变化后，两个固定种子的长模拟换了种子：窗顶不超过 60 秒的那项由 11 换成 13，可乐首个时机那项由 0 换成 1，断言不变。用旧参数扫种子 0～39，种子 5、6、19、22、29 同样会在一个窗顶连续休息超过 60 秒，属既有统计边界，这次未改窗顶逻辑。
+
+`--mode demo --duration 26` 在可见桌面播放到 `lie`，按 PID 用 GDI 连拍确认能完整躺下与起身，无报错；demo 为正面视角，常规活动时侧身约 57°（与 Blender 回读渲染的角度相同）。连拍含桌面其他内容，未入库。Apple Silicon 目标另做了 Clippy 交叉检查，macOS 实机未回放。躺下、拍肚子、晃脚和起身的观感及出现频率待用户在两端确认。
