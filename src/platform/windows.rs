@@ -587,6 +587,18 @@ impl Overlay {
                 .door_covers(delta, f64::from(self.actor.pet.height_points) * size)
     }
 
+    /// Whether the cursor lies on the head as last drawn, in click-through mode too.
+    fn touches_head(&self, cursor: Point) -> bool {
+        let Some((center, yaw)) = self.presented else {
+            return false;
+        };
+        let delta = virtual_point(cursor, self.scale()) - center;
+        let size = self.settings.size.scale();
+        self.actor
+            .pet
+            .touches_head(virtual_point(delta, size), yaw, &self.pose)
+    }
+
     fn pointer_down(&mut self, physical: Point) {
         let cursor = virtual_point(physical, self.scale());
         let now = Instant::now();
@@ -729,8 +741,19 @@ impl Overlay {
             self.next_frame = advance(self.next_frame, period, now);
         }
         if now >= self.next_pointer {
-            let captures = self.actor.pointer_held() || self.hits(desktop::cursor());
+            let physical = desktop::cursor();
+            let captures = self.actor.pointer_held() || self.hits(physical);
             self.capture(captures);
+            let over_head = self.touches_head(physical);
+            if self.actor.observe_pointer(
+                self.elapsed(now),
+                virtual_point(physical, self.scale()),
+                over_head,
+                self.settings.activity,
+                self.settings.size.scale(),
+            ) {
+                self.next_frame = now;
+            }
             self.polls += 1;
             self.next_pointer = advance(self.next_pointer, POINTER_PERIOD, now);
         }

@@ -26,6 +26,27 @@ pub const DOOR_TRANSFER: f64 = DOOR_DARK + 0.2;
 pub const DOOR_EXIT: f64 = DOOR_TRANSFER + 0.16;
 pub const DOOR_EXIT_LENGTH: f64 = 2.6;
 pub const DOOR_END: f64 = DOOR_EXIT + DOOR_EXIT_LENGTH;
+// These follow the BUTTERFLY table in tools/add-naiwa-m22.py.
+/// The butterfly circles the head twice, then the pet walks after it.
+pub const BUTTERFLY_WALK: f64 = 1.7;
+pub const BUTTERFLY_STOP: f64 = 3.5;
+pub const BUTTERFLY_TRAVEL: f64 = 0.55;
+/// The two swipes, at the top of each reach.
+pub const BUTTERFLY_SWIPES: [f64; 2] = [3.82, 4.38];
+/// It settles on the head, sits there while the pet holds still, and flies off.
+pub const BUTTERFLY_LAND: f64 = 5.3;
+pub const BUTTERFLY_LEAVE: f64 = 7.1;
+pub const BUTTERFLY_END: f64 = 9.0;
+/// How far the butterfly may fly from the feet, in body heights: sideways and up.
+pub const BUTTERFLY_REACH: (f64, f64) = (1.04, 1.59);
+// These follow the BUBBLES table in tools/add-naiwa-m22.py.
+/// The three blows: when bubbles leave the wand.
+pub const BUBBLE_BLOWS: [(f64, f64); 3] = [(1.0, 1.55), (2.1, 2.65), (3.2, 3.9)];
+/// The last bubble leaves the wand, drifts up, then sinks onto the nose and pops.
+pub const BUBBLE_LAST: f64 = 3.85;
+pub const BUBBLE_POP: f64 = 6.2;
+/// How far the bubbles may float from the feet, in body heights: sideways and up.
+pub const BUBBLE_REACH: (f64, f64) = (1.0, 1.55);
 
 #[derive(Clone, Copy, Debug)]
 pub struct DoorSite {
@@ -60,9 +81,10 @@ fn ease(t: f64) -> f64 {
     t * t * (3.0 - 2.0 * t)
 }
 
-pub fn rain_distance(elapsed: f64) -> f64 {
-    // A short acceleration/deceleration keeps most of the stride at a steady speed.
-    let t = progress(elapsed, RAIN_RUN, RAIN_STOP);
+/// How far a scene's walk has gone at `elapsed`, in body heights: from `start` to `stop`,
+/// a short acceleration and deceleration keep most of the stride at a steady speed.
+fn stroll(elapsed: f64, start: f64, stop: f64, travel: f64) -> f64 {
+    let t = progress(elapsed, start, stop);
     let ramp = 0.13;
     let n = if t < ramp {
         t * t / (2.0 * ramp)
@@ -71,7 +93,43 @@ pub fn rain_distance(elapsed: f64) -> f64 {
     } else {
         t - ramp * 0.5
     };
-    RAIN_TRAVEL * n / (1.0 - ramp)
+    travel * n / (1.0 - ramp)
+}
+
+pub fn rain_distance(elapsed: f64) -> f64 {
+    stroll(elapsed, RAIN_RUN, RAIN_STOP, RAIN_TRAVEL)
+}
+
+pub fn butterfly_distance(elapsed: f64) -> f64 {
+    stroll(elapsed, BUTTERFLY_WALK, BUTTERFLY_STOP, BUTTERFLY_TRAVEL)
+}
+
+/// The pet turns to its walking angle while it follows the butterfly.
+pub fn butterfly_yaw(elapsed: f64, facing: f32, walk_yaw: f32) -> f32 {
+    let walking = ease(progress(
+        elapsed,
+        BUTTERFLY_WALK - 0.2,
+        BUTTERFLY_WALK + 0.15,
+    )) * (1.0
+        - ease(progress(
+            elapsed,
+            BUTTERFLY_STOP - 0.1,
+            BUTTERFLY_STOP + 0.25,
+        )));
+    facing * (0.68 + (walk_yaw - 0.68) * walking as f32)
+}
+
+pub fn butterfly_cue(elapsed: f64, facing: f32) -> Cue {
+    Cue {
+        action: "butterfly",
+        animation_time: elapsed,
+        visible: true,
+        art: Some(SceneArt::Butterfly {
+            elapsed: elapsed as f32,
+            facing,
+        }),
+        offset: f64::from(facing) * butterfly_distance(elapsed),
+    }
 }
 
 pub fn rain_yaw(elapsed: f64, facing: f32, walk_yaw: f32) -> f32 {
@@ -136,20 +194,55 @@ fn viewport_fits(world: &World, half_width: f64, top: f64) -> bool {
     })
 }
 
-pub fn rain_room(world: &World, ground: Surface, start: Point, end: f64) -> bool {
+/// Room for a scene walked along the ground from `start` to `end`, with its effects
+/// reaching `half_width` body heights to either side and `top` body heights up.
+fn route_room(
+    world: &World,
+    ground: Surface,
+    start: Point,
+    end: f64,
+    half_width: f64,
+    top: f64,
+) -> bool {
     let h = world.body_height();
-    viewport_fits(world, 1.04, 1.59)
+    viewport_fits(world, half_width, top)
         && ground.id == GROUND
         && ground.contains(start)
         && ground.contains(ground.point(end))
         && world.room_for_scene(
             Rect {
-                left: start.x.min(end) - 1.04 * h,
-                right: start.x.max(end) + 1.04 * h,
-                top: start.y - 1.59 * h,
+                left: start.x.min(end) - half_width * h,
+                right: start.x.max(end) + half_width * h,
+                top: start.y - top * h,
                 bottom: start.y,
             },
             ground,
+        )
+}
+
+pub fn rain_room(world: &World, ground: Surface, start: Point, end: f64) -> bool {
+    route_room(world, ground, start, end, 1.04, 1.59)
+}
+
+pub fn butterfly_room(world: &World, ground: Surface, start: Point, end: f64) -> bool {
+    let (half_width, top) = BUTTERFLY_REACH;
+    route_room(world, ground, start, end, half_width, top)
+}
+
+/// Room for the bubbles over a pet standing at `feet` on `surface`: on the screen, in the
+/// pet's window, clear of windows in front and, on a window top, over that top.
+pub fn bubble_room(world: &World, surface: Surface, feet: Point) -> bool {
+    let h = world.body_height();
+    let (half_width, top) = BUBBLE_REACH;
+    viewport_fits(world, half_width, top)
+        && world.room_for_scene(
+            Rect {
+                left: feet.x - half_width * h,
+                right: feet.x + half_width * h,
+                top: feet.y - top * h,
+                bottom: feet.y,
+            },
+            surface,
         )
 }
 
@@ -222,6 +315,27 @@ mod tests {
         assert_eq!(rain_distance(RAIN_END), RAIN_TRAVEL);
         assert!(rain_distance(1.5) < rain_distance(1.9));
         assert_eq!(rain_cue(2.0, -1.0).offset, -rain_cue(2.0, 1.0).offset);
+    }
+
+    #[test]
+    fn the_butterfly_walk_stays_between_the_circling_and_the_swipes() {
+        assert_eq!(butterfly_distance(BUTTERFLY_WALK), 0.0);
+        assert_eq!(butterfly_distance(1.0), 0.0);
+        assert_eq!(butterfly_distance(BUTTERFLY_STOP), BUTTERFLY_TRAVEL);
+        assert_eq!(butterfly_distance(BUTTERFLY_END), BUTTERFLY_TRAVEL);
+        const { assert!(BUTTERFLY_STOP < BUTTERFLY_SWIPES[0] && BUTTERFLY_SWIPES[1] < BUTTERFLY_LAND) };
+        const { assert!(BUTTERFLY_LAND < BUTTERFLY_LEAVE && BUTTERFLY_LEAVE < BUTTERFLY_END) };
+        let cue = butterfly_cue(2.6, -1.0);
+        assert_eq!(cue.offset, -butterfly_cue(2.6, 1.0).offset);
+        assert!(cue.visible && cue.art.is_some());
+        // Walking angle only while it follows.
+        assert_eq!(butterfly_yaw(0.5, 1.0, 1.15), 0.68);
+        assert!((butterfly_yaw(2.6, 1.0, 1.15) - 1.15).abs() < 1e-6);
+        assert_eq!(butterfly_yaw(6.0, -1.0, 1.15), -0.68);
+        // The bubbles: three blows, the last bubble leaving at the end of the third.
+        assert!(BUBBLE_BLOWS.windows(2).all(|pair| pair[0].1 < pair[1].0));
+        assert!((BUBBLE_BLOWS[2].0..=BUBBLE_BLOWS[2].1).contains(&BUBBLE_LAST));
+        const { assert!(BUBBLE_LAST < BUBBLE_POP) };
     }
 
     #[test]

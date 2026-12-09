@@ -1,6 +1,7 @@
 #![cfg_attr(all(windows, not(test)), windows_subsystem = "windows")]
 
 mod animation;
+mod attention;
 mod behavior;
 mod deck;
 mod model;

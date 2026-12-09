@@ -1,9 +1,10 @@
 use crate::animation::{
-    Action, Animator, Clip, Interpolation, Joint, MAX_JOINTS, Node, Property, Rig, Track, Transform,
+    Action, Animator, Clip, Interpolation, Joint, MAX_JOINTS, MAX_LOOK_JOINTS, Node, Property, Rig,
+    Track, Transform,
 };
 use crate::behavior::{
     Body, CLIMB_TOP_SAMPLES, ClimbTop, Critter, DEFAULT_CLIMB_SPEED, DEFAULT_WALK_SPEED,
-    MAX_FIDGETS, REST_YAW, Ride,
+    MAX_FIDGETS, REST_YAW, Reaction, Ride, Slumber,
 };
 use crate::motion::{PET_HEIGHT, Point};
 use crate::prop::{PropKind, PropMotion, PropPhase, Sweep};
@@ -15,8 +16,8 @@ use serde::Deserialize;
 use std::{collections::BTreeMap, error::Error, fs, io, ops::Range, path::Path};
 
 const STATES: [&str; 7] = ["idle", "walk", "climb", "fall", "land", "dangle", "sit"];
-const SCENE_STATES: [&str; 3] = ["rain", "door-enter", "door-exit"];
-const OPTIONAL_STATES: [&str; 8] = [
+const SCENE_STATES: [&str; 4] = ["rain", "door-enter", "door-exit", "butterfly"];
+const OPTIONAL_STATES: [&str; 17] = [
     "climb-top",
     "lie",
     "think",
@@ -25,11 +26,20 @@ const OPTIONAL_STATES: [&str; 8] = [
     "ride",
     "stretch",
     "hesitate",
+    "startle",
+    "nuzzle",
+    "tickle",
+    "dizzy",
+    "sleep-lie",
+    "sleep-sit",
+    "wake-lie",
+    "wake-sit",
+    "hang",
 ];
 /// Seconds a fidget clip may last.
 const FIDGET_SECONDS: std::ops::RangeInclusive<f64> = 0.8..=3.0;
 /// One-shot states, as opposed to loops, when the demo plays every mapping in turn.
-const ONE_SHOTS: [&str; 11] = [
+const ONE_SHOTS: [&str; 18] = [
     "land",
     "sit",
     "climb-top",
@@ -41,7 +51,16 @@ const ONE_SHOTS: [&str; 11] = [
     "stretch",
     "hesitate",
     "fidget",
+    "startle",
+    "nuzzle",
+    "tickle",
+    "dizzy",
+    "wake-lie",
+    "wake-sit",
+    "hang",
 ];
+/// How much wider than its hit capsule the head counts as being touched by a stroke.
+const HEAD_SLACK: f32 = 1.5;
 /// Points below the support that still count as resting on it, for skin crossing the plane.
 const DIP_TOLERANCE: f32 = 1.0;
 const PROP_PREFIX: &str = "prop:";
@@ -88,6 +107,19 @@ struct PetConfig {
     /// Short clips to play now and then over a settled idle; none when left out.
     #[serde(default)]
     fidgets: Vec<String>,
+    /// The joint whose hit capsules are the head, for strokes and effects over it.
+    head_joint: Option<String>,
+    /// Joints that turn toward the cursor, from the root outward along one chain.
+    #[serde(default)]
+    look_joints: Vec<LookConfig>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct LookConfig {
+    joint: String,
+    /// This joint's part of the whole turn; the parts add up to at most one.
+    share: f32,
 }
 
 #[derive(Deserialize)]
@@ -122,6 +154,8 @@ pub struct Pet {
     pub walk_yaw: f32,
     pub matcap_fill: f32,
     pub shadow_half_width: f32,
+    /// The skin joint of the head's hit capsules.
+    head: Option<usize>,
     actions: Option<Vec<(&'static str, usize)>>,
     fidget_clips: Vec<usize>,
     capsules: Vec<Capsule>,
@@ -305,6 +339,44 @@ impl Asset {
                 .position(|node| node.name() == Some(name))
                 .ok_or_else(|| format!("pet.toml references missing joint {name}"))
         };
+        let head = config
+            .as_ref()
+            .and_then(|config| config.head_joint.as_deref())
+            .map(joint_index)
+            .transpose()?;
+        let mut look = Vec::new();
+        if let Some(config) = &config {
+            if config.look_joints.len() > MAX_LOOK_JOINTS {
+                return Err(
+                    format!("pet.toml lists more than {MAX_LOOK_JOINTS} look joints").into(),
+                );
+            }
+            let mut reached = 0.0;
+            for entry in &config.look_joints {
+                let node = joints[joint_index(&entry.joint)?].node;
+                reached += entry.share;
+                if !(entry.share > 0.0 && reached <= 1.0 + 1e-4) {
+                    return Err(
+                        "pet.toml look-joints shares must be positive and add up to at most 1"
+                            .into(),
+                    );
+                }
+                let descends = look.last().is_none_or(|&(previous, _)| {
+                    let mut parent = nodes[node].parent;
+                    while let Some(index) = parent {
+                        if index == previous {
+                            return true;
+                        }
+                        parent = nodes[index].parent;
+                    }
+                    false
+                });
+                if !descends {
+                    return Err("pet.toml look-joints must run down one chain from the root".into());
+                }
+                look.push((node, reached.min(1.0)));
+            }
+        }
         let mut prop_configs = [const { None }; PropKind::COUNT];
         let mut scene_actions = Vec::new();
         let fidget_names = config
@@ -433,6 +505,7 @@ impl Asset {
             nodes,
             joints,
             clips,
+            look,
         };
         let clip = |name| state_clip(actions.as_deref(), &rig.clips, name);
         let climb = clip("climb");
@@ -446,10 +519,20 @@ impl Asset {
                 .filter(|seconds| seconds.is_finite() && *seconds > 0.0)
         };
         let lie_seconds = duration("lie");
+        let reactions = Reaction::ALL.map(|kind| duration(kind.name()));
+        let slumber = |breath, wake| {
+            Some(Slumber {
+                breath: duration(breath)?,
+                wake: duration(wake)?,
+            })
+        };
+        let lie_sleep = slumber("sleep-lie", "wake-lie").filter(|_| lie_seconds.is_some());
+        let sit_sleep = slumber("sleep-sit", "wake-sit");
         let sit_seconds = duration("sit").unwrap_or(0.0);
         let poke_seconds = duration("poke");
         let peek_seconds = duration("peek");
         let hesitate_seconds = duration("hesitate");
+        let hang_seconds = duration("hang");
         let can_think = clip("think").is_some();
         let ride = match (duration("ride"), ride_hold) {
             (Some(seconds), hold) => {
@@ -564,6 +647,7 @@ impl Asset {
         };
         let door = scene_clip("door-enter", scene::DOOR_ENTER_END).is_some()
             && scene_clip("door-exit", scene::DOOR_EXIT_LENGTH).is_some();
+        let butterfly = scene_clip("butterfly", scene::BUTTERFLY_END).is_some();
         let rain = scene_clip("rain", scene::RAIN_END)
             .zip(props[PropKind::Umbrella as usize].as_ref())
             .filter(|(_, umbrella)| {
@@ -596,11 +680,17 @@ impl Asset {
                     hesitate_seconds,
                     rain,
                     door,
+                    butterfly,
+                    hang_seconds,
                     fidgets,
+                    reactions,
+                    lie_sleep,
+                    sit_sleep,
                 },
                 walk_yaw,
                 matcap_fill,
                 shadow_half_width,
+                head,
                 actions,
                 fidget_clips,
                 capsules,
@@ -696,7 +786,21 @@ impl Pet {
                 clip,
                 repeat: !matches!(
                     name,
-                    "land" | "lie" | "think" | "poke" | "peek" | "ride" | "stretch" | "hesitate"
+                    "land"
+                        | "lie"
+                        | "think"
+                        | "poke"
+                        | "peek"
+                        | "ride"
+                        | "stretch"
+                        | "hesitate"
+                        | "startle"
+                        | "nuzzle"
+                        | "tickle"
+                        | "dizzy"
+                        | "wake-lie"
+                        | "wake-sit"
+                        | "hang"
                 ),
                 quick_entry: name == "poke",
             }
@@ -704,22 +808,62 @@ impl Pet {
     }
 
     pub fn hits(&self, offset: Point, yaw: f32, palette: &[Mat4]) -> bool {
+        self.capsule_hits(offset, yaw, palette, None, 1.0)
+    }
+
+    /// Whether a point, from the render center, lies on the head: its capsules made a
+    /// little wider, since a stroke over the head need not stay inside the outline.
+    pub fn touches_head(&self, offset: Point, yaw: f32, palette: &[Mat4]) -> bool {
+        self.head
+            .is_some_and(|joint| self.capsule_hits(offset, yaw, palette, Some(joint), HEAD_SLACK))
+    }
+
+    /// The top of the head on screen, in body heights from the feet (Y up), for the
+    /// effects drawn over it.
+    pub fn head_top(&self, palette: &[Mat4], yaw: f32) -> Option<Vec2> {
+        let joint = self.head?;
+        let capsule = self
+            .capsules
+            .iter()
+            .filter(|capsule| capsule.joint == joint)
+            .max_by(|a, b| a.top.y.total_cmp(&b.top.y))?;
+        let up = (capsule.top - capsule.bottom).normalize_or_zero() * capsule.radius;
+        let point = palette[joint].transform_point3(capsule.top + up) - self.origin;
+        let (sin, cos) = yaw.sin_cos();
+        Some(
+            Vec2::new(cos * point.x + sin * point.z, point.y) * self.points_per_unit
+                / self.height_points,
+        )
+    }
+
+    fn capsule_hits(
+        &self,
+        offset: Point,
+        yaw: f32,
+        palette: &[Mat4],
+        joint: Option<usize>,
+        slack: f32,
+    ) -> bool {
         let offset = Vec2::new(offset.x as f32, -offset.y as f32 + self.height_points * 0.5)
             / self.points_per_unit;
         let (sin, cos) = yaw.sin_cos();
-        self.capsules.iter().any(|capsule| {
-            let skin = palette[capsule.joint];
-            let project = |point| {
-                let point = skin.transform_point3(point) - self.origin;
-                Vec2::new(cos * point.x + sin * point.z, point.y)
-            };
-            let from = project(capsule.bottom);
-            let to = project(capsule.top);
-            let segment = to - from;
-            let progress = (offset - from).dot(segment) / segment.length_squared().max(1e-12);
-            let nearest = from + segment * progress.clamp(0.0, 1.0);
-            (offset - nearest).length_squared() <= capsule.radius * capsule.radius
-        })
+        let radius = |capsule: &Capsule| capsule.radius * slack;
+        self.capsules
+            .iter()
+            .filter(|capsule| joint.is_none_or(|joint| capsule.joint == joint))
+            .any(|capsule| {
+                let skin = palette[capsule.joint];
+                let project = |point| {
+                    let point = skin.transform_point3(point) - self.origin;
+                    Vec2::new(cos * point.x + sin * point.z, point.y)
+                };
+                let from = project(capsule.bottom);
+                let to = project(capsule.top);
+                let segment = to - from;
+                let progress = (offset - from).dot(segment) / segment.length_squared().max(1e-12);
+                let nearest = from + segment * progress.clamp(0.0, 1.0);
+                (offset - nearest).length_squared() <= radius(capsule) * radius(capsule)
+            })
     }
 }
 
@@ -1641,10 +1785,12 @@ mod tests {
                 + pet.fidget_clips.len()
         );
         assert!(pet.body.rain && pet.body.door);
+        assert!(pet.body.butterfly);
         for (state, seconds) in SCENE_STATES.into_iter().zip([
             scene::RAIN_END,
             scene::DOOR_ENTER_END,
             scene::DOOR_EXIT_LENGTH,
+            scene::BUTTERFLY_END,
         ]) {
             let action = pet.action(state, false);
             let clip = &pet.rig.clips[action.clip];
@@ -1711,9 +1857,26 @@ mod tests {
         for kind in PropKind::ALL {
             let seconds = pet.body.props[kind as usize].unwrap().seconds;
             let prop = pet.props[kind as usize].as_ref().unwrap();
-            assert!((6.0..=8.0).contains(&seconds), "{}", kind.name());
+            // The M22 shows run longer: bubbles about 8 seconds, sunbathing about 10.
+            let range = match kind {
+                PropKind::Bubbles => 7.5..=8.5,
+                PropKind::JumpRope => 7.0..=8.0,
+                PropKind::Sunbathe => 9.5..=10.0,
+                _ => 6.0..=8.0,
+            };
+            assert!(range.contains(&seconds), "{}", kind.name());
             assert!((0.25..=0.4).contains(&prop.visible.start));
-            assert!((0.25..=0.4).contains(&(seconds - prop.visible.end)));
+            // Sunbathing takes the glasses off, then stretches.
+            let after = if kind == PropKind::Sunbathe {
+                1.0..=1.5
+            } else {
+                0.25..=0.4
+            };
+            assert!(
+                after.contains(&(seconds - prop.visible.end)),
+                "{}",
+                kind.name()
+            );
         }
         let ride = pet.body.ride.unwrap();
         assert_eq!(ride.hold, 0.5);
@@ -1787,6 +1950,154 @@ mod tests {
             );
             assert!(slip < 0.5 && lowest > -0.5, "{name}");
         }
+    }
+
+    // M21: reactions to the user, sleeping and waking.
+
+    fn pose_of(pet: &Pet, name: &str, repeat: bool, time: f64) -> [Mat4; MAX_JOINTS] {
+        let mut animator = Animator::new(&pet.rig, pet.action(name, repeat));
+        *animator.sample(&pet.rig, time)
+    }
+
+    fn lowest_point(pet: &Pet, vertices: &[Vertex], name: &str) -> f32 {
+        let action = pet.action(name, false);
+        let mut animator = Animator::new(&pet.rig, action);
+        sample_times(&pet.rig.clips[action.clip], 4)
+            .into_iter()
+            .map(|time| {
+                let pose = animator.sample(&pet.rig, f64::from(time));
+                vertices
+                    .iter()
+                    .map(|vertex| skinned(pose, vertex).y)
+                    .fold(f32::INFINITY, f32::min)
+            })
+            .fold(f32::INFINITY, f32::min)
+            * pet.points_per_unit
+    }
+
+    #[test]
+    fn naiwa_reactions_start_and_end_on_idle_and_keep_off_the_floor() {
+        let Asset { pet, vertices, .. } = Asset::load_bundled_body().unwrap();
+        let idle = pose_of(&pet, "idle", true, 0.0);
+        for (kind, range) in Reaction::ALL
+            .into_iter()
+            .zip([1.0..1.4, 2.8..3.2, 3.3..3.7, 2.3..2.7])
+        {
+            let name = kind.name();
+            let seconds = pet.body.reactions[kind as usize].unwrap();
+            assert!(range.contains(&seconds), "{name} {seconds}");
+            assert!(same_body(&pose_of(&pet, name, false, 0.0), &idle), "{name}");
+            assert!(
+                same_body(&pose_of(&pet, name, false, seconds), &idle),
+                "{name}"
+            );
+            assert!(
+                !same_body(&pose_of(&pet, name, false, seconds * 0.4), &idle),
+                "{name}"
+            );
+            let lowest = lowest_point(&pet, &vertices, name);
+            assert!(lowest > -0.5, "{name} {lowest}");
+            if kind != Reaction::Tickle {
+                // A roll on the back carries the feet; everything else keeps them planted.
+                let (slip, _) = planted_slip(&pet, &vertices, pet.action(name, false));
+                assert!(slip < 0.5, "{name} {slip}");
+            }
+            println!("{name}: {seconds:.2}s, lowest {lowest:+.3}pt");
+        }
+        // The startle is level again early, so the app can turn the head after the cursor.
+        let startle = pose_of(&pet, "startle", false, 0.36);
+        let head = pet.head.unwrap();
+        let tilt = |pose: &[Mat4; MAX_JOINTS]| {
+            let (_, rotation, _) = pose[head].to_scale_rotation_translation();
+            (rotation * Vec3::Z).y.abs()
+        };
+        assert!(tilt(&startle) < 0.1);
+    }
+
+    #[test]
+    fn naiwa_sleeps_and_wakes_from_where_it_lies_or_sits() {
+        let Asset { pet, vertices, .. } = Asset::load_bundled_body().unwrap();
+        let lie = pet.body.lie_seconds.unwrap();
+        let lying = pose_of(&pet, "lie", false, lie);
+        let seated = pose_of(&pet, "sit", false, pet.body.sit_seconds);
+        let lie_sleep = pet.body.lie_sleep.unwrap();
+        let sit_sleep = pet.body.sit_sleep.unwrap();
+        assert!((3.0..3.5).contains(&lie_sleep.breath) && (2.8..3.2).contains(&sit_sleep.breath));
+        assert!((1.4..1.8).contains(&lie_sleep.wake) && (1.2..1.6).contains(&sit_sleep.wake));
+        // Breathing loops on the pose it lay down to, and waking comes back to it.
+        for (name, at) in [
+            ("sleep-lie", 0.0),
+            ("sleep-lie", lie_sleep.breath),
+            ("wake-lie", 0.0),
+        ] {
+            assert!(
+                same_body(&pose_of(&pet, name, false, at), &lying),
+                "{name} {at}"
+            );
+        }
+        assert!(same_body(
+            &pose_of(&pet, "wake-lie", false, lie_sleep.wake),
+            &lying
+        ));
+        assert!(!same_body(&pose_of(&pet, "sleep-lie", false, 1.4), &lying));
+        // Asleep sitting, the head droops; waking lifts it back to the seated pose.
+        let drooped = pose_of(&pet, "sleep-sit", false, 0.0);
+        assert!(!same_body(&drooped, &seated));
+        assert!(same_body(
+            &pose_of(&pet, "sleep-sit", false, sit_sleep.breath),
+            &drooped
+        ));
+        assert!(same_body(&pose_of(&pet, "wake-sit", false, 0.0), &drooped));
+        assert!(same_body(
+            &pose_of(&pet, "wake-sit", false, sit_sleep.wake),
+            &seated
+        ));
+        for name in ["sleep-lie", "sleep-sit", "wake-lie", "wake-sit"] {
+            let lowest = lowest_point(&pet, &vertices, name);
+            assert!(lowest > -0.5, "{name} {lowest}");
+        }
+        // The loops play as loops in the demo; the rest play once.
+        assert!(pet.action("sleep-lie", true).repeat && !pet.demo_action(23).repeat);
+    }
+
+    #[test]
+    fn the_head_is_found_for_petting_and_for_the_effects_over_it() {
+        let pet = Asset::load(None).unwrap().pet;
+        let idle = pose_of(&pet, "idle", true, 0.0);
+        let half = f64::from(pet.height_points) * 0.5;
+        // The middle of the head, the belly, and well beside the head.
+        assert!(pet.touches_head(Point::new(0.0, half - 118.0), 0.0, &idle));
+        assert!(!pet.touches_head(Point::new(0.0, half - 60.0), 0.0, &idle));
+        assert!(!pet.touches_head(Point::new(45.0, half - 118.0), 0.0, &idle));
+        let top = pet.head_top(&idle, 0.0).unwrap();
+        assert!(top.x.abs() < 0.05 && (0.95..1.05).contains(&top.y), "{top}");
+        let lying = pose_of(&pet, "lie", false, pet.body.lie_seconds.unwrap());
+        let low = pet.head_top(&lying, 1.0).unwrap();
+        assert!(low.y < 0.5 && low.x < -0.2, "{low}");
+        // The chest and the head share the turn toward the cursor, the head taking it all.
+        let look = &pet.rig.look;
+        assert_eq!(look.len(), 2);
+        assert!((look[0].1 - 0.35).abs() < 1e-6 && look[1].1 == 1.0);
+        assert_eq!(pet.rig.joints[pet.head.unwrap()].node, look[1].0);
+    }
+
+    #[test]
+    fn look_joints_must_run_down_one_chain_and_share_at_most_the_whole_turn() {
+        let bytes = include_bytes!("../assets/pets/naiwa/model.glb");
+        let config = |looks: &str| -> PetConfig {
+            let text = include_str!("../assets/pets/naiwa/pet.toml").replace(
+                r#"look-joints = [{ joint = "spine", share = 0.35 }, { joint = "head", share = 0.65 }]"#,
+                looks,
+            );
+            toml::from_str(&text).unwrap()
+        };
+        let load = |looks: &str| Asset::from_glb(bytes, Some(config(looks)));
+        assert!(load("look-joints = []").unwrap().pet.rig.look.is_empty());
+        assert!(load(r#"look-joints = [{ joint = "head", share = 1.0 }]"#).is_ok());
+        assert!(load(r#"look-joints = [{ joint = "head", share = 0.5 }, { joint = "spine", share = 0.5 }]"#).is_err());
+        assert!(load(r#"look-joints = [{ joint = "spine", share = 0.7 }, { joint = "head", share = 0.7 }]"#).is_err());
+        assert!(load(r#"look-joints = [{ joint = "neck", share = 1.0 }]"#).is_err());
+        assert!(load(r#"look-joints = [{ joint = "hand.L", share = 0.5 }, { joint = "head", share = 0.5 }]"#).is_err());
     }
 
     #[test]

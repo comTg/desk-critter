@@ -1,0 +1,32 @@
+== ground only: 48.0 h
+show cola          1.40/h, longest wait  2.0 h
+show magnifier     0.00/h, longest wait 12.0 h
+show umbrella      1.60/h, longest wait  1.1 h
+show fan           1.27/h, longest wait  2.2 h
+show handkerchief  0.00/h, longest wait 12.0 h
+show fishing       0.00/h, longest wait 12.0 h
+show cups          1.25/h, longest wait  2.7 h
+show bubbles       1.58/h, longest wait  1.1 h
+show jump-rope     1.62/h, longest wait  1.0 h
+show sunbathe      0.00/h, longest wait 12.0 h
+show rain          1.56/h, longest wait  1.0 h
+show door          0.00/h, longest wait 12.0 h
+show butterfly     1.54/h, longest wait  1.0 h
+fidgets 47.6/h (one every 75.7s), by clip [6.0, 7.0, 6.7, 6.6, 6.8, 7.8, 6.6, 0.0]
+shows 11.83/h, dropped rounds 0.12/h, repeats 1; lies 3.60/h, shortest gap 10.0 min
+== three windows: 48.0 h
+show cola          0.65/h, longest wait  3.4 h
+show magnifier     1.02/h, longest wait  2.6 h
+show umbrella      1.08/h, longest wait  2.0 h
+show fan           1.00/h, longest wait  3.0 h
+show handkerchief  0.71/h, longest wait  5.5 h
+show fishing       1.10/h, longest wait  5.6 h
+show cups          1.00/h, longest wait  2.5 h
+show bubbles       1.04/h, longest wait  1.7 h
+show jump-rope     1.48/h, longest wait  1.9 h
+show sunbathe      0.31/h, longest wait  6.9 h
+show rain          1.06/h, longest wait  1.7 h
+show door          0.44/h, longest wait  6.2 h
+show butterfly     1.00/h, longest wait  1.6 h
+fidgets 47.1/h (one every 76.4s), by clip [5.9, 6.8, 6.7, 6.6, 6.8, 7.6, 6.7, 0.0]
+shows 11.90/h, dropped rounds 0.02/h, repeats 15; lies 2.69/h, shortest gap 10.0 min

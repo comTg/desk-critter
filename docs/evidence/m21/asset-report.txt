@@ -1,0 +1,9 @@
+startle    1.20 s  229 keys in 11 moving tracks 18 channels ~  6664 bytes; soles slip 0.204 pt, lowest -0.095 pt
+nuzzle     3.00 s  139 keys in 11 moving tracks 18 channels ~  4909 bytes; soles slip 0.182 pt, lowest -0.039 pt
+tickle     3.50 s  803 keys in 18 moving tracks 18 channels ~ 17785 bytes; soles slip 0.000 pt, lowest -0.159 pt
+dizzy      2.50 s  336 keys in 11 moving tracks 18 channels ~  8735 bytes; soles slip 0.190 pt, lowest -0.082 pt
+sleep-lie  3.20 s   20 keys in  4 moving tracks 19 channels ~  2713 bytes; soles slip 0.000 pt, lowest -0.353 pt
+sleep-sit  3.00 s   16 keys in  3 moving tracks 19 channels ~  2798 bytes; soles slip 0.000 pt, lowest +0.000 pt
+wake-lie   1.60 s   66 keys in  4 moving tracks 18 channels ~  3441 bytes; soles slip 0.000 pt, lowest +0.000 pt
+wake-sit   1.40 s   60 keys in  5 moving tracks 18 channels ~  3288 bytes; soles slip 0.000 pt, lowest +0.000 pt
+GLB 1493052 -> 1562760 bytes

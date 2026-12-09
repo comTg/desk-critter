@@ -13,6 +13,10 @@ climb-top-root = "root_motion"
 ride-hold-seconds = 0.50
 # Short clips played now and then over a settled idle, from tools/add-naiwa-fidgets.py.
 fidgets = ["sneeze", "scratch-belly", "yawn", "wiggle-toes", "stomp", "hiccup", "scratch-head"]
+# Strokes over this joint's hit capsules count as petting; effects float over it.
+head-joint = "head"
+# The turn toward the cursor, shared from the chest up.
+look-joints = [{ joint = "spine", share = 0.35 }, { joint = "head", share = 0.65 }]
 
 [animations]
 idle = "idle"
@@ -40,6 +44,21 @@ cups = "cups"
 rain = "rain"
 door-enter = "door-enter"
 door-exit = "door-exit"
+# M21 reactions and sleep, from tools/add-naiwa-interactions.py.
+startle = "startle"
+nuzzle = "nuzzle"
+tickle = "tickle"
+dizzy = "dizzy"
+sleep-lie = "sleep-lie"
+sleep-sit = "sleep-sit"
+wake-lie = "wake-lie"
+wake-sit = "wake-sit"
+# M22 shows and the hang from a window's edge, from tools/add-naiwa-m22.py.
+bubbles = "bubbles"
+jump-rope = "jump-rope"
+sunbathe = "sunbathe"
+butterfly = "butterfly"
+hang = "hang"
 
 # Visibility matches VISIBLE in each tools/add-naiwa-*.py script.
 [cola]
@@ -76,6 +95,21 @@ visible-until = 7.55
 material = "prop:cups"
 visible-from = 0.28
 visible-until = 7.02
+
+[props.bubbles]
+material = "prop:bubbles"
+visible-from = 0.30
+visible-until = 7.70
+
+[props.jump-rope]
+material = "prop:jump-rope"
+visible-from = 0.30
+visible-until = 7.20
+
+[props.sunbathe]
+material = "prop:sunbathe"
+visible-from = 0.30
+visible-until = 8.70
 
 [[hit-capsules]]
 joint = "hips"

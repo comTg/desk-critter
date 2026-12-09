@@ -921,10 +921,21 @@ impl Overlay {
             self.next_frame = advance(self.next_frame, self.frame_budget, now);
         }
         if now >= self.next_pointer {
-            let captures = self.actor.pointer_held()
-                || self.hits(self.desktop_point(NSEvent::mouseLocation()));
+            let cursor = self.desktop_point(NSEvent::mouseLocation());
+            let captures = self.actor.pointer_held() || self.hits(cursor);
             if self.panel.ignoresMouseEvents() == captures {
                 self.panel.setIgnoresMouseEvents(!captures);
+            }
+            let over_head = self.touches_head(cursor);
+            if self.actor.observe_pointer(
+                self.elapsed(now),
+                cursor,
+                over_head,
+                self.settings.activity,
+                self.settings.size.scale(),
+            ) {
+                self.next_frame = now;
+                self.sync_display_link();
             }
             self.polls += 1;
             self.next_pointer = advance(self.next_pointer, POINTER_PERIOD, now);
@@ -1053,6 +1064,20 @@ impl Overlay {
         ) && !self
             .renderer
             .door_covers(delta, f64::from(self.actor.pet.height_points) * size)
+    }
+
+    /// Whether the cursor lies on the head as last drawn, in click-through mode too.
+    fn touches_head(&self, cursor: Point) -> bool {
+        if !self.presented_body {
+            return false;
+        }
+        let delta = cursor - self.presented_center;
+        let size = self.settings.size.scale();
+        self.actor.pet.touches_head(
+            Point::new(delta.x / size, delta.y / size),
+            self.presented_yaw,
+            &self.presented_pose,
+        )
     }
 
     fn recover_offscreen_panel(&mut self, now: Instant) {

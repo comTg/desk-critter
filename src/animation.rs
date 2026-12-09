@@ -1,6 +1,8 @@
 use glam::{Mat4, Quat, Vec3, Vec4};
 
 pub const MAX_JOINTS: usize = 40;
+/// The most joints that share a turn toward the cursor.
+pub const MAX_LOOK_JOINTS: usize = 4;
 pub const FADE: f64 = 0.2;
 const QUICK_FADE: f64 = 0.08;
 
@@ -144,9 +146,43 @@ pub struct Rig {
     pub nodes: Vec<Node>,
     pub joints: Vec<Joint>,
     pub clips: Vec<Clip>,
+    /// Nodes that turn toward the cursor, each a descendant of the one before, with the
+    /// share of the whole turn reached once that node has turned (the last one's is 1).
+    pub look: Vec<(usize, f32)>,
 }
 
 impl Rig {
+    fn global_rotation(&self, pose: &[Transform], node: usize) -> Quat {
+        let mut rotation = pose[node].rotation;
+        let mut parent = self.nodes[node].parent;
+        while let Some(index) = parent {
+            rotation = pose[index].rotation * rotation;
+            parent = self.nodes[index].parent;
+        }
+        rotation
+    }
+
+    /// Turns the look nodes of a sampled pose by `yaw` about the model's up axis and
+    /// `pitch` about its sideways axis (positive looks down), each about its own position.
+    fn turn_to_look(&self, pose: &mut [Transform], yaw: f32, pitch: f32) {
+        if self.look.is_empty() || (yaw == 0.0 && pitch == 0.0) {
+            return;
+        }
+        let turn = Quat::from_rotation_y(yaw) * Quat::from_rotation_x(pitch);
+        let originals: [Quat; MAX_LOOK_JOINTS] = std::array::from_fn(|i| {
+            self.look.get(i).map_or(Quat::IDENTITY, |&(node, _)| {
+                self.global_rotation(pose, node)
+            })
+        });
+        for (&(node, share), original) in self.look.iter().zip(originals) {
+            let target = Quat::IDENTITY.slerp(turn, share) * original;
+            let parent = self.nodes[node]
+                .parent
+                .map_or(Quat::IDENTITY, |index| self.global_rotation(pose, index));
+            pose[node].rotation = (parent.inverse() * target).normalize();
+        }
+    }
+
     fn skin(&self, pose: &[Transform], globals: &mut [Mat4], palette: &mut [Mat4]) {
         // Nodes are in parent-first order, including any non-joint ancestors.
         for (i, (node, local)) in self.nodes.iter().zip(pose).enumerate() {
@@ -212,6 +248,8 @@ pub struct Animator {
     from: Vec<Transform>,
     globals: Vec<Mat4>,
     palette: [Mat4; MAX_JOINTS],
+    /// The head turn toward the cursor laid over the clips: yaw and pitch.
+    look: (f32, f32),
 }
 
 impl Animator {
@@ -224,7 +262,13 @@ impl Animator {
             from: bind,
             globals: vec![Mat4::IDENTITY; rig.nodes.len()],
             palette: [Mat4::IDENTITY; MAX_JOINTS],
+            look: (0.0, 0.0),
         }
+    }
+
+    /// Turns the rig's look joints toward the cursor on top of whatever plays.
+    pub fn set_look(&mut self, turn: (f32, f32)) {
+        self.look = turn;
     }
 
     pub fn select(&mut self, rig: &Rig, action: Action, now: f64, held_at: Option<f64>) {
@@ -288,6 +332,7 @@ impl Animator {
 
     pub fn sample(&mut self, rig: &Rig, now: f64) -> &[Mat4; MAX_JOINTS] {
         self.sample_pose(rig, now);
+        rig.turn_to_look(&mut self.pose, self.look.0, self.look.1);
         rig.skin(&self.pose, &mut self.globals, &mut self.palette);
         &self.palette
     }
@@ -387,6 +432,7 @@ mod tests {
                 inverse_bind: Mat4::from_translation(-Vec3::X),
             }],
             clips: vec![],
+            look: vec![],
         };
         let mut globals = [Mat4::IDENTITY; 3];
         let mut palette = [Mat4::IDENTITY];
@@ -399,6 +445,61 @@ mod tests {
                 .abs_diff_eq(Vec3::new(2.0, 6.0, 0.0), 1e-6)
         );
         assert!((palette[0].transform_vector3(Vec3::X) + Vec3::X).length() < 1e-6);
+    }
+
+    #[test]
+    fn the_look_turn_is_shared_down_the_chain_and_reaches_the_last_joint_in_full() {
+        // A spine leaning forward, a head on it, and a hand on the head.
+        let spine = Transform {
+            rotation: Quat::from_rotation_x(0.3),
+            ..bind(Vec3::new(0.0, 1.0, 0.0), 0.0)
+        };
+        let head = bind(Vec3::new(0.0, 0.5, 0.0), 0.0);
+        let tip = bind(Vec3::new(0.0, 0.0, 0.2), 0.0);
+        let mut rig = Rig {
+            nodes: [(None, spine), (Some(0), head), (Some(1), tip)]
+                .map(|(parent, bind)| Node { parent, bind })
+                .into(),
+            joints: vec![],
+            clips: vec![],
+            look: vec![(0, 0.4), (1, 1.0)],
+        };
+        let pose = [spine, head, tip];
+        let world = |rig: &Rig, pose: &[Transform]| {
+            let mut globals = [Mat4::IDENTITY; 3];
+            rig.skin(pose, &mut globals, &mut []);
+            globals
+        };
+        let before = world(&rig, &pose);
+        let mut turned = pose;
+        rig.turn_to_look(&mut turned, 0.5, 0.2);
+        let after = world(&rig, &turned);
+        let turn = Quat::from_rotation_y(0.5) * Quat::from_rotation_x(0.2);
+        let rotation = |m: Mat4| m.to_scale_rotation_translation().1;
+        // The head ends up turned by the whole turn, the spine by its share.
+        assert!(rotation(after[1]).abs_diff_eq(turn * rotation(before[1]), 1e-5));
+        let share = Quat::IDENTITY.slerp(turn, 0.4);
+        assert!(rotation(after[0]).abs_diff_eq(share * rotation(before[0]), 1e-5));
+        // Each joint turns about its own position, and the rest follows.
+        assert!(after[0].w_axis.abs_diff_eq(before[0].w_axis, 1e-6));
+        assert!(rotation(after[2]).abs_diff_eq(rotation(after[1]), 1e-5));
+        // No turn, or no look joints, leave the pose alone.
+        let mut still = pose;
+        rig.turn_to_look(&mut still, 0.0, 0.0);
+        assert!(
+            still
+                .iter()
+                .zip(&pose)
+                .all(|(a, b)| a.rotation == b.rotation)
+        );
+        rig.look.clear();
+        rig.turn_to_look(&mut still, 0.5, 0.2);
+        assert!(
+            still
+                .iter()
+                .zip(&pose)
+                .all(|(a, b)| a.rotation == b.rotation)
+        );
     }
 
     #[test]
@@ -421,6 +522,7 @@ mod tests {
                 inverse_bind: Mat4::IDENTITY,
             }],
             clips: vec![clip(0.0, 10.0), clip(20.0, 30.0), clip(40.0, 50.0)],
+            look: vec![],
         };
         let action = |clip, repeat| Action {
             clip,

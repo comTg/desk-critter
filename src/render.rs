@@ -321,7 +321,16 @@ impl<'window> Renderer<'window> {
                 }
                 _ => None,
             };
-            let ranges = scene_art::build(art, roof, &mut self.art_vertices);
+            let head = matches!(
+                art,
+                SceneArt::Doze { .. }
+                    | SceneArt::Stars { .. }
+                    | SceneArt::Bubbles { .. }
+                    | SceneArt::Butterfly { .. }
+            )
+            .then(|| pet.head_top(matrices, yaw))
+            .flatten();
+            let ranges = scene_art::build(art, roof, head, &mut self.art_vertices);
             if !self.art_vertices.is_empty() {
                 self.queue.write_buffer(
                     &self.art_buffer,

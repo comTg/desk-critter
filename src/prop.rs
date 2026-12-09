@@ -10,10 +10,16 @@ pub enum PropKind {
     Handkerchief,
     Fishing,
     Cups,
+    /// M22: blowing bubbles with a wand.
+    Bubbles,
+    /// M22: skipping rope, until the third jump trips it up.
+    JumpRope,
+    /// M22: sunglasses on, lying back on a window top.
+    Sunbathe,
 }
 
 impl PropKind {
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 10] = [
         Self::Cola,
         Self::Magnifier,
         Self::Umbrella,
@@ -21,6 +27,9 @@ impl PropKind {
         Self::Handkerchief,
         Self::Fishing,
         Self::Cups,
+        Self::Bubbles,
+        Self::JumpRope,
+        Self::Sunbathe,
     ];
     pub const COUNT: usize = Self::ALL.len();
 
@@ -33,6 +42,9 @@ impl PropKind {
             Self::Handkerchief => "handkerchief",
             Self::Fishing => "fishing",
             Self::Cups => "cups",
+            Self::Bubbles => "bubbles",
+            Self::JumpRope => "jump-rope",
+            Self::Sunbathe => "sunbathe",
         }
     }
 }

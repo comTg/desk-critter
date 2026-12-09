@@ -3,7 +3,10 @@ use super::common::{
     neighbor, render_center, screen_at, viewport_size,
 };
 use crate::animation::Animator;
-use crate::behavior::{Input, State};
+use crate::attention::{
+    self, AWAY, Cursor, Gaze, LOOK_LINGER, LOOK_RANGE, STARTLE_REST, Strokes, Swings, TICKLE_AFTER,
+};
+use crate::behavior::{self, Input, Reaction, State};
 use crate::model::Pet;
 use crate::motion::{Mode, Point, Track};
 use crate::prop::{PropKind, PropPhase};
@@ -18,6 +21,14 @@ use std::{
 
 const DRAG_DISTANCE: f64 = 5.0;
 const POKE_TIME: Duration = Duration::from_millis(250);
+/// Where the head is above the feet, in body heights, standing and sitting.
+const HEAD_STANDING: f64 = 0.82;
+const HEAD_SITTING: f64 = 0.6;
+/// A startled pet looks where the cursor went, starting this far into the start.
+const STARTLE_GLANCE: f64 = 0.35;
+/// Seconds it keeps looking there, and how far ahead along the cursor's path it looks.
+const GLANCE_SECONDS: f64 = 1.4;
+const GLANCE_AHEAD: f64 = 0.5;
 
 #[derive(Clone, Copy)]
 struct Press {
@@ -29,25 +40,48 @@ struct Press {
 enum Preview {
     Rain,
     Door,
+    Butterfly,
+    /// Asleep on its back, with the "Z z".
+    Doze,
+    /// Staggering about with stars over the head.
+    Dizzy,
+}
+
+/// Seconds of sleep the preview shows, and the pause after each scene.
+const DOZE_PREVIEW: f64 = 5.4;
+const PREVIEW_GAP: f64 = 0.7;
+
+/// The scenes the previews play in turn, with their lengths: the ones the pet has clips for.
+fn previews(pet: &Pet) -> impl Iterator<Item = (Preview, f64)> {
+    [
+        (Preview::Rain, pet.body.rain.then_some(scene::RAIN_END)),
+        (Preview::Door, pet.body.door.then_some(scene::DOOR_END)),
+        (
+            Preview::Butterfly,
+            pet.body.butterfly.then_some(scene::BUTTERFLY_END),
+        ),
+        (Preview::Doze, pet.body.lie_sleep.map(|_| DOZE_PREVIEW)),
+        (Preview::Dizzy, pet.body.reactions[Reaction::Dizzy as usize]),
+    ]
+    .into_iter()
+    .filter_map(|(preview, length)| length.map(|length| (preview, length)))
 }
 
 fn preview_scene(pet: &Pet, mut time: f64) -> Option<(Preview, f64)> {
     time -= 0.5;
-    if pet.body.rain {
-        if (0.0..scene::RAIN_END).contains(&time) {
-            return Some((Preview::Rain, time));
+    for (preview, length) in previews(pet) {
+        if (0.0..length).contains(&time) {
+            return Some((preview, time));
         }
-        time -= scene::RAIN_END + 0.7;
+        time -= length + PREVIEW_GAP;
     }
-    (pet.body.door && (0.0..scene::DOOR_END).contains(&time)).then_some((Preview::Door, time))
+    None
 }
 
 fn preview_length(pet: &Pet) -> f64 {
-    1.2 + if pet.body.rain {
-        scene::RAIN_END + 0.7
-    } else {
-        0.0
-    } + if pet.body.door { scene::DOOR_END } else { 0.0 }
+    0.5 + previews(pet)
+        .map(|(_, length)| length + PREVIEW_GAP)
+        .sum::<f64>()
 }
 
 /// The pet as both platforms present it: behavior, pose and drag state, in the
@@ -75,6 +109,17 @@ pub struct Actor {
     skipped_preview: Option<Preview>,
     downpour: bool,
     click_through: bool,
+    cursor: Cursor,
+    gaze: Gaze,
+    strokes: Strokes,
+    swings: Swings,
+    /// Where a cursor rushing past went, and until when the pet looks there.
+    glance: Option<(Point, f64)>,
+    startled_at: f64,
+    /// Seconds of a still cursor before the pet falls asleep; shorter only for diagnostics.
+    away: f64,
+    /// Diagnostics: a cursor circling slowly about the head stands in for the real one.
+    orbit: bool,
 }
 
 impl Actor {
@@ -131,7 +176,128 @@ impl Actor {
             skipped_preview: None,
             downpour: false,
             click_through: false,
+            cursor: Cursor::default(),
+            gaze: Gaze::default(),
+            strokes: Strokes::default(),
+            swings: Swings::default(),
+            glance: None,
+            startled_at: f64::NEG_INFINITY,
+            away: options.away.map_or(AWAY, |away| away.as_secs_f64()),
+            orbit: options.orbit_cursor,
         }
+    }
+
+    /// The diagnostic cursor: once round the head every ten seconds, a body height out.
+    fn orbit_cursor(&self, elapsed: f64, size: f64) -> Option<Point> {
+        let sim = self.simulation.as_ref().filter(|_| self.orbit)?;
+        let height = f64::from(self.pet.height_points) * size;
+        let angle = elapsed * std::f64::consts::TAU / 10.0;
+        let head = sim.critter.feet - Point::new(0.0, HEAD_STANDING * height);
+        Some(head + Point::new(height * angle.cos(), height * angle.sin()))
+    }
+
+    /// Takes the 30 Hz cursor reading the platform makes anyway: `over_head` says whether
+    /// it lies on the pet's head as last drawn. Wakes or puts the pet to sleep, and
+    /// starts a startle, a nuzzle or a ticklish roll. Returns whether the pet's state
+    /// changed, so the platform can draw it without waiting for a slow frame.
+    pub fn observe_pointer(
+        &mut self,
+        elapsed: f64,
+        cursor: Point,
+        over_head: bool,
+        activity: Activity,
+        size: f64,
+    ) -> bool {
+        let cursor = self.orbit_cursor(elapsed, size).unwrap_or(cursor);
+        let reading = self.cursor.read(elapsed, cursor);
+        let height = f64::from(self.pet.height_points) * size;
+        let held = self.pointer_held();
+        if self.drag.is_some() {
+            self.swings.feed(elapsed, cursor, height);
+        }
+        let Some(sim) = &mut self.simulation else {
+            return false;
+        };
+        let before = sim.critter.state.name();
+        if activity != Activity::Free {
+            self.strokes.reset();
+            return false;
+        }
+        if reading.moved {
+            sim.critter.wake();
+        } else if !held && self.cursor.still_for(elapsed) >= self.away {
+            sim.critter.fall_asleep(&sim.world);
+        }
+        if let Some((previous, seconds)) = reading.previous
+            && !held
+            && elapsed - self.startled_at >= STARTLE_REST
+            && !sim.critter.asleep()
+        {
+            let middle = sim.critter.feet - Point::new(0.0, 0.5 * height);
+            if attention::rushed_past(previous, cursor, seconds, middle, height)
+                && (sim.critter.react(&sim.world, Reaction::Startle) || sim.critter.can_watch())
+            {
+                let ahead = GLANCE_AHEAD / seconds.max(1e-3);
+                let gone = cursor
+                    + Point::new(
+                        (cursor.x - previous.x) * ahead,
+                        (cursor.y - previous.y) * ahead,
+                    );
+                self.startled_at = elapsed;
+                self.glance = Some((gone, elapsed + GLANCE_SECONDS));
+            }
+        }
+        let over = (over_head && !held).then_some(cursor.x);
+        let rubbing = self.strokes.feed(elapsed, over, height);
+        match sim.critter.reaction() {
+            Some((Reaction::Nuzzle, _)) if rubbing.seconds >= TICKLE_AFTER => {
+                if sim.critter.react(&sim.world, Reaction::Tickle) {
+                    self.strokes.reset();
+                }
+            }
+            Some((Reaction::Nuzzle | Reaction::Tickle, _)) => {}
+            _ if rubbing.rubbed => {
+                sim.critter.react(&sim.world, Reaction::Nuzzle);
+            }
+            _ => {}
+        }
+        sim.critter.state.name() != before
+    }
+
+    /// The head turn to follow now: toward the cursor while it moves near a pet at rest,
+    /// or toward where a cursor rushing past went.
+    fn gaze_target(&mut self, elapsed: f64, size: f64) -> Option<(f32, f32)> {
+        let sim = self.simulation.as_ref()?;
+        if self.pointer_held() {
+            return None;
+        }
+        let critter = sim.critter;
+        let height = f64::from(self.pet.height_points) * size;
+        let lift = if critter.seated() {
+            HEAD_SITTING
+        } else {
+            HEAD_STANDING
+        };
+        let head = critter.feet - Point::new(0.0, lift * height);
+        if let Some((point, until)) = self.glance {
+            let glancing = match critter.reaction() {
+                Some((Reaction::Startle, time)) => time >= STARTLE_GLANCE,
+                Some(_) => false,
+                None => critter.can_watch(),
+            };
+            if elapsed >= until || (!glancing && critter.reaction().is_none()) {
+                self.glance = None;
+            } else if glancing {
+                return Some(attention::look_angles(head, point, self.yaw, height));
+            }
+        }
+        if !critter.can_watch() || self.cursor.still_for(elapsed) >= LOOK_LINGER {
+            return None;
+        }
+        let cursor = self.cursor.last()?;
+        let away = cursor - critter.feet;
+        (away.x.hypot(away.y) <= LOOK_RANGE * height)
+            .then(|| attention::look_angles(head, cursor, self.yaw, height))
     }
 
     /// Whether the pointer may hit, press or drag the pet: false in click-through.
@@ -182,7 +348,7 @@ impl Actor {
         }
         let pressed = self.pointer_held();
         let (demo, preview) = if matches!(self.mode, Mode::Demo | Mode::Scenes) {
-            let length = if self.pet.body.rain || self.pet.body.door || self.mode == Mode::Scenes {
+            let length = if previews(&self.pet).next().is_some() || self.mode == Mode::Scenes {
                 preview_length(&self.pet)
             } else {
                 0.0
@@ -270,6 +436,47 @@ impl Actor {
                                 self.yaw = 0.52;
                                 cue
                             }
+                            Preview::Butterfly => {
+                                let cue = scene::butterfly_cue(time, 1.0);
+                                self.yaw = scene::butterfly_yaw(time, 1.0, self.pet.walk_yaw);
+                                self.center = self.track.center
+                                    + Point::new(
+                                        (cue.offset - scene::BUTTERFLY_TRAVEL * 0.5) * height,
+                                        0.0,
+                                    );
+                                cue
+                            }
+                            Preview::Doze => {
+                                let breath =
+                                    self.pet.body.lie_sleep.map_or(1.0, |sleep| sleep.breath);
+                                self.center = self.track.center;
+                                self.yaw = 1.0;
+                                Cue {
+                                    action: "sleep-lie",
+                                    animation_time: time.rem_euclid(breath),
+                                    visible: true,
+                                    art: Some(SceneArt::Doze {
+                                        elapsed: time as f32,
+                                        facing: 1.0,
+                                    }),
+                                    offset: 0.0,
+                                }
+                            }
+                            Preview::Dizzy => {
+                                let length = self.pet.body.reactions[Reaction::Dizzy as usize]
+                                    .unwrap_or(1.0);
+                                self.center = self.track.center;
+                                self.yaw = behavior::dizzy_yaw(time, length);
+                                Cue {
+                                    action: "dizzy",
+                                    animation_time: time,
+                                    visible: true,
+                                    art: Some(SceneArt::Stars {
+                                        elapsed: time as f32,
+                                    }),
+                                    offset: 0.0,
+                                }
+                            }
                         };
                         self.demo_scene = Some(cue);
                         self.pet.action(cue.action, false)
@@ -301,9 +508,13 @@ impl Actor {
                 _ => self.pet.action("idle", true),
             }
         };
-        let freeze = self.simulation.as_ref().is_some_and(|sim| {
+        let target = self.gaze_target(elapsed, size);
+        self.gaze.step(target, elapsed - self.pose_time);
+        self.animator.set_look(self.gaze.turn());
+        let freeze = (self.simulation.as_ref().is_some_and(|sim| {
             sim.holds_pose(elapsed, f64::from(self.pet.rig.clips[action.clip].duration))
-        }) || (self.mode == Mode::Still && self.drag.is_none());
+        }) || (self.mode == Mode::Still && self.drag.is_none()))
+            && !self.gaze.active();
         let held = if self.drag.is_some() || !freeze {
             self.still_pose_time.take()
         } else {
@@ -346,7 +557,18 @@ impl Actor {
                 .simulation
                 .as_ref()
                 .is_some_and(|sim| sim.critter.state.animated_at_refresh_rate());
-        self.mode.frame_rate(refresh_hz, moving, held)
+        self.mode
+            .frame_rate(refresh_hz, moving, held || self.dozing())
+    }
+
+    /// Sound asleep and not watching anything: the breath and the "Z z" step at the held
+    /// rate, and every one of those frames is drawn.
+    pub fn dozing(&self) -> bool {
+        !self.gaze.active()
+            && self
+                .simulation
+                .as_ref()
+                .is_some_and(|sim| sim.critter.dozing())
     }
 
     /// One-shot clip time in seconds, or no prop when the action is inactive.
@@ -365,7 +587,20 @@ impl Actor {
     }
 
     pub fn scene_art(&self) -> Option<SceneArt> {
-        self.scene_cue().and_then(|cue| cue.art)
+        self.scene_cue().and_then(|cue| cue.art).or_else(|| {
+            self.simulation
+                .as_ref()
+                .and_then(|sim| sim.critter.effect())
+                .or_else(|| {
+                    // The demo blows its bubbles too.
+                    self.demo_prop_phase
+                        .filter(|phase| phase.kind == PropKind::Bubbles)
+                        .map(|phase| SceneArt::Bubbles {
+                            elapsed: phase.elapsed as f32,
+                            facing: 1.0,
+                        })
+                })
+        })
     }
 
     pub fn body_visible(&self) -> bool {
@@ -379,7 +614,9 @@ impl Actor {
         match self.scene_art() {
             Some(SceneArt::Rain { .. }) => Point::new(1.04 * height, 1.09 * height),
             Some(SceneArt::Door { .. }) => Point::new(0.99 * height, 0.68 * height),
-            None => normal,
+            Some(SceneArt::Butterfly { .. }) => Point::new(1.04 * height, 1.09 * height),
+            Some(SceneArt::Bubbles { .. }) => Point::new(1.0 * height, 1.05 * height),
+            Some(SceneArt::Doze { .. } | SceneArt::Stars { .. }) | None => normal,
         }
     }
 
@@ -412,6 +649,7 @@ impl Actor {
             return false;
         }
         self.press = Some(Press { at: now, cursor });
+        self.strokes.reset();
         self.cancel_prop();
         true
     }
@@ -434,6 +672,7 @@ impl Actor {
             offset: press.cursor - anchor,
             samples: VecDeque::from([(press.at, press.cursor)]),
         });
+        self.swings = Swings::default();
         self.press = None;
     }
 
@@ -468,6 +707,9 @@ impl Actor {
                 activity,
                 cursor,
             );
+            if std::mem::take(&mut self.swings).shaken() && activity == Activity::Free {
+                sim.critter.shaken();
+            }
         } else {
             self.center = cursor - drag.offset;
         }
@@ -478,6 +720,9 @@ impl Actor {
     pub fn cancel_pointer(&mut self) {
         self.cancel_prop();
         self.press = None;
+        self.strokes.reset();
+        self.swings = Swings::default();
+        self.glance = None;
         let was_dragging = self.drag.take().is_some();
         if let Some(sim) = &mut self.simulation {
             sim.critter.cancel_look();
@@ -546,7 +791,13 @@ impl Actor {
             || sim.critter.support() != Some(GROUND)
             || matches!(
                 sim.critter.state,
-                State::Poke(_) | State::Look(_) | State::Rain { .. }
+                State::Poke(_)
+                    | State::Look(_)
+                    | State::Rain { .. }
+                    | State::Butterfly { .. }
+                    | State::React { .. }
+                    | State::Sleep { .. }
+                    | State::Wake { .. }
             )
             || activity == Activity::Stay
         {
@@ -769,6 +1020,8 @@ mod tests {
         let now = Instant::now();
         let rect = Rect::from_origin_size(Point::new(450.0, 400.0), Point::new(500.0, 600.0));
         let sim = actor.simulation.as_mut().unwrap();
+        // Peek at the corner rather than hang from it.
+        sim.critter.body.hang_seconds = None;
         sim.update_world(SCREEN, &[Window { id: 7, rect }], 1.0);
         let x = rect.left + sim.critter.body.length;
         let on_top = SurfaceId {
@@ -1266,5 +1519,288 @@ mod tests {
             actor.walk_off(&[SCREEN, left], 0, clearance, None, Activity::Free),
             Some((1, 0.0))
         );
+    }
+
+    // M21: the cursor readings.
+
+    /// Polls a cursor following `path` at 30 Hz for `seconds` from `start`, stepping the
+    /// actor after each reading. Returns the time after the last poll.
+    fn poll(
+        actor: &mut Actor,
+        start: f64,
+        seconds: f64,
+        over_head: bool,
+        path: impl Fn(f64) -> Point,
+    ) -> f64 {
+        let now = Instant::now();
+        let mut t = start;
+        for _ in 0..(seconds * 30.0).round() as u32 {
+            actor.observe_pointer(t, path(t), over_head, Activity::Free, 1.0);
+            let held = actor.step(now, t, None, Activity::Free, 1.0);
+            actor.animator.sample(&actor.pet.rig, t);
+            if held {
+                actor.still_pose_time.get_or_insert(t);
+            }
+            t += 1.0 / 30.0;
+        }
+        t
+    }
+
+    fn settled(actor: &mut Actor, state: State) -> Point {
+        let critter = &mut actor.simulation.as_mut().unwrap().critter;
+        critter.settle(60.0);
+        critter.state = state;
+        critter.feet
+    }
+
+    #[test]
+    fn the_head_follows_a_cursor_moving_nearby_at_the_animation_tier_then_turns_back() {
+        let mut actor = actor(Mode::Desktop);
+        let feet = settled(&mut actor, State::Seated(60.0));
+        let far = feet + Point::new(600.0, -300.0);
+        let t = poll(&mut actor, 0.0, 1.0, false, |_| far);
+        assert!(!actor.gaze.active());
+        assert!(actor.step(Instant::now(), t, None, Activity::Free, 1.0));
+        assert_eq!(actor.frame_rate(60, true), crate::motion::HELD_RATE);
+
+        // A slow circle about a body height from the head.
+        let near = |t: f64| feet + Point::new(110.0 * t.cos(), -90.0 + 50.0 * t.sin());
+        let t = poll(&mut actor, t, 2.0, false, near);
+        assert!(actor.gaze.active());
+        let (yaw, pitch) = actor.gaze.turn();
+        assert!(yaw != 0.0 || pitch != 0.0);
+        let held = actor.step(Instant::now(), t, None, Activity::Free, 1.0);
+        assert!(!held);
+        assert_eq!(actor.frame_rate(60, held), 30);
+
+        // Once the cursor stops, the head turns back after three seconds and the pose holds.
+        let stop = near(t);
+        let t = poll(&mut actor, t, 2.5, false, |_| stop);
+        assert!(actor.gaze.active());
+        let t = poll(&mut actor, t, 1.5, false, |_| stop);
+        assert!(!actor.gaze.active());
+        assert!(actor.step(Instant::now(), t, None, Activity::Free, 1.0));
+
+        // Moving three body heights away is not watched, nor is a pet walking or held.
+        let t = poll(&mut actor, t, 1.0, false, |t| {
+            feet + Point::new(420.0 + 30.0 * t.sin(), 0.0)
+        });
+        assert!(!actor.gaze.active());
+        actor.simulation.as_mut().unwrap().critter.state = State::Walk {
+            target: feet.x + 300.0,
+            wall: None,
+        };
+        poll(&mut actor, t, 1.0, false, near);
+        assert!(!actor.gaze.active());
+    }
+
+    #[test]
+    fn a_cursor_rushing_past_startles_a_standing_pet_which_then_looks_where_it_went() {
+        let mut actor = actor(Mode::Desktop);
+        let feet = settled(&mut actor, State::Idle(60.0));
+        let rush = |t: f64| feet + Point::new(-300.0 + 6_000.0 * t, -70.0);
+        actor.observe_pointer(0.0, rush(0.0), false, Activity::Free, 1.0);
+        assert!(actor.observe_pointer(1.0 / 30.0, rush(1.0 / 30.0), false, Activity::Free, 1.0));
+        assert!(matches!(
+            state(&actor),
+            State::React {
+                kind: Reaction::Startle,
+                ..
+            }
+        ));
+        let gone = rush(1.0 / 30.0);
+        // Halfway through, it turns toward the cursor's way, then stands as before.
+        let t = poll(&mut actor, 2.0 / 30.0, 0.6, false, |_| gone);
+        assert!(actor.gaze.active());
+        let t = poll(&mut actor, t, 1.0, false, |_| gone);
+        assert!(matches!(state(&actor), State::Idle(_)));
+        // Not again within six seconds.
+        let again = |dt: f64| feet + Point::new(300.0 - 6_000.0 * dt, -70.0);
+        actor.observe_pointer(t, again(0.0), false, Activity::Free, 1.0);
+        actor.observe_pointer(
+            t + 1.0 / 30.0,
+            again(1.0 / 30.0),
+            false,
+            Activity::Free,
+            1.0,
+        );
+        assert!(matches!(state(&actor), State::Idle(_)));
+
+        // A seated pet only turns its head to look.
+        let mut seated = super::tests::actor(Mode::Desktop);
+        let feet = settled(&mut seated, State::Seated(60.0));
+        let rush = |t: f64| feet + Point::new(-300.0 + 6_000.0 * t, -70.0);
+        seated.observe_pointer(0.0, rush(0.0), false, Activity::Free, 1.0);
+        seated.observe_pointer(1.0 / 30.0, rush(1.0 / 30.0), false, Activity::Free, 1.0);
+        assert!(matches!(state(&seated), State::Seated(_)));
+        let gone = rush(1.0 / 30.0);
+        poll(&mut seated, 2.0 / 30.0, 0.3, false, |_| gone);
+        assert!(seated.gaze.active());
+    }
+
+    /// Strokes of 40 points across the head, one every 0.2 seconds.
+    fn stroking(feet: Point) -> impl Fn(f64) -> Point {
+        move |t: f64| {
+            let phase = (t / 0.2).fract();
+            let up = ((t / 0.2) as u32).is_multiple_of(2);
+            let x = if up {
+                -20.0 + 40.0 * phase
+            } else {
+                20.0 - 40.0 * phase
+            };
+            feet + Point::new(x, -118.0)
+        }
+    }
+
+    #[test]
+    fn strokes_over_the_head_nuzzle_and_a_long_rub_rolls_the_pet_over() {
+        let mut actor = actor(Mode::Desktop);
+        let feet = settled(&mut actor, State::Idle(60.0));
+        let t = poll(&mut actor, 0.0, 1.0, true, stroking(feet));
+        assert!(matches!(
+            state(&actor),
+            State::React {
+                kind: Reaction::Nuzzle,
+                ..
+            }
+        ));
+        let t = poll(&mut actor, t, 3.4, true, stroking(feet));
+        assert!(matches!(
+            state(&actor),
+            State::React {
+                kind: Reaction::Tickle,
+                ..
+            }
+        ));
+        let t = poll(&mut actor, t, 3.6, false, |_| feet - Point::new(0.0, 300.0));
+        assert!(matches!(state(&actor), State::Idle(_)));
+
+        // The same strokes with a button down, or away from the head, do nothing.
+        let mut pressed = super::tests::actor(Mode::Desktop);
+        let feet = settled(&mut pressed, State::Idle(60.0));
+        assert!(pressed.pointer_down(Instant::now(), feet - Point::new(0.0, 118.0)));
+        poll(&mut pressed, 0.0, 1.5, true, |t| {
+            stroking(feet)(t) + Point::new(0.0, 0.0001 * t)
+        });
+        assert!(!matches!(state(&pressed), State::React { .. }));
+        let mut beside = super::tests::actor(Mode::Desktop);
+        let feet = settled(&mut beside, State::Idle(60.0));
+        poll(&mut beside, 0.0, 1.5, false, stroking(feet));
+        assert!(matches!(state(&beside), State::Idle(_)));
+
+        // Watch-only mode lets every click through but still feels the strokes.
+        let mut watching = super::tests::actor(Mode::Desktop);
+        let feet = settled(&mut watching, State::Idle(60.0));
+        watching.set_click_through(true);
+        poll(&mut watching, t, 1.0, true, stroking(feet));
+        assert!(matches!(
+            state(&watching),
+            State::React {
+                kind: Reaction::Nuzzle,
+                ..
+            }
+        ));
+    }
+
+    #[test]
+    fn a_cursor_left_still_for_five_minutes_puts_the_pet_to_sleep_and_a_nudge_wakes_it() {
+        let mut actor = actor(Mode::Desktop);
+        let feet = settled(&mut actor, State::Idle(1e6));
+        actor.simulation.as_mut().unwrap().critter.state = State::Idle(1e6);
+        let rest = feet + Point::new(700.0, -400.0);
+        // A nudge just before the five minutes are up starts the count again.
+        let t = poll(&mut actor, 0.0, 290.0, false, |_| rest);
+        let t = poll(&mut actor, t, 0.1, false, |_| rest + Point::new(1.0, 0.0));
+        let t = poll(&mut actor, t, 20.0, false, |_| rest + Point::new(1.0, 0.0));
+        assert!(!actor.simulation.as_ref().unwrap().critter.asleep());
+        let moved = rest + Point::new(1.0, 0.0);
+        let t = poll(&mut actor, t, 285.0, false, |_| moved);
+        let sim = actor.simulation.as_ref().unwrap();
+        assert!(matches!(
+            sim.critter.state,
+            State::Sleep { lying: true, .. }
+        ));
+        // Sound asleep: every slow frame is drawn, with "Z z" over the head.
+        let t = poll(&mut actor, t, 5.0, false, |_| moved);
+        assert!(actor.dozing());
+        let held = actor.step(Instant::now(), t, None, Activity::Free, 1.0);
+        assert!(!held);
+        assert_eq!(actor.frame_rate(144, held), crate::motion::HELD_RATE);
+        assert!(matches!(actor.scene_art(), Some(SceneArt::Doze { .. })));
+        assert!(
+            actor
+                .walk_off(&[SCREEN, NEXT_SCREEN], 0, 148.0, None, Activity::Free)
+                .is_none()
+        );
+        // Any move of the cursor wakes it: a start, a look around, up and a stretch.
+        assert!(actor.observe_pointer(t, moved + Point::new(0.0, 1.0), false, Activity::Free, 1.0));
+        assert!(matches!(state(&actor), State::Wake { lying: true, .. }));
+        assert!(!actor.dozing());
+        let mut names = Vec::new();
+        let mut time = t;
+        while !matches!(state(&actor), State::Idle(_)) {
+            time = poll(&mut actor, time, 0.1, false, |_| {
+                moved + Point::new(0.0, 1.0)
+            });
+            let name = state(&actor).name();
+            if names.last() != Some(&name) {
+                names.push(name);
+            }
+            assert!(time - t < 20.0, "{names:?}");
+        }
+        assert_eq!(names[..3], ["wake", "rise", "stretch"]);
+    }
+
+    #[test]
+    fn shaking_a_held_pet_hard_makes_it_dizzy_once_it_lands() {
+        for (amplitude, dizzy) in [(70.0, true), (15.0, false)] {
+            let mut actor = actor(Mode::Desktop);
+            let feet = settled(&mut actor, State::Idle(5.0));
+            let now = Instant::now();
+            let grip = feet - Point::new(0.0, 70.0);
+            assert!(actor.pointer_down(now, grip));
+            let lifted = grip - Point::new(0.0, 400.0);
+            let swing = |t: f64| {
+                let phase = (t / 0.27).fract();
+                let x = if ((t / 0.27) as u32).is_multiple_of(2) {
+                    phase
+                } else {
+                    1.0 - phase
+                };
+                lifted + Point::new(amplitude * (2.0 * x - 1.0), 0.0)
+            };
+            let mut t = 0.0;
+            while t < 1.6 {
+                actor.step(now, t, Some(swing(t)), Activity::Free, 1.0);
+                actor.observe_pointer(t, swing(t), false, Activity::Free, 1.0);
+                t += 1.0 / 30.0;
+            }
+            assert!(matches!(state(&actor), State::Held));
+            let still = swing(t);
+            actor.step(
+                now + Duration::from_secs(2),
+                t,
+                Some(still),
+                Activity::Free,
+                1.0,
+            );
+            assert!(actor.release(now + Duration::from_secs(2), t, still, Activity::Free));
+            let mut saw = false;
+            for _ in 0..240 {
+                t += 1.0 / 60.0;
+                actor.step(now, t, None, Activity::Free, 1.0);
+                if matches!(
+                    state(&actor),
+                    State::React {
+                        kind: Reaction::Dizzy,
+                        ..
+                    }
+                ) {
+                    saw = true;
+                    assert!(matches!(actor.scene_art(), Some(SceneArt::Stars { .. })));
+                }
+            }
+            assert_eq!(saw, dizzy, "amplitude {amplitude}");
+        }
     }
 }

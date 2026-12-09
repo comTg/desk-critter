@@ -2,8 +2,9 @@ use crate::deck::{Deck, Show};
 use crate::motion::Point;
 use crate::prop::{PropKind, PropMotion, PropPhase};
 use crate::scene::{self, Cue, Portal};
+use crate::scene_art::SceneArt;
 use crate::settings::Activity;
-use crate::world::{Edge, GROUND, Surface, SurfaceId, World};
+use crate::world::{Edge, GROUND, Rect, Surface, SurfaceId, World};
 use std::f32::consts::FRAC_PI_2;
 
 const GRAVITY: f64 = 1_180.0;
@@ -27,7 +28,7 @@ const LIE_SECONDS: (f64, f64) = (10.0, 6.0);
 /// The least time from getting up to lying down again; a rest chosen sooner sits instead.
 const LIE_GAP: f64 = 600.0;
 /// Seconds of free activity between rounds of the show rotation: the least and its extra.
-const SHOW_INTERVAL: (f64, f64) = (240.0, 240.0);
+const SHOW_INTERVAL: (f64, f64) = (210.0, 180.0);
 /// How long a due round waits for a show to fit before it is given up, in seconds.
 pub const SHOW_WAIT: f64 = 30.0;
 /// The most idle fidgets a pet can list.
@@ -36,6 +37,12 @@ pub const MAX_FIDGETS: usize = 8;
 const FIDGET_INTERVAL: (f64, f64) = (50.0, 40.0);
 /// A support that stays put this long ends a ride; one that then moves starts a new one.
 pub const RIDE_SETTLE: f64 = 0.3;
+/// How far a pet lying on its back turns from the camera toward the side it faces.
+const LIE_YAW: f32 = 1.0;
+/// The share of real window corners where the pet hangs from the edge instead of peeking.
+const HANG_ROLL: f64 = 1.0 / 3.0;
+/// The side below the hands must run on at least this far, in body heights, to hang.
+const HANG_DEPTH: f64 = 0.5;
 
 pub const CLIMB_TOP_SAMPLES: usize = 25;
 
@@ -45,6 +52,40 @@ pub const CLIMB_TOP_SAMPLES: usize = 25;
 pub struct Ride {
     pub seconds: f64,
     pub hold: f64,
+}
+
+/// A short reaction to the user, played from a rest that then goes on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Reaction {
+    /// Jumps at a cursor rushing past.
+    Startle,
+    /// Leans into strokes over the head.
+    Nuzzle,
+    /// Rolls on its back when the stroking goes on.
+    Tickle,
+    /// Staggers about after a shake while held.
+    Dizzy,
+}
+
+impl Reaction {
+    pub const ALL: [Self; 4] = [Self::Startle, Self::Nuzzle, Self::Tickle, Self::Dizzy];
+    pub const COUNT: usize = Self::ALL.len();
+
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Startle => "startle",
+            Self::Nuzzle => "nuzzle",
+            Self::Tickle => "tickle",
+            Self::Dizzy => "dizzy",
+        }
+    }
+}
+
+/// Sleeping lying down or sitting: the breathing loop's length and the waking start's.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Slumber {
+    pub breath: f64,
+    pub wake: f64,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -98,8 +139,15 @@ pub struct Body {
     pub hesitate_seconds: Option<f64>,
     pub rain: bool,
     pub door: bool,
+    pub butterfly: bool,
+    /// The hang from a window's top edge, from and back to the climbing pose.
+    pub hang_seconds: Option<f64>,
     /// Clip lengths of the short fidgets that may play over a settled idle.
     pub fidgets: [Option<f64>; MAX_FIDGETS],
+    /// Clip lengths of the reactions to the user.
+    pub reactions: [Option<f64>; Reaction::COUNT],
+    pub lie_sleep: Option<Slumber>,
+    pub sit_sleep: Option<Slumber>,
 }
 
 impl Default for Body {
@@ -123,7 +171,12 @@ impl Default for Body {
             hesitate_seconds: None,
             rain: false,
             door: false,
+            butterfly: false,
+            hang_seconds: None,
             fidgets: [None; MAX_FIDGETS],
+            reactions: [None; Reaction::COUNT],
+            lie_sleep: None,
+            sit_sleep: None,
         }
     }
 }
@@ -193,6 +246,36 @@ pub enum State {
     Fall(Point),
     Land(f64),
     Held,
+    /// A reaction to the user; the idle time to go back to, or none for a fresh idle.
+    React {
+        kind: Reaction,
+        elapsed: f64,
+        rest: Option<f64>,
+    },
+    /// Asleep where it rested. `elapsed` runs from the start of the `entry` seconds of
+    /// lying or sitting down; the breathing loop follows.
+    Sleep {
+        lying: bool,
+        elapsed: f64,
+        entry: f64,
+    },
+    /// Woken up: the start and the look around, then it gets up.
+    Wake {
+        lying: bool,
+        elapsed: f64,
+    },
+    /// Following a butterfly along the ground; the idle time to go back to.
+    Butterfly {
+        elapsed: f64,
+        remaining: f64,
+        height: f64,
+    },
+    /// Hanging by the hands from a window's top edge, beside its side; then back up on
+    /// top, or let go.
+    Hang {
+        elapsed: f64,
+        up: bool,
+    },
 }
 
 /// A fidget playing over a settled idle: its place in the body's list and the clip time.
@@ -255,6 +338,21 @@ impl State {
             Self::Jump { .. } | Self::Fall(_) => ("fall", true),
             Self::Land(_) => ("land", false),
             Self::Held => ("dangle", true),
+            Self::React { kind, .. } => (kind.name(), false),
+            Self::Sleep {
+                lying,
+                elapsed,
+                entry,
+            } => match (lying, elapsed < entry) {
+                (true, true) => ("lie", false),
+                (true, false) => ("sleep-lie", true),
+                (false, true) => ("sit", false),
+                (false, false) => ("sleep-sit", true),
+            },
+            Self::Wake { lying: true, .. } => ("wake-lie", false),
+            Self::Wake { lying: false, .. } => ("wake-sit", false),
+            Self::Butterfly { .. } => ("butterfly", false),
+            Self::Hang { .. } => ("hang", false),
         }
     }
 
@@ -272,6 +370,8 @@ impl State {
             Self::Rise(_) => "rise",
             Self::Traverse { down: true, .. } => "climb-down",
             Self::Descend { .. } => "descend",
+            Self::Sleep { .. } => "sleep",
+            Self::Wake { .. } => "wake",
             _ => self.animation().0,
         }
     }
@@ -293,6 +393,10 @@ impl State {
                 | Self::Jump { .. }
                 | Self::Fall(_)
                 | Self::Held
+                | Self::React { .. }
+                | Self::Wake { .. }
+                | Self::Butterfly { .. }
+                | Self::Hang { .. }
         )
     }
 
@@ -325,6 +429,10 @@ impl State {
                     | Self::Ride { .. }
                     | Self::Stretch(_)
                     | Self::Hesitate { .. }
+                    | Self::React { .. }
+                    | Self::Sleep { .. }
+                    | Self::Wake { .. }
+                    | Self::Butterfly { .. }
             )
         {
             1.0
@@ -387,6 +495,12 @@ pub struct Critter {
     support_still: f64,
     /// Lying down that nothing has interrupted, so getting up may end in a stretch.
     natural_rest: bool,
+    /// Shaken while held: it staggers about once it lands.
+    dizzy: bool,
+    /// Climbing down from a window top to hang from its edge: whether it goes back up.
+    hang: Option<bool>,
+    /// Draws whether to hang and how to end, apart from the route's random sequence.
+    hang_random: u64,
 }
 
 impl Critter {
@@ -419,6 +533,9 @@ impl Critter {
             rest_age: 0.0,
             support_still: 0.0,
             natural_rest: false,
+            dizzy: false,
+            hang: None,
+            hang_random: seed ^ 0xbb67ae8584caa73b,
         };
         critter.prop_wait = prop_interval(&mut critter.prop_random);
         critter.fidget_wait = fidget_interval(&mut critter.fidget_random);
@@ -436,10 +553,28 @@ impl Critter {
         let angle = match self.state {
             State::Walk { .. } | State::Peek { .. } => walk_yaw,
             State::Rain { elapsed, .. } => return scene::rain_yaw(elapsed, self.facing, walk_yaw),
+            State::Butterfly { elapsed, .. } => {
+                return scene::butterfly_yaw(elapsed, self.facing, walk_yaw);
+            }
+            State::Prop { phase, .. } if phase.kind == PropKind::Sunbathe => LIE_YAW,
             State::Door(_) => 0.52,
             State::Prop { phase, .. } if phase.kind == PropKind::Fishing => walk_yaw,
-            State::Lie(_) | State::Rise(_) => 1.0,
-            State::Climb(_) | State::Traverse { .. } | State::Descend { .. } => FRAC_PI_2,
+            State::Lie(_)
+            | State::Rise(_)
+            | State::Sleep { lying: true, .. }
+            | State::Wake { lying: true, .. } => LIE_YAW,
+            State::React {
+                kind: Reaction::Dizzy,
+                elapsed,
+                ..
+            } => {
+                let length = self.body.reactions[Reaction::Dizzy as usize].unwrap_or(1.0);
+                return self.facing * dizzy_yaw(elapsed, length);
+            }
+            State::Climb(_)
+            | State::Traverse { .. }
+            | State::Descend { .. }
+            | State::Hang { .. } => FRAC_PI_2,
             _ => REST_YAW,
         };
         self.facing * angle
@@ -466,9 +601,234 @@ impl Critter {
         self.fidget = None;
         match self.state {
             State::Prop { rest, .. } | State::Ride { rest, .. } => self.state = rest.resume(),
-            State::Rain { remaining, .. } => self.state = State::Idle(remaining),
-            State::Stretch(_) | State::Hesitate { .. } | State::Door(_) => self.idle(),
+            State::Rain { remaining, .. } | State::Butterfly { remaining, .. } => {
+                self.state = State::Idle(remaining);
+            }
+            State::React { rest, .. } => self.end_reaction(rest),
+            // Hanging beside a wall, it climbs down the rest of the way.
+            State::Hang { .. } => {
+                self.state = State::Descend {
+                    origin: self.feet.y,
+                };
+            }
+            State::Stretch(_)
+            | State::Hesitate { .. }
+            | State::Door(_)
+            | State::Sleep { .. }
+            | State::Wake { .. } => self.idle(),
             _ => {}
+        }
+    }
+
+    fn end_reaction(&mut self, rest: Option<f64>) {
+        match rest {
+            Some(remaining) => {
+                self.state = State::Idle(remaining);
+                self.rest_age = 0.0;
+            }
+            None => self.idle(),
+        }
+    }
+
+    /// Asleep, or waking up: no shows, fidgets or wandering off meanwhile.
+    pub fn asleep(self) -> bool {
+        matches!(self.state, State::Sleep { .. } | State::Wake { .. })
+    }
+
+    /// Sound asleep, past lying or sitting down: only the breath and the "Z z" move.
+    pub fn dozing(self) -> bool {
+        matches!(self.state, State::Sleep { elapsed, entry, .. } if elapsed >= entry)
+    }
+
+    pub fn reaction(self) -> Option<(Reaction, f64)> {
+        match self.state {
+            State::React { kind, elapsed, .. } => Some((kind, elapsed)),
+            _ => None,
+        }
+    }
+
+    /// Whether the head may turn to watch the cursor: standing, sitting or thinking at
+    /// rest on a horizontal support, with no fidget playing.
+    pub fn can_watch(self) -> bool {
+        self.fidget.is_none()
+            && self.support().is_some_and(|id| id.edge == Edge::Top)
+            && matches!(
+                self.state,
+                State::Idle(_) | State::Sit(_) | State::Seated(_) | State::Think(_)
+            )
+    }
+
+    /// Whether it sits, so the head is lower: seated, or sitting down.
+    pub fn seated(self) -> bool {
+        matches!(
+            self.state,
+            State::Sit(_) | State::Seated(_) | State::Proud(_) | State::Sleep { lying: false, .. }
+        )
+    }
+
+    /// The horizontal support under the feet, if it is still there.
+    fn standing_on(&self, world: &World) -> Option<Surface> {
+        self.support()
+            .filter(|id| id.edge == Edge::Top)
+            .and_then(|id| world.at(id, self.feet))
+    }
+
+    /// Room to lie on the back where it stands: half a body length clear on either side.
+    fn room_to_lie(&self, world: &World, surface: Surface) -> bool {
+        let clearance = self.body.length * world.size * 0.5;
+        let height = world.body_height();
+        surface.horizontal()
+            && self.feet.x - surface.start >= clearance
+            && surface.end - self.feet.x >= clearance
+            && world.room_for_scene(
+                Rect {
+                    left: self.feet.x - clearance,
+                    right: self.feet.x + clearance,
+                    top: self.feet.y - 0.6 * height,
+                    bottom: self.feet.y,
+                },
+                surface,
+            )
+    }
+
+    /// Starts a reaction to the user, if the pet is at rest on a horizontal support and
+    /// has the clip: a startle only from a settled stand, a nuzzle from standing,
+    /// sitting or thinking, and a ticklish roll only from a nuzzle, with room to roll.
+    /// Returns whether it started.
+    pub fn react(&mut self, world: &World, kind: Reaction) -> bool {
+        if self.body.reactions[kind as usize].is_none() {
+            return false;
+        }
+        let Some(surface) = self.standing_on(world) else {
+            return false;
+        };
+        let rest = match (kind, self.state) {
+            (Reaction::Startle, State::Idle(remaining))
+                if self.rest_age >= SETTLED && self.support_still >= SETTLED =>
+            {
+                Some(remaining)
+            }
+            (
+                Reaction::Nuzzle,
+                State::Idle(remaining)
+                | State::Sit(remaining)
+                | State::Seated(remaining)
+                | State::Think(remaining),
+            ) => Some(remaining),
+            (
+                Reaction::Tickle,
+                State::React {
+                    kind: Reaction::Nuzzle,
+                    rest,
+                    ..
+                },
+            ) if self.room_to_lie(world, surface) => rest,
+            _ => return false,
+        };
+        self.fidget = None;
+        self.natural_rest = false;
+        self.idle_after_ground_walk = false;
+        self.idle_after_climb = false;
+        self.state = State::React {
+            kind,
+            elapsed: 0.0,
+            rest: rest.map(|remaining| remaining.max(SETTLED)),
+        };
+        true
+    }
+
+    /// Marks a pet just let go after a good shake: it staggers about once it lands.
+    pub fn shaken(&mut self) {
+        if matches!(self.state, State::Fall(_)) {
+            self.dizzy = true;
+        }
+    }
+
+    /// Falls asleep where it rests: lying on its back where there is room, else sitting.
+    /// Only from a settled stand, from thinking, or once seated, on a horizontal support
+    /// that has stopped moving. Returns whether it fell asleep.
+    pub fn fall_asleep(&mut self, world: &World) -> bool {
+        if self.asleep() || self.fidget.is_some() || self.support_still < SETTLED {
+            return false;
+        }
+        let Some(surface) = self.standing_on(world) else {
+            return false;
+        };
+        let seated = match self.state {
+            State::Idle(_) if self.rest_age >= SETTLED => false,
+            State::Think(_) => false,
+            State::Seated(_) => true,
+            State::Sit(_) if self.rest_age >= self.body.sit_seconds => true,
+            _ => return false,
+        };
+        let (lying, entry) = match (self.body.lie_seconds, self.body.lie_sleep) {
+            (Some(seconds), Some(_)) if self.room_to_lie(world, surface) => (true, seconds),
+            _ if self.body.sit_sleep.is_some() => (false, self.body.sit_seconds),
+            _ => return false,
+        };
+        // The lie opens with the sit, so a seated pet carries on from the end of the sit.
+        let elapsed = if seated {
+            self.body.sit_seconds.min(entry)
+        } else {
+            0.0
+        };
+        self.natural_rest = false;
+        self.state = State::Sleep {
+            lying,
+            elapsed,
+            entry,
+        };
+        true
+    }
+
+    /// Wakes a sleeping pet: a start and a look around, then up and a stretch. One still
+    /// lying or sitting down just gets back up. Returns whether it was asleep.
+    pub fn wake(&mut self) -> bool {
+        let State::Sleep {
+            lying,
+            elapsed,
+            entry,
+        } = self.state
+        else {
+            return false;
+        };
+        self.natural_rest = false;
+        if elapsed < entry {
+            if lying {
+                self.state = State::Rise(elapsed);
+            } else {
+                self.idle();
+            }
+        } else {
+            self.state = State::Wake {
+                lying,
+                elapsed: 0.0,
+            };
+        }
+        true
+    }
+
+    /// The small effect drawn around the pet's head: "Z z" while asleep, stars while dizzy.
+    pub fn effect(self) -> Option<SceneArt> {
+        match self.state {
+            State::Sleep { elapsed, entry, .. } if elapsed >= entry => Some(SceneArt::Doze {
+                elapsed: (elapsed - entry) as f32,
+                facing: self.facing,
+            }),
+            State::React {
+                kind: Reaction::Dizzy,
+                elapsed,
+                ..
+            } => Some(SceneArt::Stars {
+                elapsed: elapsed as f32,
+            }),
+            State::Prop { phase, .. } if phase.kind == PropKind::Bubbles => {
+                Some(SceneArt::Bubbles {
+                    elapsed: phase.elapsed as f32,
+                    facing: self.facing,
+                })
+            }
+            _ => None,
         }
     }
 
@@ -551,6 +911,7 @@ impl Critter {
     pub fn scene_cue(&self) -> Option<Cue> {
         match self.state {
             State::Rain { elapsed, .. } => Some(scene::rain_cue(elapsed, self.facing)),
+            State::Butterfly { elapsed, .. } => Some(scene::butterfly_cue(elapsed, self.facing)),
             State::Door(portal) => Some(scene::door_cue(portal.elapsed)),
             _ => None,
         }
@@ -580,6 +941,7 @@ impl Critter {
                 Show::Prop(kind) => self.prop_motion(kind).is_some(),
                 Show::Rain => self.body.rain,
                 Show::Door => self.body.door,
+                Show::Butterfly => self.body.butterfly,
             })
             .fold(0, |shows, show| shows | show.bit())
     }
@@ -625,14 +987,22 @@ impl Critter {
             return false;
         };
         let supported = match kind {
-            PropKind::Cola | PropKind::Umbrella | PropKind::Fan | PropKind::Cups => {
-                surface.id == GROUND
-            }
-            PropKind::Magnifier => surface.id.window.is_some(),
+            PropKind::Cola
+            | PropKind::Umbrella
+            | PropKind::Fan
+            | PropKind::Cups
+            | PropKind::JumpRope => surface.id == GROUND,
+            PropKind::Magnifier | PropKind::Sunbathe => surface.id.window.is_some(),
             PropKind::Handkerchief => true,
+            PropKind::Bubbles => scene::bubble_room(world, surface, self.feet),
             PropKind::Fishing => return self.fishing_fits(world, surface, motion, self.facing),
         };
-        let yaw = world.prop_view.map_or(self.yaw(REST_YAW), |(_, yaw)| yaw);
+        // Sunbathing lies on its back, turned as for a rest, all the way through.
+        let yaw = if kind == PropKind::Sunbathe {
+            self.facing * LIE_YAW
+        } else {
+            world.prop_view.map_or(self.yaw(REST_YAW), |(_, yaw)| yaw)
+        };
         let area = motion.sweep.project(self.feet, yaw, world.size);
         supported && surface.horizontal() && world.room_for_prop(area, surface)
     }
@@ -665,9 +1035,15 @@ impl Critter {
             (PropKind::Cola, State::Idle(time)) => {
                 time > 0.0 && self.rest_age >= SETTLED && self.idle_after_ground_walk
             }
-            (PropKind::Magnifier | PropKind::Umbrella | PropKind::Fishing, State::Idle(time)) => {
-                time > 0.0 && self.rest_age >= SETTLED
-            }
+            (
+                PropKind::Magnifier
+                | PropKind::Umbrella
+                | PropKind::Fishing
+                | PropKind::Bubbles
+                | PropKind::JumpRope
+                | PropKind::Sunbathe,
+                State::Idle(time),
+            ) => time > 0.0 && self.rest_age >= SETTLED,
             (PropKind::Fan | PropKind::Cups, State::Sit(time)) => {
                 time > 0.0 && self.rest_age >= self.body.sit_seconds.max(crate::animation::FADE)
             }
@@ -711,26 +1087,50 @@ impl Critter {
         if remaining <= 0.0 || self.rest_age < SETTLED || !surface.horizontal() {
             return None;
         }
-        if show == Show::Rain {
-            if surface.id != GROUND || !self.body.rain {
+        if matches!(show, Show::Rain | Show::Butterfly) {
+            let rain = show == Show::Rain;
+            if surface.id != GROUND
+                || !(if rain {
+                    self.body.rain
+                } else {
+                    self.body.butterfly
+                })
+            {
                 return None;
             }
             let height = world.body_height();
+            let travel = if rain {
+                scene::RAIN_TRAVEL
+            } else {
+                scene::BUTTERFLY_TRAVEL
+            };
             [self.facing, -self.facing]
                 .into_iter()
                 .find(|&facing| {
-                    let end = self.feet.x + f64::from(facing) * scene::RAIN_TRAVEL * height;
-                    scene::rain_room(world, surface, self.feet, end)
+                    let end = self.feet.x + f64::from(facing) * travel * height;
+                    if rain {
+                        scene::rain_room(world, surface, self.feet, end)
+                    } else {
+                        scene::butterfly_room(world, surface, self.feet, end)
+                    }
                 })
                 .map(|facing| {
-                    let rain = State::Rain {
-                        elapsed: 0.0,
-                        remaining,
-                        height,
+                    let state = if rain {
+                        State::Rain {
+                            elapsed: 0.0,
+                            remaining,
+                            height,
+                        }
+                    } else {
+                        State::Butterfly {
+                            elapsed: 0.0,
+                            remaining,
+                            height,
+                        }
                     };
-                    (rain, facing)
+                    (state, facing)
                 })
-        } else if self.body.door && self.support_still >= SETTLED {
+        } else if show == Show::Door && self.body.door && self.support_still >= SETTLED {
             scene::plan_portal(world, surface, self.feet).map(|portal| (State::Door(portal), 1.0))
         } else {
             None
@@ -907,6 +1307,8 @@ impl Critter {
         self.feet = world.bounds.clamp(feet);
         self.attachment = None;
         self.tossed = false;
+        self.dizzy = false;
+        self.hang = None;
         self.look_at = None;
         if ground || self.feet.y == world.bounds.bottom {
             self.feet.y = world.bounds.bottom;
@@ -932,6 +1334,13 @@ fn prop_interval(random: &mut u64) -> f64 {
 
 fn fidget_interval(random: &mut u64) -> f64 {
     FIDGET_INTERVAL.0 + FIDGET_INTERVAL.1 * unit_random(random)
+}
+
+/// The yaw from the facing side while dizzy: through the front to the other side and back.
+pub fn dizzy_yaw(elapsed: f64, length: f64) -> f32 {
+    let t = (elapsed / length.max(1e-6)).clamp(0.0, 1.0);
+    let eased = t * t * (3.0 - 2.0 * t);
+    (f64::from(REST_YAW) * (std::f64::consts::TAU * eased).cos()) as f32
 }
 
 /// The direction a pet climbing a window side faces: toward the window.
@@ -968,12 +1377,22 @@ fn advance(
     cursor: Point,
 ) -> Critter {
     let dt = seconds.clamp(0.0, 0.1);
-    if matches!(pet.state, State::Lie(_) | State::Rise(_)) {
+    if !matches!(pet.state, State::Traverse { down: true, .. }) {
+        // A hang decided at the top only lasts the climb down to the edge.
+        pet.hang = None;
+    }
+    if matches!(
+        pet.state,
+        State::Lie(_)
+            | State::Rise(_)
+            | State::Sleep { lying: true, .. }
+            | State::Wake { lying: true, .. }
+    ) {
         pet.since_lie = 0.0;
     } else {
         pet.since_lie += dt;
     }
-    let show_due = activity == Activity::Free && pet.show_due(seconds.max(0.0));
+    let show_due = activity == Activity::Free && !pet.asleep() && pet.show_due(seconds.max(0.0));
     if activity != Activity::Free || !matches!(input, Input::Free) {
         pet.cancel_prop();
         pet.idle_after_climb = false;
@@ -993,6 +1412,7 @@ fn advance(
             pet.state = State::Held;
             pet.attachment = None;
             pet.tossed = false;
+            pet.dizzy = false;
             pet.look_at = None;
             return pet;
         }
@@ -1139,6 +1559,19 @@ fn advance(
                     {
                         pet.state = State::Stretch(0.0);
                     }
+                    State::Land(_)
+                        if std::mem::take(&mut pet.dizzy)
+                            && pet.body.reactions[Reaction::Dizzy as usize].is_some()
+                            && surface.horizontal() =>
+                    {
+                        pet.tossed = false;
+                        pet.look_at = None;
+                        pet.state = State::React {
+                            kind: Reaction::Dizzy,
+                            elapsed: 0.0,
+                            rest: None,
+                        };
+                    }
                     State::Land(_) if std::mem::take(&mut pet.tossed) => {
                         pet.state = State::Proud(3.0);
                     }
@@ -1211,6 +1644,58 @@ fn advance(
             }
         }
         State::Door(_) => unreachable!("door has its own support transition"),
+        State::Butterfly {
+            elapsed,
+            remaining,
+            height,
+        } => {
+            let next = (elapsed + dt).min(scene::BUTTERFLY_END);
+            let direction = f64::from(pet.facing);
+            let end = pet.feet.x
+                + (scene::BUTTERFLY_TRAVEL - scene::butterfly_distance(elapsed))
+                    * height
+                    * direction;
+            if let Some(ground) = surface
+                && height == world.body_height()
+                && scene::butterfly_room(world, ground, pet.feet, end)
+            {
+                pet.feet.x += (scene::butterfly_distance(next)
+                    - scene::butterfly_distance(elapsed))
+                    * height
+                    * direction;
+                if next < scene::BUTTERFLY_END {
+                    pet.state = State::Butterfly {
+                        elapsed: next,
+                        remaining,
+                        height,
+                    };
+                } else {
+                    pet.cancel_prop();
+                }
+                pet.special_cooldown = special_cooldown;
+            } else {
+                pet.cancel_prop();
+            }
+        }
+        State::Hang { elapsed, up } => {
+            if let Some(wall) = surface {
+                let elapsed = elapsed + dt;
+                match pet.body.hang_seconds {
+                    Some(seconds) if elapsed < seconds => pet.state = State::Hang { elapsed, up },
+                    _ if up && traversal_points(world, &pet, wall).is_some() => {
+                        pet.state = State::Traverse {
+                            elapsed: 0.0,
+                            down: false,
+                        };
+                    }
+                    _ => {
+                        // Let go and drop down beside the side.
+                        pet.attachment = None;
+                        pet.state = State::Fall(Point::default());
+                    }
+                }
+            }
+        }
         State::Ride { phase, rest } => {
             pet.state = match pet.body.ride {
                 Some(ride) => {
@@ -1307,6 +1792,63 @@ fn advance(
         State::Jump { velocity, wall } => fly(world, &mut pet, velocity, wall, dt),
         State::Fall(velocity) => fly(world, &mut pet, velocity, None, dt),
         State::Held => {}
+        State::React {
+            kind,
+            elapsed,
+            rest,
+        } => {
+            let elapsed = elapsed + seconds.max(0.0);
+            let length = pet.body.reactions[kind as usize];
+            if surface.is_some_and(Surface::horizontal) && length.is_some_and(|l| elapsed < l) {
+                pet.state = State::React {
+                    kind,
+                    elapsed,
+                    rest,
+                };
+            } else {
+                pet.end_reaction(rest);
+            }
+            pet.special_cooldown = special_cooldown;
+        }
+        State::Sleep {
+            lying,
+            elapsed,
+            entry,
+        } => {
+            if moved {
+                // A window carrying a sleeping pet wakes it.
+                pet.wake();
+            } else {
+                pet.state = State::Sleep {
+                    lying,
+                    elapsed: elapsed + dt,
+                    entry,
+                };
+            }
+            pet.special_cooldown = special_cooldown;
+        }
+        State::Wake { lying, elapsed } => {
+            let elapsed = elapsed + dt;
+            let slumber = if lying {
+                pet.body.lie_sleep
+            } else {
+                pet.body.sit_sleep
+            };
+            if slumber.is_some_and(|slumber| elapsed < slumber.wake) {
+                pet.state = State::Wake { lying, elapsed };
+            } else if let (true, Some(seconds)) = (lying, pet.body.lie_seconds) {
+                // Get up the way it lay down, then stretch.
+                pet.state = State::Rise(seconds);
+                pet.natural_rest = true;
+            } else if let Some(surface) = surface
+                && pet.stretch_fits(world, surface)
+            {
+                pet.state = State::Stretch(0.0);
+            } else {
+                pet.idle();
+            }
+            pet.special_cooldown = special_cooldown;
+        }
     }
     pet
 }
@@ -1508,7 +2050,14 @@ fn start_climb(world: &World, pet: &mut Critter, id: SurfaceId) -> bool {
         else {
             return false;
         };
-        if let Some(remaining) = pet.body.peek_seconds {
+        let deep = traversal_points(world, pet, wall)
+            .is_some_and(|(_, base, _)| wall.end - base.y >= HANG_DEPTH * world.body_height());
+        if pet.body.hang_seconds.is_some() && deep && unit_random(&mut pet.hang_random) < HANG_ROLL
+        {
+            // Hang from the edge instead of peeking over it, then go back up or let go.
+            pet.hang = Some(unit_random(&mut pet.hang_random) < 0.5);
+            start_descent(pet, wall);
+        } else if let Some(remaining) = pet.body.peek_seconds {
             pet.face(-wall_facing(id));
             pet.state = State::Peek {
                 remaining,
@@ -1661,7 +2210,10 @@ fn traverse(world: &World, pet: &mut Critter, wall: Surface, elapsed: f64, down:
     if elapsed < path.duration {
         pet.state = State::Traverse { elapsed, down };
     } else if down {
-        pet.state = State::Descend { origin: base.y };
+        pet.state = match (pet.hang.take(), pet.body.hang_seconds) {
+            (Some(up), Some(_)) => State::Hang { elapsed: 0.0, up },
+            _ => State::Descend { origin: base.y },
+        };
     } else {
         pet.attach(top);
         pet.idle();
@@ -1862,7 +2414,12 @@ mod tests {
         hesitate_seconds: None,
         rain: false,
         door: false,
+        butterfly: false,
+        hang_seconds: None,
         fidgets: [None; MAX_FIDGETS],
+        reactions: [None; Reaction::COUNT],
+        lie_sleep: None,
+        sit_sleep: None,
     };
 
     fn scene_opportunity(world: &World, pet: Critter) -> Critter {
@@ -2766,6 +3323,7 @@ mod tests {
     fn authored_traverse_reaches_both_supports_and_can_reverse() {
         let body = Body {
             peek_seconds: None,
+            hang_seconds: None,
             ..crate::model::Asset::load(None).unwrap().pet.body
         };
         let window = Window {
@@ -2872,6 +3430,7 @@ mod tests {
         let mut pet = Critter::new(world, 42);
         pet.body = Body {
             peek_seconds: Some(0.8),
+            hang_seconds: None,
             ..crate::model::Asset::load(None).unwrap().pet.body
         };
         let wall = world
@@ -4589,6 +5148,7 @@ mod tests {
             State::Prop { phase, .. } => Some(Show::Prop(phase.kind)),
             State::Rain { .. } => Some(Show::Rain),
             State::Door(_) => Some(Show::Door),
+            State::Butterfly { .. } => Some(Show::Butterfly),
             _ => None,
         }
     }
@@ -4617,8 +5177,11 @@ mod tests {
 
     /// Census limits among three windows, for each show: the fewest per hour (M18 had the
     /// door and the handkerchief at about 0.2) and the longest stretch without it.
+    /// The least shows an hour on the three-window desktop: the nine from before M22, and
+    /// the four M22 added, which share the window tops' rare moments with them.
     const SHOW_RATE_FLOOR: f64 = 0.4;
-    const SHOW_LONGEST_WAIT: f64 = 6.0 * 3_600.0;
+    const NEW_SHOW_RATE_FLOOR: f64 = 0.3;
+    const SHOW_LONGEST_WAIT: f64 = 7.0 * 3_600.0;
 
     fn census_seeds() -> Vec<u64> {
         let count = std::env::var("CENSUS_SEEDS")
@@ -4797,7 +5360,19 @@ mod tests {
             if !windows.is_empty() {
                 for show in Show::ALL {
                     let rate = per_hour(shows.get(show.name()).copied().unwrap_or(0));
-                    assert!(rate >= SHOW_RATE_FLOOR, "{} {rate}", show.name());
+                    let new = matches!(
+                        show,
+                        Show::Butterfly
+                            | Show::Prop(
+                                PropKind::Bubbles | PropKind::JumpRope | PropKind::Sunbathe
+                            )
+                    );
+                    let floor = if new {
+                        NEW_SHOW_RATE_FLOOR
+                    } else {
+                        SHOW_RATE_FLOOR
+                    };
+                    assert!(rate >= floor, "{} {rate}", show.name());
                     assert!(
                         longest[show.index()] <= SHOW_LONGEST_WAIT,
                         "{} {}",
@@ -5025,5 +5600,697 @@ mod tests {
             }
         }
         assert!(played >= 15 && targets > 0, "{played} {targets}");
+    }
+
+    // M21: reactions to the user, and sleeping while the user is away.
+
+    const REACTIONS: [Option<f64>; Reaction::COUNT] = [Some(1.2), Some(3.0), Some(3.5), Some(2.5)];
+    const LIE_SLEEP: Slumber = Slumber {
+        breath: 3.2,
+        wake: 1.6,
+    };
+    const SIT_SLEEP: Slumber = Slumber {
+        breath: 3.0,
+        wake: 1.4,
+    };
+
+    /// Naiwa with the M21 clips, settled on the ground in the middle of the screen.
+    fn interactive(world: &World) -> Critter {
+        let mut pet = naiwa(world);
+        pet.body.reactions = REACTIONS;
+        pet.body.lie_sleep = Some(LIE_SLEEP);
+        pet.body.sit_sleep = Some(SIT_SLEEP);
+        pet.body.stretch = stretch_motion(190.0);
+        pet.settle(6.0);
+        pet
+    }
+
+    fn run(
+        world: &World,
+        mut pet: Critter,
+        seconds: f64,
+        input: Input,
+    ) -> (Critter, Vec<&'static str>) {
+        let mut names = vec![pet.state.name()];
+        for _ in 0..(seconds / FRAME).round() as u32 {
+            pet = step(world, pet, FRAME, input);
+            if names.last() != Some(&pet.state.name()) {
+                names.push(pet.state.name());
+            }
+        }
+        (pet, names)
+    }
+
+    #[test]
+    fn reactions_start_only_from_a_settled_rest_and_give_it_back() {
+        let world = World::new(SCREEN, &[]);
+        let pet = interactive(&world);
+        let feet = pet.feet;
+
+        // A startle from a settled stand, then the same idle time as before.
+        let mut startled = pet;
+        assert!(startled.react(&world, Reaction::Startle));
+        assert_eq!(startled.reaction(), Some((Reaction::Startle, 0.0)));
+        assert!(!startled.can_watch());
+        let (after, names) = run(&world, startled, 1.25, Input::Free);
+        assert_eq!(names, ["startle", "idle"]);
+        assert!(matches!(after.state, State::Idle(remaining) if (remaining - 6.0).abs() < 0.05));
+        assert_eq!(after.feet, feet);
+
+        // Not yet settled, walking, without a clip or on a moving window: no startle.
+        let mut fresh = pet;
+        fresh.rest_age = 0.0;
+        assert!(!fresh.react(&world, Reaction::Startle));
+        let mut walking = pet;
+        walking.state = State::Walk {
+            target: feet.x + 50.0,
+            wall: None,
+        };
+        assert!(!walking.react(&world, Reaction::Startle));
+        assert!(!walking.react(&world, Reaction::Nuzzle));
+        let mut bare = pet;
+        bare.body.reactions = [None; Reaction::COUNT];
+        assert!(!bare.react(&world, Reaction::Startle));
+        let mut carried = pet;
+        carried.support_still = 0.1;
+        assert!(!carried.react(&world, Reaction::Startle));
+
+        // A seated pet stands up to nuzzle and keeps what was left of its rest, standing.
+        let mut seated = pet;
+        seated.state = State::Seated(4.0);
+        assert!(seated.can_watch());
+        assert!(!seated.react(&world, Reaction::Startle));
+        assert!(seated.react(&world, Reaction::Nuzzle));
+        let (after, names) = run(&world, seated, 3.05, Input::Free);
+        assert_eq!(names, ["nuzzle", "idle"]);
+        assert!(matches!(after.state, State::Idle(remaining) if (remaining - 4.0).abs() < 0.05));
+
+        // A roll only comes out of a nuzzle, and only with room to lie down.
+        let mut idle = pet;
+        assert!(!idle.react(&world, Reaction::Tickle));
+        let mut nuzzling = pet;
+        assert!(nuzzling.react(&world, Reaction::Nuzzle));
+        let mut rolling = step(&world, nuzzling, 1.0, Input::Free);
+        assert!(rolling.react(&world, Reaction::Tickle));
+        assert!(!rolling.react(&world, Reaction::Nuzzle));
+        let (after, names) = run(&world, rolling, 3.55, Input::Free);
+        assert_eq!(names, ["tickle", "idle"]);
+        assert!(matches!(after.state, State::Idle(remaining) if (remaining - 6.0).abs() < 0.05));
+        let mut cornered = nuzzling;
+        cornered.feet.x = world.bounds.left + 10.0;
+        assert!(!cornered.react(&world, Reaction::Tickle));
+    }
+
+    #[test]
+    fn a_reaction_stops_for_good_at_gestures_lost_support_and_mode_changes() {
+        let window = sill(7, 400.0, 500.0, 500.0);
+        let world = World::new(SCREEN, &[window]);
+        let mut pet = settled_on(&world, window, 650.0);
+        pet.body.reactions = REACTIONS;
+        assert!(pet.react(&world, Reaction::Nuzzle));
+        let pressed = step(&world, pet, FRAME, Input::Pressed);
+        assert!(matches!(pressed.state, State::Idle(_)));
+        let pressed = step(&world, pressed, FRAME, Input::Free);
+        assert!(matches!(pressed.state, State::Idle(_)));
+        let held = step(
+            &world,
+            pet,
+            FRAME,
+            Input::Hold(pet.feet - Point::new(0.0, 40.0)),
+        );
+        assert!(matches!(held.state, State::Held));
+        let gone = step(&World::new(SCREEN, &[]), pet, FRAME, Input::Free);
+        assert!(matches!(gone.state, State::Fall(_)));
+        let staying = step_with_activity(&world, pet, FRAME, Input::Free, Activity::Stay, pet.feet);
+        assert!(matches!(staying.state, State::Sit(_)));
+        let mut cancelled = pet;
+        cancelled.cancel_prop();
+        assert!(matches!(cancelled.state, State::Idle(_)));
+    }
+
+    /// Lets go of a pet held well above the ground, shaken or not, and steps until it
+    /// stands again. Returns the states it went through and the yaws while dizzy.
+    fn drop_from_hand(
+        world: &World,
+        mut pet: Critter,
+        shaken: bool,
+    ) -> (Vec<&'static str>, Vec<f32>) {
+        let up = Point::new(pet.feet.x, world.bounds.bottom - 300.0);
+        pet = step(world, pet, FRAME, Input::Hold(up));
+        pet = step(
+            world,
+            pet,
+            FRAME,
+            Input::Release {
+                feet: up,
+                velocity: Point::default(),
+            },
+        );
+        if shaken {
+            pet.shaken();
+        }
+        let mut names = vec![pet.state.name()];
+        let mut yaws = Vec::new();
+        for _ in 0..600 {
+            pet = step(world, pet, FRAME, Input::Free);
+            if pet.reaction().is_some() {
+                yaws.push(pet.yaw(REST_YAW));
+            }
+            if names.last() != Some(&pet.state.name()) {
+                names.push(pet.state.name());
+            }
+            if matches!(pet.state, State::Idle(_)) {
+                return (names, yaws);
+            }
+        }
+        panic!("never stood up again: {names:?}");
+    }
+
+    #[test]
+    fn a_shaken_pet_staggers_round_once_it_lands_and_a_new_grab_forgets_the_shake() {
+        let world = World::new(SCREEN, &[]);
+        let pet = interactive(&world);
+        let (names, yaws) = drop_from_hand(&world, pet, true);
+        assert_eq!(names, ["fall", "land", "dizzy", "idle"]);
+        // It turns through the front to its other side and back, without a jump.
+        assert!(yaws.iter().any(|yaw| yaw.abs() < 0.05));
+        assert!(yaws.iter().any(|yaw| *yaw < -0.6) && yaws.iter().any(|yaw| *yaw > 0.6));
+        assert!(yaws.windows(2).all(|pair| (pair[1] - pair[0]).abs() < 0.1));
+        let (names, _) = drop_from_hand(&world, pet, false);
+        assert_eq!(names, ["fall", "land", "idle"]);
+
+        // Grabbed again on the way down: the shake is forgotten.
+        let up = Point::new(pet.feet.x, world.bounds.bottom - 300.0);
+        let mut regrabbed = step(
+            &world,
+            pet,
+            FRAME,
+            Input::Release {
+                feet: up,
+                velocity: Point::default(),
+            },
+        );
+        regrabbed.shaken();
+        regrabbed = step(&world, regrabbed, FRAME, Input::Hold(up));
+        let (names, _) = drop_from_hand(&world, regrabbed, false);
+        assert_eq!(names, ["fall", "land", "idle"]);
+
+        // Dizzy wins over the proud sit for a throw onto a window; without the clip it sits.
+        let window = sill(7, 300.0, 600.0, 700.0);
+        let world = World::new(SCREEN, &[window]);
+        let toss = |mut pet: Critter| {
+            let over = Point::new(650.0, 450.0);
+            pet = step(&world, pet, FRAME, Input::Hold(over));
+            pet = step(
+                &world,
+                pet,
+                FRAME,
+                Input::Release {
+                    feet: over,
+                    velocity: Point::default(),
+                },
+            );
+            pet.shaken();
+            let (_, names) = run(&world, pet, 2.0, Input::Free);
+            names
+        };
+        assert_eq!(toss(pet)[..3], ["fall", "land", "dizzy"]);
+        let mut bare = pet;
+        bare.body.reactions = [None; Reaction::COUNT];
+        assert_eq!(toss(bare)[..3], ["fall", "land", "proud"]);
+    }
+
+    #[test]
+    fn it_falls_asleep_lying_where_there_is_room_and_sitting_where_there_is_not() {
+        let world = World::new(SCREEN, &[]);
+        let pet = interactive(&world);
+        let lie = NAIWA.lie_seconds.unwrap();
+        let mut asleep = pet;
+        assert!(asleep.fall_asleep(&world));
+        assert!(
+            matches!(asleep.state, State::Sleep { lying: true, elapsed, entry } if elapsed == 0.0 && entry == lie)
+        );
+        assert!(asleep.asleep() && !asleep.dozing() && !asleep.can_watch());
+        assert_eq!(asleep.state.animation(), ("lie", false));
+        assert!(!asleep.fall_asleep(&world));
+        let (asleep, names) = run(&world, asleep, lie + 0.1, Input::Free);
+        assert_eq!(names, ["sleep"]);
+        assert!(asleep.dozing());
+        assert_eq!(asleep.state.animation(), ("sleep-lie", true));
+        assert_eq!(asleep.yaw(REST_YAW), 1.0);
+        assert!(matches!(asleep.effect(), Some(SceneArt::Doze { .. })));
+
+        // A seated pet lies back from where the sit left it.
+        let mut seated = pet;
+        seated.state = State::Seated(5.0);
+        assert!(seated.fall_asleep(&world));
+        assert!(
+            matches!(seated.state, State::Sleep { lying: true, elapsed, .. } if elapsed == NAIWA.sit_seconds)
+        );
+
+        // On a window top too short to lie on, it sleeps sitting up.
+        let window = sill(7, 400.0, 500.0, 90.0);
+        let narrow = World::new(SCREEN, &[window]);
+        let mut perched = settled_on(&narrow, window, 445.0);
+        perched.body = pet.body;
+        let mut sitting = perched;
+        assert!(sitting.fall_asleep(&narrow));
+        assert!(
+            matches!(sitting.state, State::Sleep { lying: false, elapsed, entry } if elapsed == 0.0 && entry == NAIWA.sit_seconds)
+        );
+        assert_eq!(sitting.state.animation(), ("sit", false));
+        perched.state = State::Seated(3.0);
+        assert!(perched.fall_asleep(&narrow));
+        assert!(perched.dozing());
+        assert_eq!(perched.state.animation(), ("sleep-sit", true));
+
+        // Not while walking, unsettled, on the move, fidgeting or without the clips.
+        let mut walking = pet;
+        walking.state = State::Walk {
+            target: pet.feet.x + 80.0,
+            wall: None,
+        };
+        assert!(!walking.fall_asleep(&world));
+        let mut fresh = pet;
+        fresh.rest_age = 0.0;
+        assert!(!fresh.fall_asleep(&world));
+        let mut sitting_down = pet;
+        sitting_down.state = State::Sit(5.0);
+        sitting_down.rest_age = 0.2;
+        assert!(!sitting_down.fall_asleep(&world));
+        let mut fidgeting = pet;
+        fidgeting.fidget = Some(Fidget {
+            index: 0,
+            elapsed: 0.5,
+        });
+        assert!(!fidgeting.fall_asleep(&world));
+        let mut bare = pet;
+        bare.body.lie_sleep = None;
+        bare.body.sit_sleep = None;
+        assert!(!bare.fall_asleep(&world));
+        // Without the lying clips it sits even where there is room.
+        bare.body.sit_sleep = Some(SIT_SLEEP);
+        assert!(bare.fall_asleep(&world));
+        assert!(matches!(bare.state, State::Sleep { lying: false, .. }));
+    }
+
+    #[test]
+    fn asleep_it_stays_put_and_neither_shows_nor_fidgets_nor_wanders() {
+        let world = World::new(SCREEN, &[]);
+        let mut pet = interactive(&world);
+        pet.body.props[PropKind::Cola as usize] = Some(PropMotion {
+            seconds: 3.0,
+            ..Default::default()
+        });
+        pet.body.fidgets = [Some(1.5); MAX_FIDGETS];
+        pet.prop_wait = 0.5;
+        pet.fidget_wait = 0.5;
+        let feet = pet.feet;
+        assert!(pet.fall_asleep(&world));
+        let deck = pet.deck().to_vec();
+        let (pet, names) = run(&world, pet, 600.0, Input::Free);
+        assert_eq!(names, ["sleep"]);
+        assert_eq!(pet.feet, feet);
+        assert!(pet.fidget.is_none() && pet.show_window == 0.0);
+        assert_eq!(pet.deck(), deck);
+        assert!(pet.since_lie < 1.0);
+    }
+
+    #[test]
+    fn woken_it_starts_looks_around_then_gets_up_and_stretches() {
+        let world = World::new(SCREEN, &[]);
+        let pet = interactive(&world);
+        let lie = NAIWA.lie_seconds.unwrap();
+        let mut lying = pet;
+        lying.fall_asleep(&world);
+        let (mut lying, _) = run(&world, lying, lie + 1.0, Input::Free);
+        assert!(lying.wake());
+        assert!(!lying.wake());
+        assert_eq!(lying.state.animation(), ("wake-lie", false));
+        assert!(lying.asleep() && lying.effect().is_none());
+        let (lying, names) = run(&world, lying, LIE_SLEEP.wake + lie + 2.0, Input::Free);
+        assert_eq!(names, ["wake", "rise", "stretch", "idle"]);
+        assert!(lying.since_lie < 3.0);
+
+        let window = sill(7, 400.0, 500.0, 90.0);
+        let narrow = World::new(SCREEN, &[window]);
+        let mut sitting = settled_on(&narrow, window, 445.0);
+        sitting.body = pet.body;
+        sitting.body.stretch = Some(PropMotion {
+            seconds: 1.9,
+            sweep: crate::prop::Sweep {
+                min: [-30.0, 0.0, -20.0],
+                max: [30.0, 160.0, 20.0],
+            },
+            dip: None,
+        });
+        sitting.state = State::Seated(3.0);
+        sitting.fall_asleep(&narrow);
+        assert!(sitting.wake());
+        let (_, names) = run(&narrow, sitting, SIT_SLEEP.wake + 2.0, Input::Free);
+        assert_eq!(names, ["wake", "stretch", "idle"]);
+
+        // Still lying down when woken: straight back up, no start and no stretch.
+        let mut settling = pet;
+        settling.fall_asleep(&world);
+        let (mut settling, _) = run(&world, settling, 0.5, Input::Free);
+        assert!(settling.wake());
+        let (_, names) = run(&world, settling, 1.0, Input::Free);
+        assert_eq!(names, ["rise", "idle"]);
+
+        // A window carrying a sleeping pet wakes it, and it rides along.
+        let wide = sill(8, 300.0, 600.0, 700.0);
+        let world = World::new(SCREEN, &[wide]);
+        let mut perched = settled_on(&world, wide, 650.0);
+        perched.body = pet.body;
+        perched.fall_asleep(&world);
+        let (perched, _) = run(&world, perched, lie + 0.5, Input::Free);
+        assert!(perched.dozing());
+        let moved = carried(perched, wide, 305.0, 600.0, Input::Free);
+        assert!(matches!(moved.state, State::Wake { lying: true, .. }));
+        assert_eq!(moved.feet.x, perched.feet.x + 5.0);
+    }
+
+    #[test]
+    fn sleep_ends_at_once_for_gestures_lost_support_and_mode_changes() {
+        let window = sill(7, 300.0, 600.0, 700.0);
+        let world = World::new(SCREEN, &[window]);
+        let mut pet = settled_on(&world, window, 650.0);
+        pet.body = interactive(&world).body;
+        pet.fall_asleep(&world);
+        let (pet, _) = run(&world, pet, 3.0, Input::Free);
+        assert!(pet.dozing());
+        assert!(matches!(
+            step(&world, pet, FRAME, Input::Pressed).state,
+            State::Idle(_)
+        ));
+        let mut poked = pet;
+        poked.body.poke_seconds = Some(0.5);
+        assert!(matches!(
+            step(&world, poked, FRAME, Input::Poke(pet.feet.x)).state,
+            State::Poke(_)
+        ));
+        let held = step(
+            &world,
+            pet,
+            FRAME,
+            Input::Hold(pet.feet - Point::new(0.0, 50.0)),
+        );
+        assert!(matches!(held.state, State::Held));
+        assert!(matches!(
+            step(&World::new(SCREEN, &[]), pet, FRAME, Input::Free).state,
+            State::Fall(_)
+        ));
+        let following =
+            step_with_activity(&world, pet, FRAME, Input::Free, Activity::Follow, pet.feet);
+        assert!(!following.asleep());
+        let mut paused = pet;
+        paused.cancel_prop();
+        assert!(matches!(paused.state, State::Idle(_)));
+    }
+
+    // M22: the new shows and the hang from a window's edge.
+
+    fn prop_motion(seconds: f64, half: f64, top: f64) -> Option<PropMotion> {
+        Some(PropMotion {
+            seconds,
+            sweep: crate::prop::Sweep {
+                min: [-half, 0.0, -half * 0.6],
+                max: [half, top, half * 0.6],
+            },
+            dip: None,
+        })
+    }
+
+    /// Naiwa with the three new props, settled where `feet` is on `window` or the ground.
+    fn showy(world: &World, window: Option<Window>, x: f64) -> Critter {
+        let mut pet = match window {
+            Some(window) => settled_on(world, window, x),
+            None => {
+                let mut pet = naiwa(world);
+                pet.feet.x = x;
+                pet.settle(6.0);
+                pet
+            }
+        };
+        pet.body.props[PropKind::Bubbles as usize] = prop_motion(8.0, 60.0, 150.0);
+        pet.body.props[PropKind::JumpRope as usize] = prop_motion(7.5, 70.0, 175.0);
+        pet.body.props[PropKind::Sunbathe as usize] = prop_motion(9.98, 90.0, 120.0);
+        pet.body.butterfly = true;
+        pet
+    }
+
+    fn starts(world: &World, pet: &Critter, kind: PropKind) -> bool {
+        let surface = world.at(pet.support().unwrap(), pet.feet).unwrap();
+        pet.prop_facing(world, surface, kind).is_some()
+    }
+
+    #[test]
+    fn bubbles_rope_and_sunbathing_each_need_their_support_and_room() {
+        let ground = World::new(SCREEN, &[]);
+        let pet = showy(&ground, None, 700.0);
+        assert!(starts(&ground, &pet, PropKind::Bubbles));
+        assert!(starts(&ground, &pet, PropKind::JumpRope));
+        assert!(!starts(&ground, &pet, PropKind::Sunbathe));
+        // Not before it has settled, and not while walking.
+        let mut fresh = pet;
+        fresh.rest_age = 0.0;
+        assert!(!starts(&ground, &fresh, PropKind::Bubbles));
+        // A wide window top takes the bubbles and the sunbathing, never the rope.
+        let wide = sill(7, 300.0, 500.0, 700.0);
+        let world = World::new(SCREEN, &[wide]);
+        let perched = showy(&world, Some(wide), 650.0);
+        assert!(starts(&world, &perched, PropKind::Bubbles));
+        assert!(starts(&world, &perched, PropKind::Sunbathe));
+        assert!(!starts(&world, &perched, PropKind::JumpRope));
+        // A top narrower than the bubbles' reach, or too near the top of the screen.
+        let narrow = sill(7, 500.0, 500.0, 200.0);
+        let world = World::new(SCREEN, &[narrow]);
+        let cramped = showy(&world, Some(narrow), 600.0);
+        assert!(!starts(&world, &cramped, PropKind::Bubbles));
+        let high = sill(7, 300.0, SCREEN.top + 190.0, 700.0);
+        let world = World::new(SCREEN, &[high]);
+        let capped = showy(&world, Some(high), 650.0);
+        assert!(!starts(&world, &capped, PropKind::Bubbles));
+        // A window in front over the sill covers the lying pet's room.
+        let covering = Window {
+            id: 3,
+            rect: Rect::from_origin_size(Point::new(560.0, 420.0), Point::new(60.0, 60.0)),
+        };
+        let world = World::new(SCREEN, &[covering, wide]);
+        let shaded = showy(&world, Some(wide), 650.0);
+        assert!(!starts(&world, &shaded, PropKind::Sunbathe));
+    }
+
+    #[test]
+    fn sunbathing_lies_turned_as_for_a_rest_and_ends_when_the_sill_narrows() {
+        let wide = sill(7, 300.0, 500.0, 700.0);
+        let world = World::new(SCREEN, &[wide]);
+        let mut pet = showy(&world, Some(wide), 650.0);
+        pet.state = State::Prop {
+            phase: PropPhase {
+                kind: PropKind::Sunbathe,
+                elapsed: 0.0,
+            },
+            rest: PropRest::Idle(5.0),
+        };
+        assert_eq!(pet.yaw(REST_YAW), LIE_YAW);
+        let pet = step(&world, pet, FRAME, Input::Free);
+        assert!(matches!(pet.state, State::Prop { .. }));
+        // Another window slides over the end of the sill: the glasses come off at once.
+        let covering = Window {
+            id: 3,
+            rect: Rect::from_origin_size(Point::new(560.0, 420.0), Point::new(60.0, 60.0)),
+        };
+        let pet = step(
+            &World::new(SCREEN, &[covering, wide]),
+            pet,
+            FRAME,
+            Input::Free,
+        );
+        assert!(matches!(pet.state, State::Idle(_)));
+        assert!(pet.effect().is_none());
+    }
+
+    #[test]
+    fn the_butterfly_walks_a_clear_stretch_of_ground_then_gives_the_idle_back() {
+        let world = World::new(SCREEN, &[]);
+        let pet = showy(&world, None, 700.0);
+        let surface = world.at(GROUND, pet.feet).unwrap();
+        let rest = PropRest::from_state(pet.state).unwrap();
+        let (state, facing) = pet
+            .show_start(&world, surface, Show::Butterfly, rest)
+            .unwrap();
+        let mut flying = pet;
+        flying.state = state;
+        flying.facing = facing;
+        assert!(matches!(
+            flying.scene_cue(),
+            Some(Cue {
+                action: "butterfly",
+                ..
+            })
+        ));
+        let start = flying.feet;
+        let (after, names) = run(&world, flying, scene::BUTTERFLY_END + 0.1, Input::Free);
+        assert_eq!(names, ["butterfly", "idle"]);
+        let walked = (after.feet.x - start.x) * f64::from(facing);
+        assert!((walked - scene::BUTTERFLY_TRAVEL * world.body_height()).abs() < 1e-6);
+        assert!(matches!(after.state, State::Idle(remaining) if remaining > 5.8));
+        // Not on a window top, nor right at the edge of the screen.
+        let wide = sill(7, 300.0, 500.0, 700.0);
+        let windowed = World::new(SCREEN, &[wide]);
+        let perched = showy(&windowed, Some(wide), 650.0);
+        let top = windowed.at(top_of(wide), perched.feet).unwrap();
+        assert!(
+            perched
+                .show_start(&windowed, top, Show::Butterfly, rest)
+                .is_none()
+        );
+        // Near the left edge, facing it: it follows the butterfly the other way.
+        let mut cornered = showy(&world, None, world.bounds.left + 90.0);
+        cornered.facing = -1.0;
+        let surface = world.at(GROUND, cornered.feet).unwrap();
+        assert!(
+            cornered
+                .show_start(&world, surface, Show::Butterfly, rest)
+                .is_some_and(|(_, f)| f > 0.0)
+        );
+        let edge = showy(&world, None, world.bounds.left);
+        let surface = world.at(GROUND, edge.feet).unwrap();
+        assert!(
+            edge.show_start(&world, surface, Show::Butterfly, rest)
+                .is_none()
+        );
+        // Pressing ends it for good.
+        let pressed = step(&world, after_start(flying), FRAME, Input::Pressed);
+        assert!(matches!(pressed.state, State::Idle(_)));
+    }
+
+    fn after_start(mut pet: Critter) -> Critter {
+        if let State::Butterfly {
+            ref mut elapsed, ..
+        } = pet.state
+        {
+            *elapsed = 2.0;
+        }
+        pet
+    }
+
+    /// Steps a pet walking to a corner with the hang clip until it stands on the ground or
+    /// back on the top. Returns the states it went through.
+    fn descend_with_hang(world: &World, mut pet: Critter, seed: u64) -> Vec<&'static str> {
+        pet.body.hang_seconds = Some(2.4);
+        pet.hang_random = seed;
+        let mut names = vec![pet.state.name()];
+        for _ in 0..900 {
+            pet = step(world, pet, FRAME, Input::Free);
+            if names.last() != Some(&pet.state.name()) {
+                names.push(pet.state.name());
+            }
+            if matches!(pet.state, State::Idle(_)) && names.len() > 2 {
+                break;
+            }
+        }
+        names
+    }
+
+    #[test]
+    fn about_a_third_of_real_corners_hang_from_the_edge_then_climb_back_or_let_go() {
+        let world = World::new(SCREEN, &[PEEK_WINDOW]);
+        let (walking, _, _) = walking_to_corner(&world, Edge::Left);
+        let (mut hangs, mut ups, mut drops) = (0, 0, 0);
+        for seed in 0..300 {
+            let names = descend_with_hang(&world, walking, seed);
+            if names.contains(&"hang") {
+                hangs += 1;
+                assert!(!names.contains(&"peek"));
+                let after = names.iter().position(|&name| name == "hang").unwrap();
+                match names[after + 1] {
+                    "climb-top" => {
+                        ups += 1;
+                        assert_eq!(names[after + 2], "idle");
+                    }
+                    "fall" => {
+                        drops += 1;
+                        assert_eq!(&names[after + 2..after + 4], ["land", "idle"]);
+                    }
+                    other => panic!("{other} after the hang: {names:?}"),
+                }
+            } else {
+                assert_eq!(names[1], "peek", "{names:?}");
+            }
+        }
+        assert!((80..120).contains(&hangs), "{hangs}");
+        assert!(ups > 30 && drops > 30, "{ups} {drops}");
+    }
+
+    #[test]
+    fn a_hang_needs_a_tall_enough_side_and_a_gesture_sends_it_down_the_wall() {
+        // Only a little side below the climbing hands: peek as before.
+        let short = Window {
+            id: 27,
+            rect: Rect {
+                bottom: 400.0 + 190.0,
+                ..PEEK_WINDOW.rect
+            },
+        };
+        let world = World::new(SCREEN, &[short]);
+        let corner = SurfaceId {
+            window: Some(27),
+            edge: Edge::Left,
+        };
+        let wall = *world
+            .surfaces
+            .iter()
+            .find(|wall| wall.id == corner)
+            .unwrap();
+        let mut pet = Critter::new(&world, 42);
+        pet.body = Body {
+            peek_seconds: Some(0.8),
+            ..crate::model::Asset::load(None).unwrap().pet.body
+        };
+        pet.body.hang_seconds = Some(2.4);
+        if let Some((top, base, point)) = traversal_points(&world, &pet, wall)
+            && wall.end - base.y < HANG_DEPTH * world.body_height()
+            && descent_start(&world, &pet, top, wall).is_some()
+        {
+            pet.feet = point;
+            pet.attach(top);
+            for seed in 0..30 {
+                let mut trial = pet;
+                trial.hang_random = seed;
+                assert!(start_climb(&world, &mut trial, corner));
+                assert!(matches!(trial.state, State::Peek { .. }) && trial.hang.is_none());
+            }
+        } else {
+            panic!("expected a short side that still allows a climb down");
+        }
+        // Hanging, a press or a pause climbs down the rest of the way.
+        let world = World::new(SCREEN, &[PEEK_WINDOW]);
+        let (mut pet, corner, _) = walking_to_corner(&world, Edge::Left);
+        pet.body.hang_seconds = Some(2.4);
+        let wall = *world
+            .surfaces
+            .iter()
+            .find(|wall| wall.id == corner)
+            .unwrap();
+        let (_, base, _) = traversal_points(&world, &pet, wall).unwrap();
+        pet.feet = base;
+        pet.attach(wall);
+        pet.face(wall_facing(corner));
+        pet.state = State::Hang {
+            elapsed: 0.5,
+            up: true,
+        };
+        assert_eq!(pet.yaw(REST_YAW), FRAC_PI_2 * wall_facing(corner) as f32);
+        let mut paused = pet;
+        paused.cancel_prop();
+        assert!(matches!(paused.state, State::Descend { .. }));
+        let paused = step(&world, paused, FRAME, Input::Free);
+        assert!(matches!(paused.state, State::Descend { .. }));
+        // The window going away drops it.
+        let gone = step(&World::new(SCREEN, &[]), pet, FRAME, Input::Free);
+        assert!(matches!(gone.state, State::Fall(_)));
     }
 }

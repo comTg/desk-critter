@@ -1,0 +1,7 @@
+bubbles    8.00 s  480 keys in 17 moving tracks ~ 11681 bytes; soles slip 0.129 pt, lowest -0.126 pt
+butterfly  9.00 s  730 keys in 17 moving tracks ~ 16669 bytes; soles slip 0.114 pt, lowest -0.096 pt
+jump-rope  7.50 s 2965 keys in 40 moving tracks ~ 58213 bytes; soles slip 0.240 pt, lowest -0.217 pt
+sunbathe   9.98 s 1182 keys in 21 moving tracks ~ 25540 bytes; soles slip 0.008 pt, lowest -0.278 pt
+hang       2.60 s  490 keys in 14 moving tracks ~ 11761 bytes; soles slip 0.000 pt, lowest +0.000 pt
+prop triangles {'bubbles': 56, 'jump-rope': 64, 'sunbathe': 38} joints 34
+GLB 1562760 -> 1739404 bytes

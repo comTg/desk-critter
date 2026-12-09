@@ -5,11 +5,40 @@ use std::ops::Range;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum SceneArt {
-    Rain { elapsed: f32, facing: f32 },
-    Door { open: f32, offset: f32 },
+    Rain {
+        elapsed: f32,
+        facing: f32,
+    },
+    Door {
+        open: f32,
+        offset: f32,
+    },
+    /// "Z z" drifting up from a sleeping head: away from the body when the head is off to
+    /// one side, else toward the side the pet faces.
+    Doze {
+        elapsed: f32,
+        facing: f32,
+    },
+    /// Little stars circling a dizzy head.
+    Stars {
+        elapsed: f32,
+    },
+    /// Soap bubbles from the wand, the last one popping on the nose.
+    Bubbles {
+        elapsed: f32,
+        facing: f32,
+    },
+    /// A butterfly that circles, dodges two swipes, rests on the head and flies off.
+    Butterfly {
+        elapsed: f32,
+        facing: f32,
+    },
 }
 
-pub(crate) const MAX_VERTICES: usize = 1024;
+/// Where the top of the head is when the renderer cannot tell, in body heights.
+const HEAD_TOP: Vec2 = Vec2::new(0.0, 1.0);
+
+pub(crate) const MAX_VERTICES: usize = 4096;
 
 #[repr(C)]
 #[derive(Clone, Copy, Pod, Zeroable)]
@@ -85,9 +114,11 @@ impl Painter<'_> {
 }
 
 /// Draw-order split: room/rain behind the body, door frame/leaf and splashes in front.
+/// `head` is the top of the pet's head, for the effects drawn around it.
 pub(crate) fn build(
     art: SceneArt,
     roof: Option<RainRoof>,
+    head: Option<Vec2>,
     vertices: &mut Vec<ArtVertex>,
 ) -> [Range<u32>; 2] {
     vertices.clear();
@@ -95,9 +126,14 @@ pub(crate) fn build(
         vertices,
         opacity: 1.0,
     };
+    let head = head.unwrap_or(HEAD_TOP);
     let split = match art {
         SceneArt::Rain { elapsed, facing } => rain(&mut p, elapsed, facing, roof),
         SceneArt::Door { open, offset } => door(&mut p, open, offset),
+        SceneArt::Doze { elapsed, facing } => doze(&mut p, elapsed, facing, head),
+        SceneArt::Stars { elapsed } => stars(&mut p, elapsed, head),
+        SceneArt::Bubbles { elapsed, facing } => bubbles(&mut p, elapsed, facing, head),
+        SceneArt::Butterfly { elapsed, facing } => butterfly(&mut p, elapsed, facing, head),
     };
     debug_assert!(p.vertices.len() <= MAX_VERTICES);
     [0..split as u32, split as u32..p.vertices.len() as u32]
@@ -407,6 +443,409 @@ fn cloud(p: &mut Painter<'_>, center: Vec2, heavy: bool) {
     }
 }
 
+/// Seconds each "Z" takes to drift up and fade, and how many are in the air at once.
+const DOZE_CYCLE: f32 = 2.7;
+const DOZE_LETTERS: usize = 3;
+/// How far the letters may reach from the feet, in body heights: sideways and up.
+pub(crate) const DOZE_REACH: Vec2 = Vec2::new(1.0, 1.5);
+
+/// A "Z" of size `size` centered on `at`, a dark rim under a pale stroke.
+fn letter_z(p: &mut Painter<'_>, at: Vec2, size: f32, alpha: f32) {
+    let half = Vec2::new(size * 0.42, size * 0.5);
+    let corners = [
+        at + Vec2::new(-half.x, half.y),
+        at + Vec2::new(half.x, half.y),
+        at + Vec2::new(-half.x, -half.y),
+        at + Vec2::new(half.x, -half.y),
+    ];
+    let strokes = [(0, 1), (1, 2), (2, 3)];
+    for (width, color, strength) in [
+        (size * 0.30, [61, 82, 120], 0.75),
+        (size * 0.15, [238, 244, 252], 1.0),
+    ] {
+        for (a, b) in strokes {
+            // Square the ends off a little past each corner so the strokes join.
+            let (from, to) = (corners[a], corners[b]);
+            let along = (to - from).normalize_or_zero() * width * 0.35;
+            p.stroke(from - along, to + along, width, color, alpha * strength);
+        }
+    }
+}
+
+fn doze(p: &mut Painter<'_>, t: f32, facing: f32, head: Vec2) -> usize {
+    // A head off to one side, as when lying down, sends the letters away from the body.
+    let side = if head.x.abs() > 0.15 {
+        head.x.signum()
+    } else if facing < 0.0 {
+        -1.0
+    } else {
+        1.0
+    };
+    let start = head + Vec2::new(side * 0.07, 0.03);
+    // Wake up to the letters already drifting rather than all starting at once.
+    let fade_in = smooth(0.0, 0.6, t);
+    for i in 0..DOZE_LETTERS {
+        let life = ((t / DOZE_CYCLE) + i as f32 / DOZE_LETTERS as f32).fract();
+        let rise = Vec2::new(
+            side * (0.20 * life + 0.03 * (life * 9.0).sin()),
+            0.42 * life,
+        );
+        let at = start + rise;
+        let at = Vec2::new(
+            at.x.clamp(-DOZE_REACH.x + 0.15, DOZE_REACH.x - 0.15),
+            at.y.min(DOZE_REACH.y - 0.15),
+        );
+        let alpha = smooth(0.0, 0.18, life) * (1.0 - smooth(0.62, 1.0, life)) * fade_in;
+        if alpha > 0.01 {
+            letter_z(p, at, 0.055 + 0.075 * life, alpha);
+        }
+    }
+    0
+}
+
+/// Seconds the stars take to come in, and one turn around the head.
+const STARS_IN: f32 = 0.25;
+const STARS_TURN: f32 = 1.1;
+const STAR_COUNT: usize = 3;
+
+fn star(p: &mut Painter<'_>, center: Vec2, radius: f32, spin: f32, alpha: f32) {
+    let ring: [Vec2; 10] = std::array::from_fn(|i| {
+        let reach = if i % 2 == 0 { radius } else { radius * 0.45 };
+        let angle = spin + i as f32 * std::f32::consts::TAU / 10.0 + std::f32::consts::FRAC_PI_2;
+        center + Vec2::from_angle(angle) * reach
+    });
+    let rim: [Vec2; 10] = ring.map(|point| center + (point - center) * 1.28);
+    p.polygon(center, &rim, [176, 104, 30], alpha * 0.85);
+    p.shaded_polygon(center, &ring, [255, 236, 140], [246, 178, 52], alpha);
+}
+
+fn stars(p: &mut Painter<'_>, t: f32, head: Vec2) -> usize {
+    let alpha = smooth(0.0, STARS_IN, t);
+    let center = head + Vec2::new(0.0, 0.05);
+    let orbit = Vec2::new(0.19, 0.055);
+    let place = |i: usize| {
+        let angle = t * std::f32::consts::TAU / STARS_TURN
+            + i as f32 * std::f32::consts::TAU / STAR_COUNT as f32;
+        let (sin, cos) = angle.sin_cos();
+        (center + Vec2::new(cos * orbit.x, sin * orbit.y), sin)
+    };
+    // The stars on the far side of the head go behind it and look smaller.
+    for i in 0..STAR_COUNT {
+        let (at, depth) = place(i);
+        if depth > 0.0 {
+            star(p, at, 0.030, t * 3.0 + i as f32, alpha * 0.8);
+        }
+    }
+    let split = p.vertices.len();
+    for i in 0..STAR_COUNT {
+        let (at, depth) = place(i);
+        if depth <= 0.0 {
+            star(p, at, 0.040, t * 3.0 + i as f32, alpha);
+        }
+    }
+    split
+}
+
+fn side_of(facing: f32) -> f32 {
+    if facing < 0.0 { -1.0 } else { 1.0 }
+}
+
+/// A closed ring of quads, `width` across, around `center`, alternating two colors.
+fn ring(
+    p: &mut Painter<'_>,
+    center: Vec2,
+    radius: Vec2,
+    width: f32,
+    colors: [Color; 2],
+    alpha: f32,
+) {
+    const SEGMENTS: usize = 10;
+    let point = |i: usize, reach: f32| {
+        let angle = i as f32 * std::f32::consts::TAU / SEGMENTS as f32;
+        center + Vec2::from_angle(angle) * (radius + Vec2::splat(reach))
+    };
+    let half = width * 0.5;
+    for i in 0..SEGMENTS {
+        p.quad(
+            [
+                point(i, -half),
+                point(i, half),
+                point(i + 1, half),
+                point(i + 1, -half),
+            ],
+            colors[i % 2],
+            alpha,
+        );
+    }
+}
+
+/// Eight points around `center`, `reach` out.
+fn octagon(center: Vec2, reach: Vec2) -> [Vec2; 8] {
+    std::array::from_fn(|i| {
+        center + Vec2::from_angle(i as f32 * std::f32::consts::TAU / 8.0) * reach
+    })
+}
+
+/// A soap bubble: a faint film, a rim tinted two ways and a highlight toward the light.
+fn bubble(p: &mut Painter<'_>, center: Vec2, radius: f32, alpha: f32) {
+    p.polygon(
+        center,
+        &octagon(center, Vec2::splat(radius)),
+        [206, 232, 246],
+        alpha * 0.16,
+    );
+    ring(
+        p,
+        center,
+        Vec2::splat(radius),
+        (radius * 0.2).max(0.006),
+        [[176, 218, 244], [238, 206, 236]],
+        alpha * 0.85,
+    );
+    let shine = center + Vec2::new(-0.36, 0.4) * radius;
+    p.polygon(
+        shine,
+        &octagon(shine, Vec2::new(0.26, 0.2) * radius),
+        [255, 255, 255],
+        alpha * 0.9,
+    );
+}
+
+/// Bubbles per blow, how long each floats, and how close to the window's edge it fades.
+const BUBBLES_PER_BLOW: usize = 6;
+const BUBBLE_LIFE: f32 = 3.6;
+const BUBBLE_FADE: f32 = 0.15;
+pub(crate) const BUBBLE_REACH: Vec2 = Vec2::new(
+    crate::scene::BUBBLE_REACH.0 as f32,
+    crate::scene::BUBBLE_REACH.1 as f32,
+);
+
+/// Fades a bubble out as it nears the edge of a region `reach` wide either side and high.
+fn edge_fade(point: Vec2, radius: f32, reach: Vec2) -> f32 {
+    let room = (reach.x - radius - point.x.abs()).min(reach.y - radius - point.y);
+    smooth(0.0, BUBBLE_FADE, room)
+}
+
+fn bubbles(p: &mut Painter<'_>, t: f32, facing: f32, head: Vec2) -> usize {
+    let side = side_of(facing);
+    // The ring of the wand, held in front of the mouth while blowing (measured on the
+    // bubbles clip at the standing yaw, from the top of the head).
+    let wand = head + Vec2::new(side * 0.09, -0.135);
+    for (blow, &(start, end)) in crate::scene::BUBBLE_BLOWS.iter().enumerate() {
+        for i in 0..BUBBLES_PER_BLOW {
+            let seed = blow * BUBBLES_PER_BLOW + i;
+            let born = start as f32
+                + (end - start) as f32 * (i as f32 + 0.6 * noise(seed * 5))
+                    / BUBBLES_PER_BLOW as f32;
+            let age = t - born;
+            if !(0.0..BUBBLE_LIFE).contains(&age) {
+                continue;
+            }
+            let radius = 0.026 + 0.034 * noise(seed * 5 + 1);
+            let drift = Vec2::new(
+                side * (0.07 + 0.11 * noise(seed * 5 + 2)) * age
+                    + 0.035 * (age * 2.6 + seed as f32).sin(),
+                (0.10 + 0.08 * noise(seed * 5 + 3)) * age,
+            );
+            let at = wand + drift + Vec2::new(side * radius, 0.0);
+            let alpha = smooth(0.0, 0.12, age)
+                * (1.0 - smooth(BUBBLE_LIFE - 0.6, BUBBLE_LIFE, age))
+                * edge_fade(at, radius, BUBBLE_REACH);
+            if alpha > 0.01 {
+                bubble(p, at, radius, alpha);
+            }
+        }
+    }
+    // The last bubble drifts up, hangs a moment, then sinks onto the nose and pops.
+    let last = crate::scene::BUBBLE_LAST as f32;
+    let pop = crate::scene::BUBBLE_POP as f32;
+    let nose = head + Vec2::new(side * 0.11, -0.09);
+    if (last..pop).contains(&t) {
+        let u = (t - last) / (pop - last);
+        let top = wand + Vec2::new(side * 0.12, 0.36);
+        let rise = smooth(0.0, 0.45, u);
+        let sink = smooth(0.5, 1.0, u);
+        let perch = nose + Vec2::new(side * 0.035, 0.015);
+        let float = wand.lerp(top, rise).lerp(perch, sink);
+        let sway = Vec2::new(0.025 * (t * 2.2).sin(), 0.0);
+        let at = float + sway * (1.0 - sink);
+        let alpha = smooth(last, last + 0.12, t) * edge_fade(at, 0.042, BUBBLE_REACH);
+        bubble(p, at, 0.042, alpha);
+    } else if (pop..pop + 0.2).contains(&t) {
+        let burst = (t - pop) / 0.2;
+        let center = nose + Vec2::new(side * 0.035, 0.015);
+        for i in 0..7 {
+            let direction = Vec2::from_angle(i as f32 * std::f32::consts::TAU / 7.0 + 0.3);
+            let from = center + direction * (0.03 + 0.05 * burst);
+            let to = center + direction * (0.05 + 0.07 * burst);
+            p.stroke(from, to, 0.008, [226, 240, 250], 1.0 - burst);
+        }
+    }
+    0
+}
+
+/// The butterfly's wings, an upper and a lower pair, `open` from edge on (0) to flat (1).
+fn butterfly_shape(p: &mut Painter<'_>, at: Vec2, open: f32, tilt: f32, alpha: f32) {
+    let open = open.clamp(0.15, 1.0);
+    let turn = Vec2::from_angle(tilt);
+    let place = |point: Vec2| at + turn.rotate(point);
+    for side in [-1.0_f32, 1.0] {
+        let wing = |x: f32, y: f32| place(Vec2::new(side * x * open, y));
+        let upper = [
+            wing(0.0, 0.004),
+            wing(0.030, 0.040),
+            wing(0.062, 0.046),
+            wing(0.070, 0.022),
+            wing(0.052, -0.002),
+            wing(0.010, -0.004),
+        ];
+        let lower = [
+            wing(0.0, -0.002),
+            wing(0.042, -0.010),
+            wing(0.050, -0.034),
+            wing(0.032, -0.048),
+            wing(0.010, -0.030),
+        ];
+        let upper_center = wing(0.040, 0.022);
+        let lower_center = wing(0.028, -0.024);
+        let rim = |ring: &[Vec2], center: Vec2| -> Vec<Vec2> {
+            ring.iter()
+                .map(|&point| center + (point - center) * 1.18)
+                .collect()
+        };
+        p.polygon(
+            upper_center,
+            &rim(&upper, upper_center),
+            [92, 52, 40],
+            alpha * 0.9,
+        );
+        p.polygon(
+            lower_center,
+            &rim(&lower, lower_center),
+            [92, 52, 40],
+            alpha * 0.9,
+        );
+        p.shaded_polygon(upper_center, &upper, [255, 196, 92], [236, 128, 52], alpha);
+        p.shaded_polygon(lower_center, &lower, [255, 218, 128], [232, 146, 70], alpha);
+        p.ellipse(
+            wing(0.046, 0.026),
+            Vec2::new(0.008 * open, 0.008),
+            [255, 246, 214],
+            alpha,
+        );
+    }
+    p.ellipse(
+        place(Vec2::new(0.0, -0.004)),
+        Vec2::new(0.006, 0.026),
+        [62, 40, 34],
+        alpha,
+    );
+    for side in [-1.0_f32, 1.0] {
+        p.stroke(
+            place(Vec2::new(0.0, 0.020)),
+            place(Vec2::new(side * 0.014, 0.044)),
+            0.003,
+            [62, 40, 34],
+            alpha,
+        );
+    }
+}
+
+/// Where the butterfly is, whether it is behind the head, how fast it flaps (cycles a
+/// second) and how far it has faded in.
+fn butterfly_place(t: f32, side: f32, head: Vec2) -> (Vec2, bool, f32, f32) {
+    use crate::scene::{
+        BUTTERFLY_LAND, BUTTERFLY_LEAVE, BUTTERFLY_STOP, BUTTERFLY_SWIPES, BUTTERFLY_WALK,
+    };
+    let mirror = |x: f32, y: f32| Vec2::new(side * x, y);
+    let walk = BUTTERFLY_WALK as f32;
+    let stop = BUTTERFLY_STOP as f32;
+    let land = BUTTERFLY_LAND as f32;
+    let leave = BUTTERFLY_LEAVE as f32;
+    let [swipe, again] = BUTTERFLY_SWIPES.map(|time| time as f32);
+    let crown = head + Vec2::new(0.0, 0.03);
+    let circle_center = head + Vec2::new(0.0, 0.12);
+    let circle =
+        |angle: f32| circle_center + Vec2::new(side * 0.34 * angle.cos(), 0.10 * angle.sin());
+    let ahead = |time: f32| {
+        mirror(
+            0.46 + 0.04 * (time * 5.0).sin(),
+            1.08 + 0.05 * (time * 7.0).sin(),
+        )
+    };
+    let between = |points: &[(f32, Vec2)], time: f32| {
+        let i = points
+            .iter()
+            .rposition(|&(at, _)| at <= time)
+            .unwrap_or(0)
+            .min(points.len() - 2);
+        let (a, from) = points[i];
+        let (b, to) = points[i + 1];
+        from.lerp(to, smooth(a, b, time))
+    };
+    if t < 0.5 {
+        let from = mirror(0.9, 1.38);
+        (
+            from.lerp(circle(0.0), smooth(0.0, 0.5, t)),
+            false,
+            8.0,
+            smooth(0.0, 0.3, t),
+        )
+    } else if t < walk {
+        let angle = (t - 0.5) / (walk - 0.5) * 2.0 * std::f32::consts::TAU;
+        (circle(angle), angle.sin() > 0.0, 8.0, 1.0)
+    } else if t < stop {
+        // Out of the circle and into the lead over the first third of a second.
+        (
+            circle(0.0).lerp(ahead(t), smooth(walk, walk + 0.3, t)),
+            false,
+            8.0,
+            1.0,
+        )
+    } else if t < land {
+        let points = [
+            (stop, ahead(stop)),
+            (swipe - 0.06, mirror(0.42, 1.0)),
+            (swipe + 0.10, mirror(0.36, 1.34)),
+            (again - 0.18, mirror(0.47, 1.06)),
+            (again - 0.02, mirror(0.44, 1.02)),
+            (again + 0.12, mirror(-0.05, 1.38)),
+            (land, crown),
+        ];
+        (between(&points, t), false, 9.0, 1.0)
+    } else if t < leave {
+        (crown, false, 0.8, 1.0)
+    } else {
+        let away = mirror(0.88, 1.44);
+        let at = crown.lerp(away, smooth(leave, leave + 1.1, t));
+        (at, false, 8.0, 1.0 - smooth(leave + 0.7, leave + 1.2, t))
+    }
+}
+
+fn butterfly(p: &mut Painter<'_>, t: f32, facing: f32, head: Vec2) -> usize {
+    let side = side_of(facing);
+    let (at, behind, rate, fade) = butterfly_place(t, side, head);
+    if fade <= 0.01 {
+        return 0;
+    }
+    let (reach_x, reach_y) = crate::scene::BUTTERFLY_REACH;
+    let at = Vec2::new(
+        at.x.clamp(-reach_x as f32 + 0.09, reach_x as f32 - 0.09),
+        at.y.clamp(0.06, reach_y as f32 - 0.08),
+    );
+    let open = (t * rate * std::f32::consts::TAU).cos().abs();
+    // Lean a little into the way it is flying.
+    let heading = butterfly_place(t + 0.05, side, head).0 - at;
+    let tilt = (-heading.x * 2.0).clamp(-0.4, 0.4);
+    if behind {
+        butterfly_shape(p, at, open * 0.8, tilt, fade * 0.85);
+        p.vertices.len()
+    } else {
+        butterfly_shape(p, at, open, tilt, fade);
+        0
+    }
+}
+
 fn arch(left: f32, right: f32, bottom: f32, shoulder: f32, top: f32) -> [Vec2; 19] {
     std::array::from_fn(|i| match i {
         0 => Vec2::new(right, bottom),
@@ -599,7 +1038,12 @@ mod tests {
         let mut vertices = Vec::with_capacity(MAX_VERTICES);
         let center = Vec2::new(0.0, 0.55);
         for (open, blocks_center) in [(0.0, true), (1.0, false)] {
-            let [_, front] = build(SceneArt::Door { open, offset: 0.0 }, None, &mut vertices);
+            let [_, front] = build(
+                SceneArt::Door { open, offset: 0.0 },
+                None,
+                None,
+                &mut vertices,
+            );
             let panels = &vertices[front.start as usize..front.end as usize];
             assert_eq!(covers(panels, center), blocks_center);
             assert!(covers(panels, Vec2::new(-0.25, 0.55)));
@@ -635,6 +1079,7 @@ mod tests {
                         facing,
                     },
                     None,
+                    None,
                     &mut vertices,
                 );
                 assert!(
@@ -653,6 +1098,7 @@ mod tests {
                     offset: 0.0,
                 },
                 None,
+                None,
                 &mut vertices,
             );
             assert!(ranges.iter().all(|range| !range.is_empty()));
@@ -663,6 +1109,139 @@ mod tests {
                         && (0.0..=1.18).contains(&v.position[1]))
             );
         }
+        assert_eq!(vertices.capacity(), MAX_VERTICES);
+    }
+
+    #[test]
+    fn sleep_letters_and_dizzy_stars_stay_by_the_head_and_inside_the_window() {
+        let mut vertices = Vec::with_capacity(MAX_VERTICES);
+        // A lying head is low and off to one side; a standing one is up top.
+        for head in [
+            Vec2::new(-0.42, 0.34),
+            Vec2::new(0.05, 1.02),
+            Vec2::new(0.6, 1.3),
+        ] {
+            for facing in [-1.0, 1.0] {
+                for i in 0..=270 {
+                    let elapsed = i as f32 / 30.0;
+                    let [behind, front] = build(
+                        SceneArt::Doze { elapsed, facing },
+                        None,
+                        Some(head),
+                        &mut vertices,
+                    );
+                    assert!(behind.is_empty());
+                    assert!(elapsed < 0.1 || !front.is_empty());
+                    assert!(vertices.iter().all(|v| {
+                        v.position[0].abs() <= DOZE_REACH.x
+                            && (0.0..=DOZE_REACH.y).contains(&v.position[1])
+                    }));
+                    // The letters drift away from the body, or toward the side the pet faces.
+                    if elapsed > 1.0 {
+                        let mean = vertices.iter().map(|v| v.position[0]).sum::<f32>()
+                            / vertices.len() as f32;
+                        let side = if head.x.abs() > 0.15 {
+                            head.x.signum()
+                        } else {
+                            facing
+                        };
+                        assert!((mean - head.x) * side > 0.0);
+                    }
+                }
+            }
+            for i in 0..=90 {
+                let ranges = build(
+                    SceneArt::Stars {
+                        elapsed: i as f32 / 30.0,
+                    },
+                    None,
+                    Some(head),
+                    &mut vertices,
+                );
+                assert!(ranges.iter().any(|range| !range.is_empty()));
+                assert!(vertices.iter().all(|v| {
+                    (Vec2::from(v.position) - head)
+                        .abs()
+                        .cmple(Vec2::new(0.26, 0.17))
+                        .all()
+                }));
+            }
+        }
+        assert_eq!(vertices.capacity(), MAX_VERTICES);
+    }
+
+    #[test]
+    fn bubbles_float_inside_the_window_and_the_last_one_pops_on_the_nose() {
+        let mut vertices = Vec::with_capacity(MAX_VERTICES);
+        for head in [Vec2::new(0.04, 1.0), Vec2::new(-0.04, 0.96)] {
+            for facing in [-1.0, 1.0] {
+                let mut drawn = 0;
+                for i in 0..=240 {
+                    let elapsed = i as f32 / 30.0;
+                    let art = SceneArt::Bubbles { elapsed, facing };
+                    let [behind, front] = build(art, None, Some(head), &mut vertices);
+                    assert!(behind.is_empty());
+                    drawn += usize::from(!front.is_empty());
+                    assert!(vertices.iter().all(|v| {
+                        v.position[0].abs() <= BUBBLE_REACH.x
+                            && (0.0..=BUBBLE_REACH.y).contains(&v.position[1])
+                    }));
+                }
+                assert!(drawn > 150, "{drawn}");
+            }
+            let art = |elapsed| SceneArt::Bubbles {
+                elapsed,
+                facing: 1.0,
+            };
+            // Nothing before the first blow.
+            let [_, front] = build(art(0.5), None, Some(head), &mut vertices);
+            assert!(front.is_empty());
+            // Just before the pop, the last bubble sits on the nose, ahead of the face.
+            let pop = crate::scene::BUBBLE_POP as f32;
+            build(art(pop - 0.02), None, Some(head), &mut vertices);
+            let perch = head + Vec2::new(0.145, -0.075);
+            let near = vertices
+                .iter()
+                .filter(|v| (Vec2::from(v.position) - perch).length() < 0.05)
+                .count();
+            assert!(near >= 40, "{near}");
+            let [_, burst] = build(art(pop + 0.05), None, Some(head), &mut vertices);
+            assert!(!burst.is_empty());
+        }
+        assert_eq!(vertices.capacity(), MAX_VERTICES);
+    }
+
+    #[test]
+    fn the_butterfly_circles_dodges_lands_on_the_head_and_leaves_within_the_window() {
+        let mut vertices = Vec::with_capacity(MAX_VERTICES);
+        let (reach_x, reach_y) = crate::scene::BUTTERFLY_REACH;
+        let mut behind_frames = 0;
+        for head in [Vec2::new(0.03, 1.0), Vec2::new(0.1, 0.93)] {
+            for facing in [-1.0, 1.0] {
+                for i in 0..=270 {
+                    let elapsed = i as f32 / 30.0;
+                    let art = SceneArt::Butterfly { elapsed, facing };
+                    let [behind, _] = build(art, None, Some(head), &mut vertices);
+                    behind_frames += usize::from(!behind.is_empty());
+                    assert!(vertices.iter().all(|v| {
+                        v.position[0].abs() <= reach_x as f32
+                            && (0.0..=reach_y as f32).contains(&v.position[1])
+                    }));
+                }
+                // Resting on the crown of the head.
+                let side = side_of(facing);
+                let (at, behind, _, _) = butterfly_place(6.0, side, head);
+                assert!(!behind && (at - (head + Vec2::new(0.0, 0.03))).length() < 1e-5);
+                // It dodges up and away from each swipe.
+                for swipe in crate::scene::BUTTERFLY_SWIPES {
+                    let (before, ..) = butterfly_place(swipe as f32 - 0.06, side, head);
+                    let (after, ..) = butterfly_place(swipe as f32 + 0.1, side, head);
+                    assert!(after.y > before.y + 0.2);
+                }
+            }
+        }
+        // While it circles, part of each turn goes behind the head.
+        assert!(behind_frames > 20);
         assert_eq!(vertices.capacity(), MAX_VERTICES);
     }
 }

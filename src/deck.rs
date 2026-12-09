@@ -2,16 +2,18 @@
 use crate::behavior::unit_random;
 use crate::prop::PropKind;
 
-/// A show that takes a turn in the rotation: a prop, the rain cloud or the door.
+/// A show that takes a turn in the rotation: a prop, the rain cloud, the door or the
+/// butterfly.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Show {
     Prop(PropKind),
     Rain,
     Door,
+    Butterfly,
 }
 
 impl Show {
-    pub const COUNT: usize = PropKind::COUNT + 2;
+    pub const COUNT: usize = PropKind::COUNT + 3;
     pub const ALL: [Self; Self::COUNT] = [
         Self::Prop(PropKind::Cola),
         Self::Prop(PropKind::Magnifier),
@@ -20,8 +22,12 @@ impl Show {
         Self::Prop(PropKind::Handkerchief),
         Self::Prop(PropKind::Fishing),
         Self::Prop(PropKind::Cups),
+        Self::Prop(PropKind::Bubbles),
+        Self::Prop(PropKind::JumpRope),
+        Self::Prop(PropKind::Sunbathe),
         Self::Rain,
         Self::Door,
+        Self::Butterfly,
     ];
 
     pub const fn index(self) -> usize {
@@ -29,6 +35,7 @@ impl Show {
             Self::Prop(kind) => kind as usize,
             Self::Rain => PropKind::COUNT,
             Self::Door => PropKind::COUNT + 1,
+            Self::Butterfly => PropKind::COUNT + 2,
         }
     }
 
@@ -42,6 +49,7 @@ impl Show {
             Self::Prop(kind) => kind.name(),
             Self::Rain => "rain",
             Self::Door => "door",
+            Self::Butterfly => "butterfly",
         }
     }
 }

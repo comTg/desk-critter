@@ -15,7 +15,7 @@ use std::{
 };
 
 pub type AppResult<T> = Result<T, Box<dyn Error>>;
-pub const USAGE: &str = "Usage: desk-critter [--version] [--mode pet|desktop|60|200|800|idle|still|demo|scenes] [--seed INTEGER] [--trace] [--probe-windows] [--click-through] [--model PATH.glb] [--config PATH.toml] [--hide-after SECONDS] [--duration SECONDS]";
+pub const USAGE: &str = "Usage: desk-critter [--version] [--mode pet|desktop|60|200|800|idle|still|demo|scenes] [--seed INTEGER] [--trace] [--probe-windows] [--click-through] [--orbit-cursor] [--away SECONDS] [--model PATH.glb] [--config PATH.toml] [--hide-after SECONDS] [--duration SECONDS]";
 pub const POINTER_PERIOD: Duration = Duration::from_nanos(1_000_000_000 / 30);
 pub const LIFECYCLE_PERIOD: Duration = Duration::from_millis(250);
 pub const PREVIEW_YAW: f32 = 0.25;
@@ -122,6 +122,10 @@ pub struct Options {
     pub probe_windows: bool,
     /// Starts in watch-only mode, for measuring it; the tray turns it off.
     pub click_through: bool,
+    /// For measuring the gaze: a cursor circling the head stands in for the real one.
+    pub orbit_cursor: bool,
+    /// For measuring sleep: how long a still cursor takes to send the pet to sleep.
+    pub away: Option<Duration>,
     pub hide_after: Option<Duration>,
     pub duration: Option<Duration>,
 }
@@ -136,6 +140,8 @@ impl Default for Options {
             trace: false,
             probe_windows: false,
             click_through: false,
+            orbit_cursor: false,
+            away: None,
             hide_after: None,
             duration: None,
         }
@@ -168,6 +174,10 @@ impl Options {
                 options.click_through = true;
                 continue;
             }
+            if flag == "--orbit-cursor" {
+                options.orbit_cursor = true;
+                continue;
+            }
             let value = args.next().ok_or(USAGE)?;
             match flag.to_str() {
                 Some("--mode") => {
@@ -189,17 +199,17 @@ impl Options {
                 Some("--seed") => {
                     options.seed = Some(value.to_str().ok_or(USAGE)?.parse().map_err(|_| USAGE)?);
                 }
-                Some("--duration" | "--hide-after") => {
+                Some("--duration" | "--hide-after" | "--away") => {
                     let seconds = value
                         .to_str()
                         .ok_or(USAGE)?
                         .parse::<u32>()
                         .map_err(|_| USAGE)?;
                     let time = Some(Duration::from_secs(u64::from(seconds)));
-                    if flag == "--duration" {
-                        options.duration = time;
-                    } else {
-                        options.hide_after = time;
+                    match flag.to_str() {
+                        Some("--duration") => options.duration = time,
+                        Some("--away") => options.away = time,
+                        _ => options.hide_after = time,
                     }
                 }
                 _ => return Err(USAGE.into()),
@@ -291,6 +301,20 @@ impl Simulation {
                 return Some((phase, if pet.ride_holding() { 0.0 } else { 1.0 }));
             }
             State::Stretch(elapsed) => return Some((elapsed, 1.0)),
+            State::Hang { elapsed, .. }
+            | State::React { elapsed, .. }
+            | State::Wake { elapsed, .. } => return Some((elapsed, 1.0)),
+            // A seated pet lies back from the end of the sit, then breathes in a loop.
+            State::Sleep { elapsed, entry, .. } => {
+                return Some((
+                    if elapsed < entry {
+                        elapsed
+                    } else {
+                        elapsed - entry
+                    },
+                    1.0,
+                ));
+            }
             State::Hesitate { remaining, .. } => {
                 return pet
                     .body
@@ -736,6 +760,7 @@ mod tests {
         let defaults = parse(&[]).unwrap().unwrap();
         assert_eq!(defaults.mode, Mode::Pet);
         assert!(!defaults.trace && !defaults.probe_windows && !defaults.click_through);
+        assert!(!defaults.orbit_cursor && defaults.away.is_none());
         assert!(defaults.seed.is_none() && defaults.model.is_none() && defaults.config.is_none());
         assert!(defaults.hide_after.is_none() && defaults.duration.is_none());
 
@@ -747,6 +772,9 @@ mod tests {
             "--trace",
             "--probe-windows",
             "--click-through",
+            "--orbit-cursor",
+            "--away",
+            "20",
             "--model",
             "pet.glb",
             "--config",
@@ -761,6 +789,8 @@ mod tests {
         assert_eq!(options.mode, Mode::Walk(200));
         assert_eq!(options.seed, Some(7));
         assert!(options.trace && options.probe_windows && options.click_through);
+        assert!(options.orbit_cursor);
+        assert_eq!(options.away, Some(Duration::from_secs(20)));
         assert_eq!(options.model, Some(PathBuf::from("pet.glb")));
         assert_eq!(options.config, Some(PathBuf::from("settings.toml")));
         assert_eq!(options.hide_after, Some(Duration::from_secs(3)));
